@@ -9,6 +9,7 @@ mod messages_serde;
 mod openai_history;
 mod replay;
 pub(crate) mod stagnation;
+mod thinking_line;
 pub(crate) mod tool_call_writing;
 pub mod tool_display;
 pub(crate) mod tool_progress;
@@ -40,6 +41,7 @@ pub use replay::{
     fill_made_rate, rows_from_frames, rows_from_timed_frames,
 };
 pub use stagnation::StagnationDetector;
+pub use thinking_line::ThinkingLine;
 pub use tool_call_writing::ToolCallWriting;
 pub use tool_progress::{
     NoProgress, PreviewFrame, ToolProgressSink, ToolProgressUpdate, ToolStage,
