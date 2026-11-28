@@ -116,6 +116,11 @@ pub(super) fn settle_folder(
 /// run's latest (`RunLog::preview`) and forgotten in the step that logs that
 /// call's own completion (`RunLog::append_completing`); another call
 /// finishing leaves it in place.
+///
+/// Each `reasoning_delta` is logged as it is, then handed to the run's
+/// thinking line (`RunLog::reasoning`), and the event that starts answer
+/// text or a tool call ([`AgentEvent::ends_thinking`]) is logged in the
+/// step that forgets that line (`RunLog::append_ending_thinking`).
 pub(super) async fn work(
     prepared: Prepared,
     permit: OwnedSemaphorePermit,
@@ -155,15 +160,21 @@ pub(super) async fn work(
             }
             made_by.stamp(&mut event);
             // A call's completion and the end of its preview are one step,
-            // so no reader gets the frame after reading the completion.
+            // so no reader gets the frame after reading the completion; the
+            // same holds for the frame that ends a stretch of thinking and
+            // the thinking line.
             let logged = match &event {
                 AgentEvent::ToolCallComplete { result, .. } => {
                     log.append_completing(frame(&event), &result.tool_call_id)
                 }
+                event if event.ends_thinking() => log.append_ending_thinking(frame(event)),
                 _ => log.append(frame(&event)),
             };
             if logged.is_err() {
                 break;
+            }
+            if let AgentEvent::ReasoningDelta { content } = &event {
+                log.reasoning(content);
             }
             times.logged();
         }

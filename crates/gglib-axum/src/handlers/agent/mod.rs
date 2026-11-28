@@ -60,6 +60,9 @@ mod run_rows_tests;
 #[path = "run_tests.rs"]
 mod run_tests;
 #[cfg(test)]
+#[path = "run_thinking_line_tests.rs"]
+mod run_thinking_line_tests;
+#[cfg(test)]
 #[path = "run_thinking_tests.rs"]
 mod run_thinking_tests;
 #[cfg(test)]
