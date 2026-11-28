@@ -17,7 +17,8 @@
  * anything out for itself.
  */
 
-import type { SamplingExplanation, SamplingLayerName, SamplingParamKey } from '../../types';
+import type { ProvenanceParamKey, SamplingExplanation, SamplingLayerName, SamplingParamKey } from '../../types';
+import type { ReasoningEffort } from '../../types/generated/ReasoningEffort';
 import { formatParamValue } from '../../utils/samplingProvenance';
 
 /** What sits below this surface in the ladder. */
@@ -88,7 +89,7 @@ const UNSET_CAPTIONS: Partial<Record<SamplingParamKey, string>> = {
 };
 
 /** The provenance entry for one parameter, once it is safe to believe. */
-function usableEntry(field: SamplingParamKey, fallback: InferenceFallback) {
+function usableEntry(field: ProvenanceParamKey, fallback: InferenceFallback) {
   if (fallback.kind === 'upstream') return null;
 
   const { explanation, isLoading, hasError } = fallback.resolution;
@@ -121,6 +122,20 @@ export function fallbackValue(
 
   const usable = usableEntry(field, fallback);
   return usable ? (usable.explanation.resolved[field] ?? null) : null;
+}
+
+/**
+ * The effort level an unset effort control takes, with its caption in
+ * {@link fallbackCaption}'s words; `null` when no layer below names a level,
+ * on the global surface, and whenever {@link fallbackValue} would know nothing.
+ *
+ * Its own function because a level is not a number: neither the placeholder
+ * nor `formatParamValue` has a place for it.
+ */
+export function fallbackEffort(fallback: InferenceFallback): { level: ReasoningEffort; caption: string } | null {
+  const usable = usableEntry('reasoningEffort', fallback);
+  const level = usable?.explanation.resolved.reasoningEffort;
+  return usable && level ? { level, caption: `Resolves to ${level} — ${usable.entry.label}` } : null;
 }
 
 /**

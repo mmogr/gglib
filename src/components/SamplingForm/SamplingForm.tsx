@@ -8,7 +8,7 @@ import { Input } from '../ui/Input';
 import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
 import { Select } from '../ui/Select';
-import { type InferenceFallback, fallbackCaption, fallbackValue } from './fallbackCaption';
+import { type InferenceFallback, fallbackCaption, fallbackEffort, fallbackValue } from './fallbackCaption';
 import { ReasoningEffortField } from './ReasoningEffortField';
 import './SamplingForm.css';
 
@@ -224,6 +224,8 @@ export const SamplingForm: FC<SamplingFormProps> = ({
     );
   };
 
+  // The level in effect when this layer names none; the compact form captions no field.
+  const effortInherited = fallbackEffort(fallback);
   const effortField = (
     <ReasoningEffortField
       value={config.reasoningEffort ?? undefined}
@@ -231,6 +233,7 @@ export const SamplingForm: FC<SamplingFormProps> = ({
       disabled={disabled}
       support={capabilities?.reasoningEffort}
       levels={capabilities?.reasoningEffortLevels}
+      inherited={effortInherited ? { level: effortInherited.level, caption: quiet ? null : effortInherited.caption } : undefined}
     />
   );
 

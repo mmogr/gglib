@@ -39,6 +39,8 @@ So the optional `capabilities` prop carries that answer, and it has **three** st
 
 `capabilities.reasoningEffortLevels` is the levels the model's template lists. Present, the select offers only those; absent (unknown, or no model), it offers all six. A saved level the list leaves out stays the select's value with a note that the template does not list it, and is never changed: a level the list leaves out can still work.
 
+With the field empty on a `resolved` surface, the level a layer below names is the one in effect: the blank option names it ("max (inherited)") and, outside the compact form, the caption says where it comes from ("Resolves to max — …"), with the same note when the list leaves it out. The select's value stays blank, so the level is never sent or saved as this layer's own. With no level below, or on a surface with no model, the blank option reads "Template's own default (send nothing)".
+
 The **budget** is not gated at all. llama.cpp enforces it sampler-side, so no template can veto it, and the field shows for every model.
 
 ## Key Files
@@ -47,7 +49,7 @@ The **budget** is not gated at all. llama.cpp enforces it sampler-side, so no te
 |------|------|
 | `SamplingForm.tsx` | Sliders and number inputs for the sampling parameters, plus the reasoning group, with inline reset controls; `compact` draws only the set fields and "Add a value" |
 | `ReasoningEffortField.tsx` | The effort select, the three answers about whether it applies, and the levels the model's template lists |
-| `fallbackCaption.ts` | What to say (and what number to show) under an empty field on each surface |
+| `fallbackCaption.ts` | What to say (and what number or effort level to show) under an empty field on each surface |
 | `SamplingForm.css` | Slider and range input styling |
 
 ## Tristate Semantics

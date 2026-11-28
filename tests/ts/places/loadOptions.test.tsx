@@ -393,6 +393,62 @@ describe('the Load with options sheet', () => {
     expect(transport.updateModel.mock.calls[0][0].inferenceDefaults).toEqual({ ...stored, topK: 40 });
   });
 
+  it('shows the saved level in effect when this load names none, notes one the template does not list, and an untouched load keeps it', async () => {
+    const stored = resolvedConfig({ reasoningEffort: 'max' });
+    explain.answer = launchExplanation(
+      samplingExplanation({
+        resolved: stored,
+        sources: [{ param: 'reasoningEffort', kind: 'layer', layer: 'modelUserSet', label: 'per-model defaults (user-set)' }],
+      }),
+      chatPlan(),
+    );
+    transport.getModelDetail.mockResolvedValue({ id: 9, tags: [], reasoningEffortSupport: 'yes', reasoningEffortLevels: ['low', 'medium', 'xhigh'] });
+    renderInspector(guiModel({ ...GEMMA, inferenceDefaults: stored }));
+    await waitFor(() => expect(transport.getModelDetail).toHaveBeenCalled());
+    const { u, dialog } = await openSheet();
+
+    const effort = within(dialog).getByLabelText('Reasoning Effort');
+    await waitFor(() => expect(effort).toHaveDisplayValue('max (inherited)'));
+    // In effect, not this load's own choice: the select stays on the blank option, which names it.
+    expect(effort).toHaveValue('');
+    expect(within(effort).getAllByRole('option').map((o) => (o as HTMLOptionElement).value)).toEqual(['', 'low', 'medium', 'xhigh']);
+    expect(within(dialog).queryByText(/send nothing/)).not.toBeInTheDocument();
+    expect(within(dialog).getByText('Resolves to max — per-model defaults (user-set)')).toBeInTheDocument();
+    expect(effort).toHaveAccessibleDescription(/does not list max \(it lists low, medium, xhigh\)/i);
+    await u.click(within(dialog).getByRole('button', { name: 'Load' }));
+
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(transport.updateModel).not.toHaveBeenCalled();
+    expect(bodies()).toEqual([['/api/servers/start', { id: 9, mlock: false }]]);
+  });
+
+  it('shows a listed level in effect with no note, and the template default when nothing below names one', async () => {
+    explain.answer = launchExplanation(
+      samplingExplanation({
+        resolved: resolvedConfig({ reasoningEffort: 'medium' }),
+        sources: [{ param: 'reasoningEffort', kind: 'layer', layer: 'global', label: 'global settings' }],
+      }),
+      chatPlan(),
+    );
+    transport.getModelDetail.mockResolvedValue({ id: 9, tags: [], reasoningEffortSupport: 'yes', reasoningEffortLevels: ['low', 'medium', 'xhigh'] });
+    renderInspector();
+    await waitFor(() => expect(transport.getModelDetail).toHaveBeenCalled());
+    const { dialog } = await openSheet();
+
+    const effort = within(dialog).getByLabelText('Reasoning Effort');
+    await waitFor(() => expect(effort).toHaveDisplayValue('medium (inherited)'));
+    expect(within(dialog).getByText('Resolves to medium — global settings')).toBeInTheDocument();
+    expect(within(dialog).queryByText(/does not list/)).not.toBeInTheDocument();
+    cleanup();
+    cleanupModelEvents();
+
+    explain.answer = launchExplanation(samplingExplanation(), chatPlan());
+    renderInspector();
+    const { dialog: plain } = await openSheet();
+    expect(within(plain).getByLabelText('Reasoning Effort')).toHaveDisplayValue("Template's own default (send nothing)");
+    expect(within(plain).queryByText(/Resolves to (minimal|low|medium|high|xhigh|max)\b/)).not.toBeInTheDocument();
+  });
+
   it('sends every sampling value the form offers (IN-6)', async () => {
     renderInspector();
     const { u, dialog } = await openSheet();

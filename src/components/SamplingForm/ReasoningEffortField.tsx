@@ -7,6 +7,12 @@
  * the control's value, with a note: an unlisted level can still work, so the
  * note never says it will fail and nothing changes it.
  *
+ * With nothing set on this layer, a level a lower layer names is the one in
+ * effect: the blank option names it and a caption says where it comes from,
+ * as the other fields' placeholders and captions do, with the same note when
+ * the list leaves it out. It stays that layer's: the control's value is still
+ * blank, so nothing here sends or saves it as this layer's own.
+ *
  * Split out of `SamplingForm` because it is the only field there
  * that is *conditional on the model*: every sampling parameter reaches the
  * sampler on every model, while an effort level reaches only a chat template
@@ -52,10 +58,16 @@ export interface ReasoningEffortFieldProps {
    * unknown, and on a surface with no model: every level is offered.
    */
   levels?: readonly ReasoningEffort[];
+  /**
+   * The level in effect when this layer names none, from a layer below, and
+   * its caption (`null` on a surface that captions no field). `undefined`
+   * when no layer below names a level, and on a surface with no model.
+   */
+  inherited?: { level: ReasoningEffort; caption: string | null };
 }
 
 /** The note under a level the template's list leaves out. */
-function unlistedNote(value: ReasoningEffortLevel, listed: readonly ReasoningEffortLevel[]): string {
+function unlistedNote(value: ReasoningEffort, listed: readonly ReasoningEffortLevel[]): string {
   const lists = listed.length > 0 ? ` (it lists ${listed.join(', ')})` : ' (it lists none)';
   return `This model's template does not list ${value}${lists}. The level is kept and still sent.`;
 }
@@ -110,9 +122,11 @@ export const ReasoningEffortField: FC<ReasoningEffortFieldProps> = ({
   disabled,
   support,
   levels,
+  inherited,
   id = DEFAULT_FIELD_ID,
 }) => {
   const captionId = `${id}-description`;
+  const inheritedId = `${id}-inherited`;
   const noteId = `${id}-unlisted`;
 
   // The one state that hides the control. `unknown` deliberately does not:
@@ -122,10 +136,16 @@ export const ReasoningEffortField: FC<ReasoningEffortFieldProps> = ({
   if (support === 'no') return <UnsupportedNote />;
 
   const offered = offeredLevels(levels);
-  // Only a known list can leave a level out. The saved level keeps its option,
-  // or the select would read blank for a value it still holds.
-  const unlisted = value !== undefined && !offered.includes(value);
-  const options = unlisted ? REASONING_EFFORT_LEVELS.filter((level) => level === value || offered.includes(level)) : offered;
+  // The level in effect: this layer's, else the one a layer below names.
+  const inEffect = value ?? inherited?.level;
+  // Only a known list can leave a level out. A saved level keeps its option,
+  // or the select would read blank for a value it still holds; an inherited
+  // one is named on the blank option instead, so it gets none.
+  const unlisted = inEffect !== undefined && !offered.includes(inEffect);
+  const options =
+    value !== undefined && unlisted ? REASONING_EFFORT_LEVELS.filter((level) => level === value || offered.includes(level)) : offered;
+  const inheritedCaption = value === undefined ? (inherited?.caption ?? null) : null;
+  const describedBy = [inheritedCaption !== null && inheritedId, captionId, unlisted && noteId].filter(Boolean).join(' ');
 
   return (
     <div className="flex flex-col gap-[0.4rem]">
@@ -138,17 +158,18 @@ export const ReasoningEffortField: FC<ReasoningEffortFieldProps> = ({
           size="sm"
           disabled={disabled}
           value={value ?? ''}
-          aria-describedby={unlisted ? `${captionId} ${noteId}` : captionId}
+          aria-describedby={describedBy}
           onChange={(e) => onChange((e.target.value || undefined) as ReasoningEffortLevel | undefined)}
         >
           {/*
-            Blank is not a seventh rung. Choosing it sends no key at all, which
-            leaves the template's own default in place — measured as `medium` on
-            gpt-oss. gglib offers no `none` level anywhere for exactly this
-            reason: it would promise no thinking and deliver the template's
-            preference.
+            Blank is not a seventh rung: it names no level on this layer. With
+            a layer below naming one, that level is sent and this option names
+            it. With none, no key is sent at all, which leaves the template's
+            own default in place — measured as `medium` on gpt-oss. gglib
+            offers no `none` level anywhere for exactly this reason: it would
+            promise no thinking and deliver the template's preference.
           */}
-          <option value="">Template&apos;s own default (send nothing)</option>
+          <option value="">{inherited ? `${inherited.level} (inherited)` : "Template's own default (send nothing)"}</option>
           {options.map((level) => (
             <option key={level} value={level}>
               {level}
@@ -156,13 +177,18 @@ export const ReasoningEffortField: FC<ReasoningEffortFieldProps> = ({
           ))}
         </Select>
       </span>
+      {inheritedCaption !== null && (
+        <span id={inheritedId} className="text-xs text-text-muted italic">
+          {inheritedCaption}
+        </span>
+      )}
       <span id={captionId} className="text-xs text-text-muted italic">
         {caption(support)}
       </span>
       {unlisted && (
         <span className="flex items-start gap-xs text-xs text-text-muted">
           <Icon icon={Info} size={13} className="mt-[2px] shrink-0" />
-          <span id={noteId}>{unlistedNote(value, offered)}</span>
+          <span id={noteId}>{unlistedNote(inEffect, offered)}</span>
         </span>
       )}
     </div>
