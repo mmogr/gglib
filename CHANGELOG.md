@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.41.0-rc.1](https://github.com/mmogr/gglib/compare/v0.40.0-rc.1...v0.41.0-rc.1) (2026-11-28)
+
+
+### What gglib now does
+
+* **gui:** the effort control offers the levels the model's template lists, and the CLI shows and notes them ([#2248](https://github.com/mmogr/gglib/issues/2248)) ([c09912e](https://github.com/mmogr/gglib/commit/c09912e6cf70a8655dd0ffcac848d7a399c6d065))
+* **runtime:** a loop turn whose limit is gglib's own is given a thinking budget within it ([#2249](https://github.com/mmogr/gglib/issues/2249)) ([d260b34](https://github.com/mmogr/gglib/commit/d260b34a5c482a30459a791b21d8a74c3dc5d518))
+
+
+### What it stopped getting wrong
+
+* **agent:** gglib's own tool loop sends a step's reasoning back within the turn on a model whose template keeps it ([#2247](https://github.com/mmogr/gglib/issues/2247)) ([8efdd0d](https://github.com/mmogr/gglib/commit/8efdd0dbfdf5c00628ad8fa736da7a216471cc0e))
+
+
+### Internal
+
+* **deps:** bump taiki-e/install-action ([#2240](https://github.com/mmogr/gglib/issues/2240)) ([ca57a8f](https://github.com/mmogr/gglib/commit/ca57a8f1b40b3d0f1149063e35d902ad323822d0))
+
 ## [0.40.0-rc.1](https://github.com/mmogr/gglib/compare/v0.39.1-rc.1...v0.40.0-rc.1) (2026-11-24)
 
 
