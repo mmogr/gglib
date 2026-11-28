@@ -5,11 +5,12 @@
 //! as one event, except the closing `[DONE]`. The proxy not running fails
 //! the run; this never starts it.
 //!
-//! Each payload is also read with core's chunk parser ([`events_of`]), after
-//! it is logged and never in its place: its reasoning feeds the run's
-//! thinking line, and a payload that starts answer text or a tool call is
-//! logged in the step that forgets the line. A payload with no choice
-//! (a usage total, an error) says nothing of the thinking and is not read.
+//! Each payload is also read with core's chunk parser ([`events_of`]), and
+//! the string logged is still the one that came: a payload that starts
+//! answer text or a tool call is logged in the step that forgets the run's
+//! thinking line, and once a payload is logged its reasoning feeds that
+//! line. A payload with no choice (a usage total, an error) says nothing of
+//! the thinking and is not read.
 
 use std::sync::Arc;
 use std::time::Duration;
