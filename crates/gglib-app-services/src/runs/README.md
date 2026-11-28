@@ -36,7 +36,9 @@ runs/
   executor.rs     — the seam an executor writes a run's events through,
                     and the run's `ThinkingLine`, fed the model's thinking
   chat.rs         — the chat executor: the body to the daemon's own proxy,
-                    each `data:` payload logged verbatim, `[DONE]` not;
+                    each `data:` payload logged verbatim, `[DONE]` not,
+                    then read with `gglib_core::sse::events_of` for the
+                    run's thinking line;
                     `gglib_core::sse::DataFrames` cuts the reply into those
                     payloads, holding no more of one event than the log
                     could take

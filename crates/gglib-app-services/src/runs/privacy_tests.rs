@@ -1,6 +1,7 @@
 //! A frame's content and a request body never reach a log line, at any
-//! level, on any path a run takes: a reply, an error frame, a refusal, a
-//! cancel, a forgotten device and shutdown.
+//! level, on any path a run takes: a reply, its thinking and the line made
+//! of it, a frame with no choice, an error frame, a refusal, a cancel, a
+//! forgotten device and shutdown.
 
 use std::io::Write;
 use std::sync::{Arc, Mutex};
@@ -55,6 +56,10 @@ async fn no_frame_or_request_body_reaches_a_log_line() {
     runs.create(RunScope::Local, "r1", body.clone()).unwrap();
     (&mut proxy.seen).await.unwrap();
     proxy.say(STREAM_HEAD);
+    proxy.say(
+        "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"So REASON-SECRET is the bug.\\n\"}}]}\n\n",
+    );
+    proxy.say("data: {\"timings\":{\"note\":\"NOCHOICE-SECRET\"}}\n\n");
     proxy.say("data: {\"choices\":[{\"delta\":{\"content\":\"FRAME-SECRET\"}}]}\n\n");
     proxy.say("data: {\"error\":{\"message\":\"ERROR-SECRET\",\"code\":\"upstream_timeout\"}}\n\n");
     drain(runs.events(&RunScope::Local, "r1", 0).unwrap()).await;
@@ -74,6 +79,8 @@ async fn no_frame_or_request_body_reaches_a_log_line() {
         "MODEL-SECRET",
         "PROMPT-SECRET",
         "FRAME-SECRET",
+        "REASON-SECRET",
+        "NOCHOICE-SECRET",
         "ERROR-SECRET",
         "KEY-SECRET",
     ] {

@@ -4,14 +4,21 @@
 //! `return_progress` forced on, and every `data:` payload is logged verbatim
 //! as one event, except the closing `[DONE]`. The proxy not running fails
 //! the run; this never starts it.
+//!
+//! Each payload is also read with core's chunk parser ([`events_of`]), after
+//! it is logged and never in its place: its reasoning feeds the run's
+//! thinking line, and a payload that starts answer text or a tool call is
+//! logged in the step that forgets the line. A payload with no choice
+//! (a usage total, an error) says nothing of the thinking and is not read.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
 use futures_util::StreamExt as _;
+use gglib_core::domain::agent::LlmStreamEvent;
 use gglib_core::domain::runs::RunError;
-use gglib_core::sse::DataFrames;
+use gglib_core::sse::{DataFrames, events_of};
 use gglib_proxy::models::ErrorResponse;
 use serde_json::Value;
 
@@ -132,11 +139,26 @@ async fn read_reply(
             if data == "[DONE]" {
                 return Ok(());
             }
-            let failure = in_stream_error(&data);
-            if log.append(data).is_err() {
+            let parsed: Option<Value> = serde_json::from_str(&data).ok();
+            let failure = parsed.as_ref().and_then(in_stream_error);
+            let events = parsed.as_ref().map(reply_events).unwrap_or_default();
+            let ends = events.iter().any(LlmStreamEvent::ends_thinking);
+            let logged = if ends {
+                log.append_ending_thinking(data)
+            } else {
+                log.append(data)
+            };
+            if logged.is_err() {
                 // The run already ended (its log filled); the registry has
                 // its final state, and this is dropped with the stream.
                 return Ok(());
+            }
+            if !ends {
+                for event in &events {
+                    if let LlmStreamEvent::ReasoningDelta { content } = event {
+                        log.reasoning(content);
+                    }
+                }
             }
             if let Some(error) = failure {
                 return Err(error);
@@ -155,9 +177,22 @@ async fn read_reply(
     ))
 }
 
-/// The run error an error frame carries, when `data` is one.
-fn in_stream_error(data: &str) -> Option<RunError> {
-    let value: Value = serde_json::from_str(data).ok()?;
+/// What a payload carries of the reply, read only when it has a choice: a
+/// role, a piece of thinking, of text or of a tool call, a finish.
+fn reply_events(payload: &Value) -> Vec<LlmStreamEvent> {
+    let has_choice = payload
+        .get("choices")
+        .and_then(Value::as_array)
+        .is_some_and(|choices| !choices.is_empty());
+    if has_choice {
+        events_of(payload)
+    } else {
+        Vec::new()
+    }
+}
+
+/// The run error an error frame carries, when `value` is one.
+fn in_stream_error(value: &Value) -> Option<RunError> {
     let error = value.get("error")?;
     let text = |key: &str| {
         error

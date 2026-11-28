@@ -47,6 +47,9 @@ mod chat_scope_tests;
 #[path = "chat_tests.rs"]
 mod chat_tests;
 #[cfg(test)]
+#[path = "chat_thinking_tests.rs"]
+mod chat_thinking_tests;
+#[cfg(test)]
 #[path = "conversation_tests.rs"]
 mod conversation_tests;
 #[cfg(test)]
