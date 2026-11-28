@@ -233,7 +233,7 @@ export const SamplingForm: FC<SamplingFormProps> = ({
       disabled={disabled}
       support={capabilities?.reasoningEffort}
       levels={capabilities?.reasoningEffortLevels}
-      inherited={effortInherited ? { level: effortInherited.level, caption: quiet ? null : effortInherited.caption } : undefined}
+      inherited={effortInherited ? { ...effortInherited, caption: quiet ? null : effortInherited.caption } : undefined}
     />
   );
 

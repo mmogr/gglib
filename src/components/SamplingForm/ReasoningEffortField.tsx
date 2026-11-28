@@ -11,7 +11,9 @@
  * effect: the blank option names it and a caption says where it comes from,
  * as the other fields' placeholders and captions do, with the same note when
  * the list leaves it out. It stays that layer's: the control's value is still
- * blank, so nothing here sends or saves it as this layer's own.
+ * blank, so nothing here sends or saves it as this layer's own. While what
+ * lies below is being read, or could not be, the blank option reads
+ * "Inherited" and names no level.
  *
  * Split out of `SamplingForm` because it is the only field there
  * that is *conditional on the model*: every sampling parameter reaches the
@@ -59,11 +61,18 @@ export interface ReasoningEffortFieldProps {
    */
   levels?: readonly ReasoningEffort[];
   /**
-   * The level in effect when this layer names none, from a layer below, and
-   * its caption (`null` on a surface that captions no field). `undefined`
-   * when no layer below names a level, and on a surface with no model.
+   * What this layer inherits when it names no level: the level a layer below
+   * names, or `null` while that is not known (read, or failed), and its
+   * caption (`null` on a surface that captions no field). `undefined` when no
+   * layer below names a level, and on a surface with no model.
    */
-  inherited?: { level: ReasoningEffort; caption: string | null };
+  inherited?: { level: ReasoningEffort | null; caption: string | null };
+}
+
+/** What the blank option reads, given what this layer inherits. */
+function blankLabel(inherited: ReasoningEffortFieldProps['inherited']): string {
+  if (!inherited) return "Template's own default (send nothing)";
+  return inherited.level ? `${inherited.level} (inherited)` : 'Inherited';
 }
 
 /** The note under a level the template's list leaves out. */
@@ -137,7 +146,7 @@ export const ReasoningEffortField: FC<ReasoningEffortFieldProps> = ({
 
   const offered = offeredLevels(levels);
   // The level in effect: this layer's, else the one a layer below names.
-  const inEffect = value ?? inherited?.level;
+  const inEffect = value ?? inherited?.level ?? undefined;
   // Only a known list can leave a level out. A saved level keeps its option,
   // or the select would read blank for a value it still holds; an inherited
   // one is named on the blank option instead, so it gets none.
@@ -162,14 +171,14 @@ export const ReasoningEffortField: FC<ReasoningEffortFieldProps> = ({
           onChange={(e) => onChange((e.target.value || undefined) as ReasoningEffortLevel | undefined)}
         >
           {/*
-            Blank is not a seventh rung: it names no level on this layer. With
-            a layer below naming one, that level is sent and this option names
-            it. With none, no key is sent at all, which leaves the template's
-            own default in place — measured as `medium` on gpt-oss. gglib
-            offers no `none` level anywhere for exactly this reason: it would
+            Blank is not a seventh rung: it names no level on this layer, and
+            reads what that leaves. A level a layer below names, by name;
+            "Inherited" while what is below is not known; and with nothing
+            below, or no model, the template's own default (measured `medium`
+            on gpt-oss). gglib offers no `none` level anywhere: it would
             promise no thinking and deliver the template's preference.
           */}
-          <option value="">{inherited ? `${inherited.level} (inherited)` : "Template's own default (send nothing)"}</option>
+          <option value="">{blankLabel(inherited)}</option>
           {options.map((level) => (
             <option key={level} value={level}>
               {level}

@@ -125,14 +125,23 @@ export function fallbackValue(
 }
 
 /**
- * The effort level an unset effort control takes, with its caption in
- * {@link fallbackCaption}'s words; `null` when no layer below names a level,
- * on the global surface, and whenever {@link fallbackValue} would know nothing.
+ * What an unset effort control inherits, with its caption in
+ * {@link fallbackCaption}'s words. `level` is `null` while the resolution is
+ * read or when it failed: a layer below may still name one, so the control
+ * names none. `null` overall when the resolution answered and no layer below
+ * names a level, and on the global surface.
  *
  * Its own function because a level is not a number: neither the placeholder
  * nor `formatParamValue` has a place for it.
  */
-export function fallbackEffort(fallback: InferenceFallback): { level: ReasoningEffort; caption: string } | null {
+export function fallbackEffort(
+  fallback: InferenceFallback,
+): { level: ReasoningEffort | null; caption: string | null } | null {
+  if (fallback.kind === 'upstream') return null;
+  const { isLoading, hasError, explanation } = fallback.resolution;
+  if (isLoading) return { level: null, caption: null };
+  if (hasError || !explanation) return { level: null, caption: 'Resolution unavailable' };
+
   const usable = usableEntry('reasoningEffort', fallback);
   const level = usable?.explanation.resolved.reasoningEffort;
   return usable && level ? { level, caption: `Resolves to ${level} — ${usable.entry.label}` } : null;

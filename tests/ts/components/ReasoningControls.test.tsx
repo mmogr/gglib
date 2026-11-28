@@ -16,7 +16,7 @@ import '@testing-library/jest-dom';
 
 import { SamplingForm } from '../../../src/components/SamplingForm';
 import type { FormCapabilities } from '../../../src/components/SamplingForm/SamplingForm';
-import type { InferenceFallback } from '../../../src/components/SamplingForm/fallbackCaption';
+import type { InferenceFallback, ResolutionState } from '../../../src/components/SamplingForm/fallbackCaption';
 import { ReasoningEffortField } from '../../../src/components/SamplingForm/ReasoningEffortField';
 import { ReasoningSupport } from '../../../src/inspector/local/ReasoningSupport';
 import type { SamplingLayerName, SparseInferenceConfig, TemplateSupport } from '../../../src/types';
@@ -237,6 +237,47 @@ describe('the effort level in effect below the layer a form edits', () => {
 
     expect(screen.getByLabelText('Reasoning Effort')).toHaveDisplayValue('high (inherited)');
     expect(screen.queryByText(/Resolves to/)).not.toBeInTheDocument();
+  });
+
+  it.each<[string, Partial<ResolutionState>, RegExp | null]>([
+    ['while it is read', { isLoading: true }, null],
+    ['when it could not be read', { hasError: true }, /^Resolution unavailable/],
+  ])('names no level %s, and never says nothing is sent', (_case, state, described) => {
+    const fallback: InferenceFallback = {
+      kind: 'resolved',
+      ownLayer: 'request',
+      resolution: { explanation: null, isLoading: false, hasError: false, ...state },
+    };
+    render(
+      <SamplingForm
+        value={{}}
+        onChange={vi.fn()}
+        fallback={fallback}
+        capabilities={{ reasoningEffort: 'yes', reasoningEffortLevels: ['low'] }}
+      />,
+    );
+
+    const control = screen.getByLabelText('Reasoning Effort');
+    expect(control).toHaveDisplayValue('Inherited');
+    expect(control).not.toHaveAccessibleDescription(/does not list/);
+    if (described) expect(control).toHaveAccessibleDescription(described);
+    else expect(control).not.toHaveAccessibleDescription(/Resolution unavailable/);
+  });
+
+  it('captions nothing in the compact form when the resolution failed', async () => {
+    render(
+      <SamplingForm
+        value={{}}
+        onChange={vi.fn()}
+        fallback={{ kind: 'resolved', ownLayer: 'modelUserSet', resolution: { explanation: null, isLoading: false, hasError: true } }}
+        capabilities={{ reasoningEffort: 'yes' }}
+        compact={{ keys: ['reasoningEffort'], caption: 'Own values.' }}
+      />,
+    );
+    await userEvent.selectOptions(screen.getByLabelText('Add a value'), 'reasoningEffort');
+
+    expect(screen.getByLabelText('Reasoning Effort')).toHaveDisplayValue('Inherited');
+    expect(screen.queryByText('Resolution unavailable')).not.toBeInTheDocument();
   });
 
   it('leaves the two surfaces with no model as they were', () => {

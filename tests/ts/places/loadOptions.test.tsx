@@ -494,6 +494,29 @@ describe('the Load with options sheet', () => {
     expect((await within(failed).findAllByText('Resolution unavailable')).length).toBeGreaterThan(0);
   });
 
+  it('names no effort level while the explanation is read, and never claims nothing is sent', async () => {
+    explain.answer = new Promise(() => {});
+    renderInspector(guiModel({ ...GEMMA, inferenceDefaults: resolvedConfig({ reasoningEffort: 'max' }) }), '/models/9?serve=1');
+    const dialog = await screen.findByRole('dialog', { name: 'Load with options' });
+
+    const effort = within(dialog).getByLabelText('Reasoning Effort');
+    expect(effort).toHaveDisplayValue('Inherited');
+    expect(within(dialog).queryByText(/send nothing/)).not.toBeInTheDocument();
+    expect(effort).not.toHaveAccessibleDescription(/Resolution unavailable|does not list/);
+  });
+
+  it('names no effort level when the explanation cannot be read, and says so under it', async () => {
+    explain.answer = null;
+    renderInspector(guiModel({ ...GEMMA, inferenceDefaults: resolvedConfig({ reasoningEffort: 'max' }) }), '/models/9?serve=1');
+    const dialog = await screen.findByRole('dialog', { name: 'Load with options' });
+
+    const effort = within(dialog).getByLabelText('Reasoning Effort');
+    await waitFor(() => expect(effort).toHaveAccessibleDescription(/^Resolution unavailable/));
+    expect(effort).toHaveDisplayValue('Inherited');
+    expect(within(dialog).queryByText(/send nothing/)).not.toBeInTheDocument();
+    expect(effort).not.toHaveAccessibleDescription(/does not list/);
+  });
+
   it('installs llama.cpp in place of Load when it is missing, then loads what was typed', async () => {
     setup.llamaInstalled = false;
     renderInspector();
