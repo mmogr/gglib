@@ -375,6 +375,80 @@ describe('the Load with options sheet', () => {
     expect(bodies()).toEqual([['/api/servers/start', { id: 4, mlock: false }]]);
   });
 
+  it("offers the template's listed levels, and a save that leaves the control alone keeps the saved level", async () => {
+    const stored = resolvedConfig({ reasoningEffort: 'max' });
+    transport.getModelDetail.mockResolvedValue({ id: 9, tags: [], reasoningEffortSupport: 'yes', reasoningEffortLevels: ['low', 'medium', 'xhigh'] });
+    renderInspector(guiModel({ ...GEMMA, inferenceDefaults: stored }));
+    await waitFor(() => expect(transport.getModelDetail).toHaveBeenCalled());
+    const { u, dialog } = await openSheet();
+
+    const effort = within(dialog).getByLabelText('Reasoning Effort');
+    await waitFor(() =>
+      expect(within(effort).getAllByRole('option').map((o) => (o as HTMLOptionElement).value)).toEqual(['', 'low', 'medium', 'xhigh']),
+    );
+    await u.type(within(dialog).getByLabelText('Top K'), '40');
+    await u.click(within(dialog).getByRole('button', { name: 'Load' }));
+
+    await waitFor(() => expect(transport.updateModel).toHaveBeenCalledTimes(1));
+    expect(transport.updateModel.mock.calls[0][0].inferenceDefaults).toEqual({ ...stored, topK: 40 });
+  });
+
+  it('shows the saved level in effect when this load names none, notes one the template does not list, and an untouched load keeps it', async () => {
+    const stored = resolvedConfig({ reasoningEffort: 'max' });
+    explain.answer = launchExplanation(
+      samplingExplanation({
+        resolved: stored,
+        sources: [{ param: 'reasoningEffort', kind: 'layer', layer: 'modelUserSet', label: 'per-model defaults (user-set)' }],
+      }),
+      chatPlan(),
+    );
+    transport.getModelDetail.mockResolvedValue({ id: 9, tags: [], reasoningEffortSupport: 'yes', reasoningEffortLevels: ['low', 'medium', 'xhigh'] });
+    renderInspector(guiModel({ ...GEMMA, inferenceDefaults: stored }));
+    await waitFor(() => expect(transport.getModelDetail).toHaveBeenCalled());
+    const { u, dialog } = await openSheet();
+
+    const effort = within(dialog).getByLabelText('Reasoning Effort');
+    await waitFor(() => expect(effort).toHaveDisplayValue('max (inherited)'));
+    // In effect, not this load's own choice: the select stays on the blank option, which names it.
+    expect(effort).toHaveValue('');
+    expect(within(effort).getAllByRole('option').map((o) => (o as HTMLOptionElement).value)).toEqual(['', 'low', 'medium', 'xhigh']);
+    expect(within(dialog).queryByText(/send nothing/)).not.toBeInTheDocument();
+    expect(within(dialog).getByText('Resolves to max — per-model defaults (user-set)')).toBeInTheDocument();
+    expect(effort).toHaveAccessibleDescription(/does not list max \(it lists low, medium, xhigh\)/i);
+    await u.click(within(dialog).getByRole('button', { name: 'Load' }));
+
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(transport.updateModel).not.toHaveBeenCalled();
+    expect(bodies()).toEqual([['/api/servers/start', { id: 9, mlock: false }]]);
+  });
+
+  it('shows a listed level in effect with no note, and the template default when nothing below names one', async () => {
+    explain.answer = launchExplanation(
+      samplingExplanation({
+        resolved: resolvedConfig({ reasoningEffort: 'medium' }),
+        sources: [{ param: 'reasoningEffort', kind: 'layer', layer: 'global', label: 'global settings' }],
+      }),
+      chatPlan(),
+    );
+    transport.getModelDetail.mockResolvedValue({ id: 9, tags: [], reasoningEffortSupport: 'yes', reasoningEffortLevels: ['low', 'medium', 'xhigh'] });
+    renderInspector();
+    await waitFor(() => expect(transport.getModelDetail).toHaveBeenCalled());
+    const { dialog } = await openSheet();
+
+    const effort = within(dialog).getByLabelText('Reasoning Effort');
+    await waitFor(() => expect(effort).toHaveDisplayValue('medium (inherited)'));
+    expect(within(dialog).getByText('Resolves to medium — global settings')).toBeInTheDocument();
+    expect(within(dialog).queryByText(/does not list/)).not.toBeInTheDocument();
+    cleanup();
+    cleanupModelEvents();
+
+    explain.answer = launchExplanation(samplingExplanation(), chatPlan());
+    renderInspector();
+    const { dialog: plain } = await openSheet();
+    expect(within(plain).getByLabelText('Reasoning Effort')).toHaveDisplayValue("Template's own default (send nothing)");
+    expect(within(plain).queryByText(/Resolves to (minimal|low|medium|high|xhigh|max)\b/)).not.toBeInTheDocument();
+  });
+
   it('sends every sampling value the form offers (IN-6)', async () => {
     renderInspector();
     const { u, dialog } = await openSheet();
@@ -418,6 +492,29 @@ describe('the Load with options sheet', () => {
     renderInspector(GEMMA, '/models/9?serve=1');
     const failed = await screen.findByRole('dialog', { name: 'Load with options' });
     expect((await within(failed).findAllByText('Resolution unavailable')).length).toBeGreaterThan(0);
+  });
+
+  it('names no effort level while the explanation is read, and never claims nothing is sent', async () => {
+    explain.answer = new Promise(() => {});
+    renderInspector(guiModel({ ...GEMMA, inferenceDefaults: resolvedConfig({ reasoningEffort: 'max' }) }), '/models/9?serve=1');
+    const dialog = await screen.findByRole('dialog', { name: 'Load with options' });
+
+    const effort = within(dialog).getByLabelText('Reasoning Effort');
+    expect(effort).toHaveDisplayValue('Inherited');
+    expect(within(dialog).queryByText(/send nothing/)).not.toBeInTheDocument();
+    expect(effort).not.toHaveAccessibleDescription(/Resolution unavailable|does not list/);
+  });
+
+  it('names no effort level when the explanation cannot be read, and says so under it', async () => {
+    explain.answer = null;
+    renderInspector(guiModel({ ...GEMMA, inferenceDefaults: resolvedConfig({ reasoningEffort: 'max' }) }), '/models/9?serve=1');
+    const dialog = await screen.findByRole('dialog', { name: 'Load with options' });
+
+    const effort = within(dialog).getByLabelText('Reasoning Effort');
+    await waitFor(() => expect(effort).toHaveAccessibleDescription(/^Resolution unavailable/));
+    expect(effort).toHaveDisplayValue('Inherited');
+    expect(within(dialog).queryByText(/send nothing/)).not.toBeInTheDocument();
+    expect(effort).not.toHaveAccessibleDescription(/does not list/);
   });
 
   it('installs llama.cpp in place of Load when it is missing, then loads what was typed', async () => {

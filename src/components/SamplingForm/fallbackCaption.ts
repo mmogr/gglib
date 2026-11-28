@@ -17,7 +17,8 @@
  * anything out for itself.
  */
 
-import type { SamplingExplanation, SamplingLayerName, SamplingParamKey } from '../../types';
+import type { ProvenanceParamKey, SamplingExplanation, SamplingLayerName, SamplingParamKey } from '../../types';
+import type { ReasoningEffort } from '../../types/generated/ReasoningEffort';
 import { formatParamValue } from '../../utils/samplingProvenance';
 
 /** What sits below this surface in the ladder. */
@@ -88,7 +89,7 @@ const UNSET_CAPTIONS: Partial<Record<SamplingParamKey, string>> = {
 };
 
 /** The provenance entry for one parameter, once it is safe to believe. */
-function usableEntry(field: SamplingParamKey, fallback: InferenceFallback) {
+function usableEntry(field: ProvenanceParamKey, fallback: InferenceFallback) {
   if (fallback.kind === 'upstream') return null;
 
   const { explanation, isLoading, hasError } = fallback.resolution;
@@ -121,6 +122,29 @@ export function fallbackValue(
 
   const usable = usableEntry(field, fallback);
   return usable ? (usable.explanation.resolved[field] ?? null) : null;
+}
+
+/**
+ * What an unset effort control inherits, with its caption in
+ * {@link fallbackCaption}'s words. `level` is `null` while the resolution is
+ * read or when it failed: a layer below may still name one, so the control
+ * names none. `null` overall when the resolution answered and no layer below
+ * names a level, and on the global surface.
+ *
+ * Its own function because a level is not a number: neither the placeholder
+ * nor `formatParamValue` has a place for it.
+ */
+export function fallbackEffort(
+  fallback: InferenceFallback,
+): { level: ReasoningEffort | null; caption: string | null } | null {
+  if (fallback.kind === 'upstream') return null;
+  const { isLoading, hasError, explanation } = fallback.resolution;
+  if (isLoading) return { level: null, caption: null };
+  if (hasError || !explanation) return { level: null, caption: 'Resolution unavailable' };
+
+  const usable = usableEntry('reasoningEffort', fallback);
+  const level = usable?.explanation.resolved.reasoningEffort;
+  return usable && level ? { level, caption: `Resolves to ${level} — ${usable.entry.label}` } : null;
 }
 
 /**

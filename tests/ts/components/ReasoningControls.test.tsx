@@ -15,14 +15,18 @@ import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 
 import { SamplingForm } from '../../../src/components/SamplingForm';
-import type { InferenceFallback } from '../../../src/components/SamplingForm/fallbackCaption';
+import type { FormCapabilities } from '../../../src/components/SamplingForm/SamplingForm';
+import type { InferenceFallback, ResolutionState } from '../../../src/components/SamplingForm/fallbackCaption';
+import { ReasoningEffortField } from '../../../src/components/SamplingForm/ReasoningEffortField';
 import { ReasoningSupport } from '../../../src/inspector/local/ReasoningSupport';
-import type { SparseInferenceConfig, TemplateSupport } from '../../../src/types';
+import type { SamplingLayerName, SparseInferenceConfig, TemplateSupport } from '../../../src/types';
+import { samplingExplanation } from '../fixtures/explain';
+import { resolvedConfig } from '../fixtures/inference';
 
 const UPSTREAM: InferenceFallback = { kind: 'upstream' };
 
 function renderForm(
-  capabilities?: { reasoningEffort: TemplateSupport },
+  capabilities?: FormCapabilities,
   value?: SparseInferenceConfig,
 ) {
   const onChange = vi.fn();
@@ -115,6 +119,177 @@ describe('the effort control across the three template states', () => {
     // Not `{ reasoningEffort: undefined }` with the key present — an absent
     // key is what leaves the template's own default in place.
     expect(onChange).toHaveBeenCalledWith({});
+  });
+});
+
+describe("the effort control and the template's own list", () => {
+  /** Qwen3.8's list: the three levels its template renders. */
+  const QWEN: FormCapabilities = { reasoningEffort: 'yes', reasoningEffortLevels: ['low', 'medium', 'xhigh'] };
+
+  const offered = () =>
+    screen.getAllByRole('option').map((option) => (option as HTMLOptionElement).value);
+
+  it('offers only the levels a known list holds', () => {
+    renderForm(QWEN);
+
+    expect(offered()).toEqual(['', 'low', 'medium', 'xhigh']);
+    expect(screen.queryByText(/does not list/i)).not.toBeInTheDocument();
+  });
+
+  it('offers all six when the list is unknown', () => {
+    renderForm({ reasoningEffort: 'yes' });
+
+    expect(offered()).toEqual(['', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+  });
+
+  it('offers no level for a list known to be empty, and keeps the default', () => {
+    renderForm({ reasoningEffort: 'yes', reasoningEffortLevels: [] });
+
+    expect(offered()).toEqual(['']);
+  });
+
+  it('shows a saved level the list does not hold as the value, with a quiet note', () => {
+    const onChange = renderForm(QWEN, { reasoningEffort: 'max' });
+
+    const control = screen.getByLabelText('Reasoning Effort');
+    expect(control).toHaveValue('max');
+    expect(offered()).toEqual(['', 'low', 'medium', 'xhigh', 'max']);
+    expect(control).toHaveAccessibleDescription(/does not list max \(it lists low, medium, xhigh\)/i);
+    // Shown, never changed: nothing is sent until a person picks a level.
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('notes nothing for a saved level when the list is unknown', () => {
+    renderForm({ reasoningEffort: 'unknown' }, { reasoningEffort: 'max' });
+
+    expect(screen.getByLabelText('Reasoning Effort')).toHaveValue('max');
+    expect(screen.queryByText(/does not list/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('the effort level in effect below the layer a form edits', () => {
+  /** A model whose global settings name `high`, as its explanation reports it. */
+  const below = (ownLayer: SamplingLayerName, layer: SamplingLayerName = 'global'): InferenceFallback => ({
+    kind: 'resolved',
+    ownLayer,
+    resolution: {
+      explanation: samplingExplanation({
+        resolved: resolvedConfig({ reasoningEffort: 'high' }),
+        sources: [{ param: 'reasoningEffort', kind: 'layer', layer, label: 'global settings' }],
+      }),
+      isLoading: false,
+      hasError: false,
+    },
+  });
+
+  it('names the level on the blank option and says where it comes from, without setting it', () => {
+    const onChange = vi.fn();
+    render(<SamplingForm value={{}} onChange={onChange} fallback={below('request')} capabilities={{ reasoningEffort: 'unknown' }} />);
+
+    const control = screen.getByLabelText('Reasoning Effort');
+    expect(control).toHaveValue('');
+    expect(control).toHaveDisplayValue('high (inherited)');
+    expect(control).toHaveAccessibleDescription(/^Resolves to high — global settings/);
+    // An unknown list notes nothing.
+    expect(screen.queryByText(/does not list/i)).not.toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('notes an inherited level a known list leaves out, and offers it no option of its own', () => {
+    render(
+      <SamplingForm
+        value={{}}
+        onChange={vi.fn()}
+        fallback={below('request')}
+        capabilities={{ reasoningEffort: 'yes', reasoningEffortLevels: ['low', 'medium', 'xhigh'] }}
+      />,
+    );
+
+    const control = screen.getByLabelText('Reasoning Effort');
+    expect(screen.getAllByRole('option').map((option) => (option as HTMLOptionElement).value)).toEqual(['', 'low', 'medium', 'xhigh']);
+    expect(control).toHaveAccessibleDescription(/does not list high \(it lists low, medium, xhigh\)/i);
+  });
+
+  it('drops the caption once this layer names a level of its own', () => {
+    render(<SamplingForm value={{ reasoningEffort: 'low' }} onChange={vi.fn()} fallback={below('request')} capabilities={{ reasoningEffort: 'yes' }} />);
+
+    expect(screen.getByLabelText('Reasoning Effort')).toHaveValue('low');
+    expect(screen.queryByText(/Resolves to high/)).not.toBeInTheDocument();
+  });
+
+  it('names nothing for a level the layer being edited set itself', () => {
+    render(<SamplingForm value={{}} onChange={vi.fn()} fallback={below('modelUserSet', 'modelUserSet')} capabilities={{ reasoningEffort: 'yes' }} />);
+
+    expect(screen.getByLabelText('Reasoning Effort')).toHaveDisplayValue("Template's own default (send nothing)");
+  });
+
+  it('names the level but captions nothing in the compact form, as its other fields do', async () => {
+    render(
+      <SamplingForm
+        value={{}}
+        onChange={vi.fn()}
+        fallback={below('modelUserSet')}
+        capabilities={{ reasoningEffort: 'yes' }}
+        compact={{ keys: ['reasoningEffort'], caption: 'Own values.' }}
+      />,
+    );
+    await userEvent.selectOptions(screen.getByLabelText('Add a value'), 'reasoningEffort');
+
+    expect(screen.getByLabelText('Reasoning Effort')).toHaveDisplayValue('high (inherited)');
+    expect(screen.queryByText(/Resolves to/)).not.toBeInTheDocument();
+  });
+
+  it.each<[string, Partial<ResolutionState>, RegExp | null]>([
+    ['while it is read', { isLoading: true }, null],
+    ['when it could not be read', { hasError: true }, /^Resolution unavailable/],
+  ])('names no level %s, and never says nothing is sent', (_case, state, described) => {
+    const fallback: InferenceFallback = {
+      kind: 'resolved',
+      ownLayer: 'request',
+      resolution: { explanation: null, isLoading: false, hasError: false, ...state },
+    };
+    render(
+      <SamplingForm
+        value={{}}
+        onChange={vi.fn()}
+        fallback={fallback}
+        capabilities={{ reasoningEffort: 'yes', reasoningEffortLevels: ['low'] }}
+      />,
+    );
+
+    const control = screen.getByLabelText('Reasoning Effort');
+    expect(control).toHaveDisplayValue('Inherited');
+    expect(control).not.toHaveAccessibleDescription(/does not list/);
+    if (described) expect(control).toHaveAccessibleDescription(described);
+    else expect(control).not.toHaveAccessibleDescription(/Resolution unavailable/);
+  });
+
+  it('captions nothing in the compact form when the resolution failed', async () => {
+    render(
+      <SamplingForm
+        value={{}}
+        onChange={vi.fn()}
+        fallback={{ kind: 'resolved', ownLayer: 'modelUserSet', resolution: { explanation: null, isLoading: false, hasError: true } }}
+        capabilities={{ reasoningEffort: 'yes' }}
+        compact={{ keys: ['reasoningEffort'], caption: 'Own values.' }}
+      />,
+    );
+    await userEvent.selectOptions(screen.getByLabelText('Add a value'), 'reasoningEffort');
+
+    expect(screen.getByLabelText('Reasoning Effort')).toHaveDisplayValue('Inherited');
+    expect(screen.queryByText('Resolution unavailable')).not.toBeInTheDocument();
+  });
+
+  it('leaves the two surfaces with no model as they were', () => {
+    // The global settings form, and the profile editor, which renders the field alone.
+    renderForm(undefined, {});
+    render(<ReasoningEffortField id="profile-reasoningEffort" value={undefined} onChange={vi.fn()} disabled={false} />);
+
+    for (const control of screen.getAllByLabelText('Reasoning Effort')) {
+      expect(control).toHaveDisplayValue("Template's own default (send nothing)");
+      expect(control).toHaveAccessibleDescription('Applies to models whose template declares reasoning effort; others ignore it.');
+    }
+    expect(screen.queryByText(/Resolves to|does not list/)).not.toBeInTheDocument();
   });
 });
 

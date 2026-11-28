@@ -1,13 +1,14 @@
 import { FC, useCallback, useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import type { SparseInferenceConfig, SamplingParamKey, TemplateSupport } from '../../types';
+import type { ReasoningEffort } from '../../types/generated/ReasoningEffort';
 import { INFERENCE_PARAMS } from '../../constants/inferenceDefaults';
 import { PARAM_LABELS, formatParamValue } from '../../utils/samplingProvenance';
 import { Input } from '../ui/Input';
 import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
 import { Select } from '../ui/Select';
-import { type InferenceFallback, fallbackCaption, fallbackValue } from './fallbackCaption';
+import { type InferenceFallback, fallbackCaption, fallbackEffort, fallbackValue } from './fallbackCaption';
 import { ReasoningEffortField } from './ReasoningEffortField';
 import './SamplingForm.css';
 
@@ -56,6 +57,8 @@ const NUMBER_FIELDS: ReadonlySet<SamplingParamKey> = new Set([
 export interface FormCapabilities {
   /** Whether the model's chat template reads `reasoning_effort`. */
   reasoningEffort: TemplateSupport;
+  /** The effort levels the model's template lists; absent when unknown. */
+  reasoningEffortLevels?: readonly ReasoningEffort[];
 }
 
 /**
@@ -221,12 +224,16 @@ export const SamplingForm: FC<SamplingFormProps> = ({
     );
   };
 
+  // The level in effect when this layer names none; the compact form captions no field.
+  const effortInherited = fallbackEffort(fallback);
   const effortField = (
     <ReasoningEffortField
       value={config.reasoningEffort ?? undefined}
       onChange={(level) => updateField('reasoningEffort', level)}
       disabled={disabled}
       support={capabilities?.reasoningEffort}
+      levels={capabilities?.reasoningEffortLevels}
+      inherited={effortInherited ? { ...effortInherited, caption: quiet ? null : effortInherited.caption } : undefined}
     />
   );
 
