@@ -64,8 +64,27 @@ pub enum RunEvent {
         /// `{"tool_call_id": .., "frame": {"mime", "step", "total", "b64"}}`.
         data: Arc<str>,
     },
+    /// The run's thinking line, sent beside the log and never in it, as a
+    /// preview is: it has no seq, only the latest is kept, and a reader that
+    /// reconnects while the model thinks gets the current one once. It is
+    /// forgotten in the step that logs the frame starting answer text or a
+    /// tool call, and when the run ends.
+    Thinking {
+        /// `{"line": ..}`, as [`thinking_data`] writes it.
+        data: Arc<str>,
+    },
     /// The run has ended; nothing follows this.
     End(RunInfo),
+}
+
+/// The SSE event name of [`RunEvent::Thinking`].
+pub const THINKING_EVENT: &str = "thinking";
+
+/// A thinking line as its event's data: `{"line": "…"}`. The line is the
+/// model's own words, so it goes to a run's readers and nowhere else.
+#[must_use]
+pub fn thinking_data(line: &str) -> String {
+    serde_json::json!({ "line": line }).to_string()
 }
 
 /// A run's events: the log after a cursor, live ones, then the end.

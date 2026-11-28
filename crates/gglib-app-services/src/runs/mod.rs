@@ -86,3 +86,6 @@ mod scope_tests;
 mod settle_tests;
 #[cfg(test)]
 pub(crate) mod test_executor;
+#[cfg(test)]
+#[path = "thinking_tests.rs"]
+mod thinking_tests;

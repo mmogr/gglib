@@ -114,7 +114,9 @@ pub use process_runner::{ProcessHandle, ServerConfig};
 pub use remote_gateway::RemoteGatewayPort;
 pub use residency_observer::{NoopResidencyObserver, ResidencyObserver};
 pub use retry_observer::RetryObserver;
-pub use runs::{Created, RunEvent, RunEvents, RunScope, RunsError, RunsPort};
+pub use runs::{
+    Created, RunEvent, RunEvents, RunScope, RunsError, RunsPort, THINKING_EVENT, thinking_data,
+};
 pub use server_health::ServerHealthStatus;
 #[cfg(any(test, feature = "test-utils"))]
 pub use settings_fixture::InMemorySettings;

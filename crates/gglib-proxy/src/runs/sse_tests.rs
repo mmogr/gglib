@@ -153,3 +153,82 @@ async fn a_preview_is_an_event_with_no_id_between_the_frames() {
         "contracts/runs/preview_stream.txt is stale; rerun with GGLIB_RECORD_CONTRACTS=1\n{body}"
     );
 }
+
+/// Two pieces of an agent run's thinking, the thinking line they give, the
+/// answer text that ends that stretch, then the run's end, as the SSE bytes
+/// a client reads. The line is `event: thinking` with no `id:`, its data
+/// written by the serializer the run's log calls, from the line
+/// `ThinkingLine` gives for those pieces.
+fn thinking_stream() -> Vec<RunEvent> {
+    use gglib_core::domain::agent::{AgentEvent, ThinkingLine};
+    use gglib_core::ports::thinking_data;
+    let pieces = [
+        "Let me check the cache key first.",
+        " It only uses the SKU.\n",
+    ];
+    let mut thinking = ThinkingLine::default();
+    let now = std::time::Instant::now();
+    let lines: Vec<String> = pieces
+        .iter()
+        .filter_map(|piece| thinking.push(piece, now))
+        .collect();
+    assert_eq!(lines, ["Let me check the cache key first."]);
+    let frame = |event: &AgentEvent| serde_json::to_string(event).unwrap().into();
+    let reasoning = |piece: &str| {
+        frame(&AgentEvent::ReasoningDelta {
+            content: piece.to_owned(),
+        })
+    };
+    let answer = AgentEvent::TextDelta {
+        content: "The cache key ignores the quantity.".into(),
+    };
+    assert!(answer.ends_thinking());
+    let info = RunInfo {
+        kind: RunKind::Agent,
+        last_seq: 3,
+        ..ended()
+    };
+    vec![
+        RunEvent::Frame {
+            seq: 1,
+            data: reasoning(pieces[0]),
+        },
+        RunEvent::Frame {
+            seq: 2,
+            data: reasoning(pieces[1]),
+        },
+        RunEvent::Thinking {
+            data: thinking_data(&lines[0]).into(),
+        },
+        RunEvent::Frame {
+            seq: 3,
+            data: frame(&answer),
+        },
+        RunEvent::End(info),
+    ]
+}
+
+/// The checked-in `contracts/runs/thinking_stream.txt` is exactly these
+/// bytes. Run with `GGLIB_RECORD_CONTRACTS=1` to rewrite it after a
+/// deliberate change.
+#[tokio::test]
+async fn a_thinking_line_is_an_event_with_no_id_between_the_frames() {
+    let body = body_of(Box::pin(stream::iter(thinking_stream())), None).await;
+
+    let line_block = body.split("\n\n").nth(2).unwrap();
+    assert_eq!(
+        line_block,
+        "event: thinking\ndata: {\"line\":\"Let me check the cache key first.\"}"
+    );
+
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../contracts/runs/thinking_stream.txt");
+    if std::env::var_os("GGLIB_RECORD_CONTRACTS").is_some() {
+        std::fs::write(&path, &body).expect("write thinking_stream.txt");
+    }
+    let have = std::fs::read_to_string(&path).expect("read contracts/runs/thinking_stream.txt");
+    assert!(
+        have == body,
+        "contracts/runs/thinking_stream.txt is stale; rerun with GGLIB_RECORD_CONTRACTS=1\n{body}"
+    );
+}

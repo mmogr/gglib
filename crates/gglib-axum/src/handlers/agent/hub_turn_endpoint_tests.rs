@@ -62,7 +62,7 @@ pub(super) async fn frames(state: &AppState, scope: &RunScope, id: &str) -> Vec<
         match event {
             RunEvent::Frame { data, .. } => frames.push(serde_json::from_str(&data).unwrap()),
             RunEvent::End(_) => break,
-            RunEvent::Preview { .. } => {}
+            RunEvent::Preview { .. } | RunEvent::Thinking { .. } => {}
         }
     }
     frames

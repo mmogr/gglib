@@ -23,6 +23,8 @@
 
 use std::time::{Duration, Instant};
 
+use super::events::{AgentEvent, LlmStreamEvent};
+
 /// The least time between two new lines.
 const HOLD: Duration = Duration::from_secs(4);
 
@@ -70,6 +72,32 @@ impl ThinkingLine {
     /// no paragraph, fence or hold carried over.
     pub fn restart(&mut self) {
         *self = Self::default();
+    }
+}
+
+impl AgentEvent {
+    /// Whether this event ends a stretch of thinking: answer text, or a tool
+    /// call the model has started writing or the loop has started.
+    #[must_use]
+    pub fn ends_thinking(&self) -> bool {
+        match self {
+            Self::TextDelta { content } => !content.is_empty(),
+            Self::ToolCallWriting(_) | Self::ToolCallStart { .. } => true,
+            _ => false,
+        }
+    }
+}
+
+impl LlmStreamEvent {
+    /// Whether this piece of a reply ends a stretch of thinking: answer text
+    /// or a piece of a tool call.
+    #[must_use]
+    pub fn ends_thinking(&self) -> bool {
+        match self {
+            Self::TextDelta { content } => !content.is_empty(),
+            Self::ToolCallDelta { .. } => true,
+            _ => false,
+        }
     }
 }
 

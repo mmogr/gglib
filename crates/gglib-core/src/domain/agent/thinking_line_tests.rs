@@ -5,6 +5,7 @@
 use std::time::{Duration, Instant};
 
 use super::{Openers, ThinkingLine};
+use crate::domain::agent::{AgentEvent, LlmStreamEvent};
 
 /// A Qwen3.8 27B trace of a bug-finding run (3,078 characters).
 const TRACE: &str = include_str!("../testdata/thinking/qwen38_shopbug_trace.txt");
@@ -198,4 +199,85 @@ fn a_new_stretch_of_thinking_starts_fresh() {
         line.push("The tool says the key ignores the quantity.\n", now),
         Some("The tool says the key ignores the quantity.".to_owned())
     );
+}
+
+/// The `data:` payloads of a recorded llama-server stream, `[DONE]` left out.
+fn payloads(stream: &str) -> Vec<serde_json::Value> {
+    stream
+        .lines()
+        .filter_map(|line| line.strip_prefix("data: "))
+        .filter(|data| *data != "[DONE]")
+        .map(|data| serde_json::from_str(data).expect("a JSON payload"))
+        .collect()
+}
+
+/// Whether a recorded frame ends a stretch of thinking.
+fn ends(frame: &serde_json::Value) -> bool {
+    crate::sse::events_of(frame)
+        .iter()
+        .any(LlmStreamEvent::ends_thinking)
+}
+
+/// llama-server's prompt-progress frames, its role frame, its reasoning, its
+/// finish with an empty delta and its usage frame end no stretch: only text
+/// does, and a piece of a tool call.
+#[test]
+fn only_answer_text_or_a_tool_call_ends_a_stretch_of_a_reply() {
+    let thinking = payloads(include_str!(
+        "../../../../../contracts/upstream/llama/bodies/stream.sse"
+    ));
+    assert!(thinking.iter().any(|f| f.get("prompt_progress").is_some()));
+    assert!(
+        !thinking.iter().any(ends),
+        "a thinking reply ends no stretch"
+    );
+
+    let answer = payloads(include_str!(
+        "../../../../../contracts/upstream/llama/bodies/stream-content.sse"
+    ));
+    let ending: Vec<bool> = answer.iter().map(ends).collect();
+    let texts = answer
+        .iter()
+        .filter(|f| f["choices"][0]["delta"]["content"].is_string())
+        .count();
+    assert_eq!(ending.iter().filter(|e| **e).count(), texts);
+    assert!(!ending[0], "the role frame, content null, ends nothing");
+
+    let call = serde_json::json!({"choices": [{"delta": {"tool_calls": [
+        {"index": 0, "function": {"name": "read_file"}}
+    ]}}]});
+    assert!(ends(&call));
+    let empty = serde_json::json!({"choices": [{"delta": {"content": ""}}]});
+    assert!(!ends(&empty));
+}
+
+#[test]
+fn answer_text_and_a_tool_call_end_a_stretch_of_an_agent_run() {
+    use crate::domain::agent::{ToolCall, ToolCallWriting};
+    let text = |content: &str| AgentEvent::TextDelta {
+        content: content.to_owned(),
+    };
+    let writing = AgentEvent::ToolCallWriting(ToolCallWriting {
+        tool_name: "builtin:read_file".to_owned(),
+        display_name: "Read File".to_owned(),
+        tokens: 1,
+    });
+    let start = AgentEvent::ToolCallStart {
+        tool_call: ToolCall {
+            id: "c1".to_owned(),
+            name: "builtin:read_file".to_owned(),
+            arguments: serde_json::json!({}),
+        },
+        display_name: "Read File".to_owned(),
+        args_summary: None,
+        server: None,
+    };
+    assert!(text("The key").ends_thinking());
+    assert!(writing.ends_thinking());
+    assert!(start.ends_thinking());
+    assert!(!text("").ends_thinking());
+    let reasoning = AgentEvent::ReasoningDelta {
+        content: "Let me look.".to_owned(),
+    };
+    assert!(!reasoning.ends_thinking());
 }

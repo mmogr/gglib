@@ -1,0 +1,15 @@
+id: 1
+data: {"type":"reasoning_delta","content":"Let me check the cache key first."}
+
+id: 2
+data: {"type":"reasoning_delta","content":" It only uses the SKU.\n"}
+
+event: thinking
+data: {"line":"Let me check the cache key first."}
+
+id: 3
+data: {"type":"text_delta","content":"The cache key ignores the quantity."}
+
+event: run
+data: {"id":"r1","kind":"agent","status":"completed","created_at_ms":1,"finished_at_ms":2,"last_seq":3}
+
