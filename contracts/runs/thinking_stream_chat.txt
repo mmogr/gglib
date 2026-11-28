@@ -1,0 +1,15 @@
+id: 1
+data: {"choices":[{"delta":{"reasoning_content":"Let me check the cache key first."},"finish_reason":null,"index":0}],"created":1,"id":"chatcmpl-1","model":"m","object":"chat.completion.chunk"}
+
+id: 2
+data: {"choices":[{"delta":{"reasoning_content":" It only uses the SKU.\n"},"finish_reason":null,"index":0}],"created":1,"id":"chatcmpl-1","model":"m","object":"chat.completion.chunk"}
+
+event: thinking
+data: {"line":"Let me check the cache key first."}
+
+id: 3
+data: {"choices":[{"delta":{"content":"The cache key ignores the quantity."},"finish_reason":null,"index":0}],"created":1,"id":"chatcmpl-1","model":"m","object":"chat.completion.chunk"}
+
+event: run
+data: {"id":"r1","kind":"chat","status":"completed","created_at_ms":1,"finished_at_ms":2,"last_seq":3}
+

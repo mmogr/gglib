@@ -983,7 +983,10 @@ current one once. `event: preview` is the picture a drawing tool is making,
 call's `tool_call_complete` comes. `event: thinking` is what the model is
 thinking, in one line, while it thinks: `{"line": "…"}`, the opening sentence
 of its newest paragraph, at most one new line every four seconds
-([`contracts/runs/thinking_stream.txt`](../contracts/runs/thinking_stream.txt)).
+([`contracts/runs/thinking_stream.txt`](../contracts/runs/thinking_stream.txt)
+on an agent run,
+[`thinking_stream_chat.txt`](../contracts/runs/thinking_stream_chat.txt) on
+a plain chat run).
 It comes on both kinds of run and needs nothing in the request. A client
 drops its line on the frame that starts answer text or a tool call, and at
 the run's end; no event says it is over. On a run whose frames are the agent
