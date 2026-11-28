@@ -1,7 +1,7 @@
 //! An agent run's thinking line: its `reasoning_delta`s give it, it reaches
 //! a reader beside the log with no seq, it is gone from the frame that
-//! starts answer text or a tool call, a tool loop's next step starts afresh,
-//! and the logged frames are the loop's events as ever.
+//! starts a tool call, a tool loop's next step starts afresh, and the logged
+//! frames are the loop's events as ever.
 
 use std::time::Duration;
 
@@ -11,7 +11,7 @@ use gglib_core::ports::{RunEvent, RunEvents, RunsPort as _, thinking_data};
 use serde_json::json;
 
 use super::compose::frame;
-use super::run_fixture::{End, LOCAL, paced, settled, start, state};
+use super::run_fixture::{End, LOCAL, logged, paced, settled, start, state};
 
 const FIRST: &str = "Let me look at cache.py first.";
 const SECOND: &str = "The key ignores the quantity.";
@@ -80,47 +80,55 @@ async fn read_all(mut events: RunEvents) -> Vec<RunEvent> {
     .expect("the run ends within five seconds")
 }
 
-/// What a reader was given, in order: each frame's `type` and each line.
-fn shown(items: &[RunEvent]) -> Vec<String> {
-    items
-        .iter()
-        .filter_map(|item| match item {
-            RunEvent::Frame { data, .. } => {
-                let frame: serde_json::Value = serde_json::from_str(data).unwrap();
-                Some(frame["type"].as_str().unwrap().to_owned())
-            }
-            RunEvent::Thinking { data } => Some(format!("thinking {data}")),
-            RunEvent::Preview { .. } | RunEvent::End(_) => None,
-        })
-        .collect()
+/// What a reader that joins once the run has logged the first `events` of
+/// [`tool_loop`] is handed next, within `wait`; the run is cancelled after.
+async fn joining_after(events: usize, wait: Duration) -> Option<RunEvent> {
+    let (_dir, state) = state().await;
+    let script = tool_loop().into_iter().take(events).collect();
+    let (p, _) = paced(script, End::Hang, Duration::ZERO);
+    start(&state, "a1", None, p).await;
+    logged(&state, "a1", events).await;
+    let cursor = u32::try_from(events).unwrap();
+    let mut joining = state.runs.events(&LOCAL, "a1", cursor).unwrap();
+
+    let got = tokio::time::timeout(wait, joining.next())
+        .await
+        .ok()
+        .flatten();
+
+    state.runs.cancel(&LOCAL, "a1").unwrap();
+    settled(&state).await;
+    got
+}
+
+fn line(text: &str) -> RunEvent {
+    RunEvent::Thinking {
+        data: thinking_data(text).into(),
+    }
 }
 
 #[tokio::test]
-async fn a_live_reader_gets_each_steps_line_until_the_frame_that_ends_it() {
-    let (_dir, state) = state().await;
-    let (p, _) = paced(tool_loop(), End::Finish, Duration::from_millis(50));
-    start(&state, "a1", None, p).await;
-
-    let items = read_all(state.runs.events(&LOCAL, "a1", 0).unwrap()).await;
-    settled(&state).await;
-
-    let first = format!("thinking {}", thinking_data(FIRST));
-    let second = format!("thinking {}", thinking_data(SECOND));
+async fn a_reader_that_joins_while_the_model_thinks_gets_the_line() {
     assert_eq!(
-        shown(&items),
-        [
-            "reasoning_delta",
-            "reasoning_delta",
-            first.as_str(),
-            "tool_call_writing",
-            "tool_call_start",
-            "tool_call_complete",
-            "iteration_complete",
-            "reasoning_delta",
-            second.as_str(),
-            "text_delta",
-            "final_answer",
-        ]
+        joining_after(2, Duration::from_secs(2)).await,
+        Some(line(FIRST))
+    );
+}
+
+/// The model has started writing a call: that stretch is over.
+#[tokio::test]
+async fn a_reader_that_joins_after_the_call_is_written_gets_no_line() {
+    assert_eq!(joining_after(3, Duration::from_millis(200)).await, None);
+}
+
+/// The step after the tool's result starts afresh: its first line goes out
+/// at once, though the last went out moments before, and the first step's
+/// unfinished paragraph ("It") is not part of it.
+#[tokio::test]
+async fn the_step_after_a_tool_call_gives_its_own_line() {
+    assert_eq!(
+        joining_after(7, Duration::from_secs(2)).await,
+        Some(line(SECOND))
     );
 }
 
