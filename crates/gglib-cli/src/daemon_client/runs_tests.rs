@@ -117,3 +117,52 @@ fn a_tools_preview_between_the_frames_is_passed_over() {
     let shown = format!("{items:?}");
     assert!(!shown.contains("iVBORw0KGgo"), "{shown}");
 }
+
+/// An agent run's stream while the model thinks, as
+/// `contracts/runs/thinking_stream.txt` pins it: the thinking line between
+/// the numbered frames carries no number and is passed over, so the frames
+/// and the run's end read as ever and the line is not shown.
+#[test]
+fn a_thinking_line_between_the_frames_is_passed_over() {
+    let wire = include_str!("../../../../contracts/runs/thinking_stream.txt");
+    let mut frames = DataFrames::unbounded();
+
+    let items = drain_items(&mut frames, wire.as_bytes()).expect("the stream reads");
+
+    let numbers: Vec<u32> = items
+        .iter()
+        .filter_map(|item| match item {
+            RunItem::Frame { seq, .. } => Some(*seq),
+            RunItem::End(_) => None,
+        })
+        .collect();
+    assert_eq!(numbers, [1, 2, 3]);
+    assert!(matches!(items.last(), Some(RunItem::End(info)) if info.last_seq == 3));
+    let shown = format!("{items:?}");
+    assert!(!shown.contains("\\\"line\\\""), "{shown}");
+}
+
+/// A named event this reader has never heard of is passed over too, so a
+/// newer daemon's side event never fails the read.
+#[test]
+fn an_event_of_a_name_it_does_not_know_is_passed_over() {
+    let mut frames = DataFrames::unbounded();
+    let items = drain_items(
+        &mut frames,
+        b"id: 1\ndata: {}\n\nevent: later\ndata: {\"x\":1}\n\nid: 2\ndata: {}\n\n",
+    )
+    .unwrap();
+    assert_eq!(
+        items,
+        [
+            RunItem::Frame {
+                seq: 1,
+                data: "{}".into()
+            },
+            RunItem::Frame {
+                seq: 2,
+                data: "{}".into()
+            },
+        ]
+    );
+}

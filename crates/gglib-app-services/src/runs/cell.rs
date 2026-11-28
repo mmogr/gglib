@@ -11,6 +11,11 @@
 //! `watch` as a frame, so a reader waits on one signal and the
 //! mark-then-read order that keeps it from missing a frame keeps it from
 //! missing a preview too; a second channel would need its own.
+//!
+//! The run's thinking line is kept the same way, in a slot of its own: never
+//! logged, only the newest, and forgotten under the lock that logs the frame
+//! that ends its stretch of thinking, so no reader is handed a line after
+//! that frame.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -53,9 +58,12 @@ pub(super) enum Step {
     End(RunInfo),
     /// The run is gone; end without an `End`.
     Dropped,
-    /// Nothing new yet. Carries the run's preview, when it has one, for
-    /// a reader that has caught up.
-    Wait(Option<Preview>),
+    /// Nothing new yet. Carries the run's preview and thinking line, when
+    /// it has them, for a reader that has caught up.
+    Wait {
+        preview: Option<Preview>,
+        thinking: Option<Thinking>,
+    },
 }
 
 /// A run's latest preview frame: which set it was, the tool call it belongs
@@ -65,6 +73,14 @@ pub(super) struct Preview {
     /// Counts sets from 1, so a reader can tell a new frame from one it sent.
     pub(super) version: u64,
     pub(super) tool_call_id: Arc<str>,
+    pub(super) data: Arc<str>,
+}
+
+/// A run's latest thinking line: which set it was, and its JSON.
+#[derive(Clone)]
+pub(super) struct Thinking {
+    /// Counts sets from 1, so a reader can tell a new line from one it sent.
+    pub(super) version: u64,
     pub(super) data: Arc<str>,
 }
 
@@ -85,6 +101,10 @@ struct State {
     preview: Option<Preview>,
     /// How many previews have been set.
     previews: u64,
+    /// The latest thinking line, never in `frames`.
+    thinking: Option<Thinking>,
+    /// How many thinking lines have been set.
+    thinkings: u64,
 }
 
 pub(super) struct RunCell {
@@ -141,6 +161,8 @@ impl RunCell {
                 awaits_end,
                 preview: None,
                 previews: 0,
+                thinking: None,
+                thinkings: 0,
             }),
             changed: watch::Sender::new(0),
             clock,
@@ -227,7 +249,14 @@ impl RunCell {
     /// Log one frame. A frame that would take the log past [`LOG_LIMIT`]
     /// fails the run with `log_full` and cancels its upstream instead.
     pub(crate) fn append(&self, frame: String) -> Result<(), Stopped> {
-        self.log(frame, None)
+        self.log(frame, None, false)
+    }
+
+    /// Log the frame that starts answer text or a tool call, and forget the
+    /// thinking line, under one lock: a reader is never handed the line
+    /// after reading that frame.
+    pub(crate) fn append_ending_thinking(&self, frame: String) -> Result<(), Stopped> {
+        self.log(frame, None, true)
     }
 
     /// Log the frame that says `tool_call_id`'s call has finished, and
@@ -241,10 +270,15 @@ impl RunCell {
         frame: String,
         tool_call_id: &str,
     ) -> Result<(), Stopped> {
-        self.log(frame, Some(tool_call_id))
+        self.log(frame, Some(tool_call_id), false)
     }
 
-    fn log(&self, frame: String, completes: Option<&str>) -> Result<(), Stopped> {
+    fn log(
+        &self,
+        frame: String,
+        completes: Option<&str>,
+        ends_thinking: bool,
+    ) -> Result<(), Stopped> {
         let mut state = self.lock();
         if state.info.status.is_terminal() {
             return Err(Stopped);
@@ -270,6 +304,9 @@ impl RunCell {
                 .is_some_and(|preview| &*preview.tool_call_id == finished)
         {
             state.preview = None;
+        }
+        if ends_thinking {
+            state.thinking = None;
         }
         drop(state);
         self.wake();
@@ -299,8 +336,25 @@ impl RunCell {
         self.wake();
     }
 
+    /// Keep `data` as the run's thinking line and wake the readers. Not
+    /// logged; ignored once the run has ended.
+    pub(crate) fn thinking(&self, data: String) {
+        let mut state = self.lock();
+        if state.info.status.is_terminal() {
+            return;
+        }
+        state.thinkings += 1;
+        state.thinking = Some(Thinking {
+            version: state.thinkings,
+            data: Arc::from(data),
+        });
+        drop(state);
+        self.wake();
+    }
+
     fn end(state: &mut State, status: RunStatus, error: Option<RunError>, now: u64) {
         state.preview = None;
+        state.thinking = None;
         state.info.status = status;
         state.info.error = error;
         state.info.finished_at_ms = Some(now);
@@ -368,6 +422,9 @@ impl RunCell {
         if state.settled && state.info.status.is_terminal() {
             return Step::End(state.info.clone());
         }
-        Step::Wait(state.preview.clone())
+        Step::Wait {
+            preview: state.preview.clone(),
+            thinking: state.thinking.clone(),
+        }
     }
 }

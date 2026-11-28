@@ -47,6 +47,9 @@ mod chat_scope_tests;
 #[path = "chat_tests.rs"]
 mod chat_tests;
 #[cfg(test)]
+#[path = "chat_thinking_tests.rs"]
+mod chat_thinking_tests;
+#[cfg(test)]
 #[path = "conversation_tests.rs"]
 mod conversation_tests;
 #[cfg(test)]
@@ -86,3 +89,6 @@ mod scope_tests;
 mod settle_tests;
 #[cfg(test)]
 pub(crate) mod test_executor;
+#[cfg(test)]
+#[path = "thinking_tests.rs"]
+mod thinking_tests;

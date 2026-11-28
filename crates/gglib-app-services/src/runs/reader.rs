@@ -9,6 +9,7 @@
 //! A run's preview frame goes out only when the reader has caught up with
 //! the log, so it never comes before a frame logged ahead of it, and only
 //! when it is not the one this reader last sent. It never moves the cursor.
+//! The run's thinking line goes out by the same rule, from its own slot.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -31,6 +32,8 @@ struct Reader {
     /// The version of the last preview this reader sent; 0 for none, so a
     /// new reader sends the current one on its first wait.
     sent_preview: u64,
+    /// The version of the last thinking line this reader sent, the same way.
+    sent_thinking: u64,
 }
 
 impl Reader {
@@ -63,15 +66,25 @@ impl Reader {
                 Step::Dropped => {
                     self.done = true;
                 }
-                Step::Wait(Some(preview)) if preview.version != self.sent_preview => {
-                    self.sent_preview = preview.version;
-                    self.pending.push_back(RunEvent::Preview {
-                        tool_call_id: preview.tool_call_id,
-                        data: preview.data,
-                    });
-                }
-                Step::Wait(_) => {
-                    if self.changed.changed().await.is_err() {
+                Step::Wait { preview, thinking } => {
+                    if let Some(preview) = preview
+                        && preview.version != self.sent_preview
+                    {
+                        self.sent_preview = preview.version;
+                        self.pending.push_back(RunEvent::Preview {
+                            tool_call_id: preview.tool_call_id,
+                            data: preview.data,
+                        });
+                    }
+                    if let Some(thinking) = thinking
+                        && thinking.version != self.sent_thinking
+                    {
+                        self.sent_thinking = thinking.version;
+                        self.pending.push_back(RunEvent::Thinking {
+                            data: thinking.data,
+                        });
+                    }
+                    if self.pending.is_empty() && self.changed.changed().await.is_err() {
                         self.done = true;
                     }
                 }
@@ -91,6 +104,7 @@ pub(super) fn events(cell: Arc<RunCell>, after: u32, owner: bool) -> RunEvents {
         pending: VecDeque::new(),
         done: false,
         sent_preview: 0,
+        sent_thinking: 0,
     };
     Box::pin(stream::unfold(reader, |mut reader| async move {
         reader.next().await.map(|event| (event, reader))

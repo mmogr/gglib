@@ -133,6 +133,30 @@ describe('runs transport', () => {
     expect(items[2]).toMatchObject({ type: 'frame', seq: 2 });
   });
 
+  it('reads a thinking line as its own item, with no seq, between the frames (contracts/runs/thinking_stream.txt)', async () => {
+    const bytes = readFileSync(resolve(import.meta.dirname, '../../../../contracts/runs/thinking_stream.txt'), 'utf8');
+    fetchMock.mockResolvedValueOnce(new Response(bytes, { status: 200 }));
+    const items: RunStreamItem[] = [];
+    for await (const item of readRunEvents('r1', 0, new AbortController().signal)) items.push(item);
+
+    expect(items.map((item) => item.type)).toEqual(['frame', 'frame', 'thinking', 'frame', 'end']);
+    expect(items.slice(0, 2)).toMatchObject([{ seq: 1 }, { seq: 2 }]);
+    expect(items[2]).toEqual({ type: 'thinking', line: 'Let me check the cache key first.' });
+    expect(items[3]).toMatchObject({ type: 'frame', seq: 3, data: expect.stringContaining('"type":"text_delta"') });
+  });
+
+  it('a thinking event whose data is not a line is dropped, not read as a frame', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response('event: thinking\ndata: {"text":"x"}\n\n' + 'event: thinking\ndata: nope\n\n' + 'event: thinking\ndata: {"line":""}\n\n', {
+        status: 200,
+      }),
+    );
+    const items: RunStreamItem[] = [];
+    for await (const item of readRunEvents('r1', 0, new AbortController().signal)) items.push(item);
+
+    expect(items).toEqual([]);
+  });
+
   it('a preview whose data names no tool call is dropped, not read as a frame', async () => {
     fetchMock.mockResolvedValueOnce(
       new Response('event: preview\ndata: {"frame":{}}\n\n' + 'event: preview\ndata: nope\n\n', { status: 200 }),

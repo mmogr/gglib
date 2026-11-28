@@ -4,12 +4,18 @@
 //! is handed the request body and a [`RunLog`], and its future is dropped
 //! when the run is cancelled or its log fills, which is what drops the
 //! upstream connection.
+//!
+//! An executor hands the log the model's thinking as it comes
+//! ([`RunLog::reasoning`]), and the log keeps the run's thinking line from
+//! it ([`ThinkingLine`]); the frame that starts answer text or a tool call
+//! ends that stretch ([`RunLog::append_ending_thinking`]).
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use async_trait::async_trait;
-use gglib_core::domain::agent::PreviewFrame;
+use gglib_core::domain::agent::{PreviewFrame, ThinkingLine};
 use gglib_core::domain::runs::RunError;
+use gglib_core::ports::thinking_data;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -18,11 +24,16 @@ use super::cell::{RunCell, Stopped};
 /// Where an executor writes a run's events.
 pub struct RunLog {
     cell: Arc<RunCell>,
+    /// The line of the stretch of thinking under way.
+    thinking: Mutex<ThinkingLine>,
 }
 
 impl RunLog {
-    pub(super) const fn new(cell: Arc<RunCell>) -> Self {
-        Self { cell }
+    pub(super) fn new(cell: Arc<RunCell>) -> Self {
+        Self {
+            cell,
+            thinking: Mutex::new(ThinkingLine::default()),
+        }
     }
 
     /// The run's id; the scripted executor finds its script by it.
@@ -62,6 +73,38 @@ impl RunLog {
         if let Ok(json) = serde_json::to_string(&data) {
             self.cell.preview(tool_call_id, json);
         }
+    }
+
+    /// Take a piece of the model's thinking, once the frame that carries it
+    /// is logged: when it gives a new thinking line, the line is kept as the
+    /// run's, beside the log as a preview is, and sent to the readers that
+    /// have caught up. The log's bytes and `last_seq` do not change.
+    pub fn reasoning(&self, piece: &str) {
+        let now = tokio::time::Instant::now().into_std();
+        let line = self
+            .thinking
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(piece, now);
+        if let Some(line) = line {
+            self.cell.thinking(thinking_data(&line));
+        }
+    }
+
+    /// Log the event that starts answer text or a tool call, which ends the
+    /// stretch of thinking: the run's thinking line is forgotten in the same
+    /// step, so no reader gets it after this event, and the next piece of
+    /// thinking starts a new stretch.
+    ///
+    /// # Errors
+    ///
+    /// [`Stopped`] once the run has ended.
+    pub fn append_ending_thinking(&self, frame: String) -> Result<(), Stopped> {
+        self.thinking
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .restart();
+        self.cell.append_ending_thinking(frame)
     }
 
     /// Log the event that says `tool_call_id`'s call has finished, and

@@ -25,6 +25,8 @@ interface ThinkingBlockProps {
   thinking: string;
   /** Whether thinking is still in progress (streaming) */
   isStreaming?: boolean;
+  /** What the model is thinking, in one line, while it thinks; shown only while the fold is closed. */
+  line?: string | null;
   /** Open until the person chooses: while the reply arrives. */
   defaultExpanded?: boolean;
   /** How many tools the reply called, for the summary. */
@@ -54,12 +56,15 @@ const COMPONENTS: Partial<Components> = {
  * time is the sum of each message's: the saved row's, else the timing
  * tracker's, and while the reply thinks the live elapsed time of the one
  * thinking ("Thinking… 4.2 s"). It is open while the reply arrives and
- * closed after, unless the person has chosen.
+ * closed after, unless the person has chosen. Closed while the model
+ * thinks, it says after the seconds what the model is thinking, in one
+ * line; open, it shows the thinking itself and no line.
  */
 const ThinkingBlock: React.FC<ThinkingBlockProps> = ({
   segments,
   thinking,
   isStreaming = false,
+  line = null,
   defaultExpanded = false,
   toolCalls = 0,
   children,
@@ -81,14 +86,15 @@ const ThinkingBlock: React.FC<ThinkingBlockProps> = ({
     if (own != null) seconds = (seconds ?? 0) + own;
   }
 
-  const summary = foldSummary({ thinking: !!thinking, live: isStreaming, seconds, toolCalls });
+  const shownLine = isStreaming && !expanded ? line : null;
+  const summary = foldSummary({ thinking: !!thinking, live: isStreaming, seconds, toolCalls, line: shownLine });
 
   return (
     <div className="flex flex-col">
       <Button
         variant="ghost"
         size="sm"
-        className="self-start h-auto gap-xs px-0 py-[2px] text-xs font-normal text-text-muted tabular-nums hover:bg-transparent hover:text-text-secondary"
+        className="self-start max-w-full h-auto gap-xs px-0 py-[2px] text-left text-xs font-normal text-text-muted tabular-nums hover:bg-transparent hover:text-text-secondary"
         aria-expanded={expanded}
         aria-controls={bodyId}
         leftIcon={<Icon icon={ChevronRight} size={12} className={cn('transition-transform duration-150', expanded && 'rotate-90')} />}

@@ -16,12 +16,15 @@ import { apiFetch, get, post, put } from './client';
 /**
  * One item of a run's stream: a logged frame, the run's latest preview frame
  * (sent beside the log with no seq: show it, never store it, keep only the
- * newest, drop it on its call's `tool_call_complete`), or the run's final
- * state.
+ * newest, drop it on its call's `tool_call_complete`), the run's thinking
+ * line (sent the same way: show it, never store it, keep only the newest,
+ * drop it on the frame that starts answer text or a tool call), or the
+ * run's final state.
  */
 export type RunStreamItem =
   | { type: 'frame'; seq: number; data: string }
   | { type: 'preview'; toolCallId: string; data: string }
+  | { type: 'thinking'; line: string }
   | { type: 'end'; info: RunInfo };
 
 function runPath(id: string): string {
@@ -88,7 +91,22 @@ export async function* readRunStream(
       if (preview) yield preview;
       continue;
     }
+    if (event.event === 'thinking') {
+      const line = thinkingLineOf(event.data);
+      if (line !== null) yield { type: 'thinking', line };
+      continue;
+    }
     yield { type: 'frame', seq: Number(event.id ?? 0), data: event.data };
+  }
+}
+
+/** A thinking event's line, or `null` when its data is not `{"line": "…"}`. */
+function thinkingLineOf(data: string): string | null {
+  try {
+    const parsed = JSON.parse(data) as { line?: unknown } | null;
+    return typeof parsed?.line === 'string' && parsed.line !== '' ? parsed.line : null;
+  } catch {
+    return null;
   }
 }
 

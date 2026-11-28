@@ -423,7 +423,7 @@ async fn a_loads_wait_names_its_model_and_says_how_long_each_second() {
                 }
             }
             RunEvent::End(_) => break,
-            RunEvent::Preview { .. } => {}
+            RunEvent::Preview { .. } | RunEvent::Thinking { .. } => {}
         }
     }
     // In whole seconds: the clock's timers round up to the millisecond.

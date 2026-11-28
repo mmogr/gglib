@@ -30,6 +30,10 @@ pub(crate) enum Cmd {
     Preview(&'static str, PreviewFrame),
     /// Log the frame that completes this tool call, forgetting its preview.
     Completes(String, &'static str),
+    /// Hand the log a piece of the model's thinking.
+    Reasoning(&'static str),
+    /// Log the frame that starts answer text or a tool call.
+    EndsThinking(String),
     Finish(Result<(), RunError>),
     Panic,
 }
@@ -82,6 +86,12 @@ impl RunExecutor for Scripted {
                         return std::future::pending().await;
                     }
                 }
+                Cmd::Reasoning(piece) => log.reasoning(piece),
+                Cmd::EndsThinking(frame) => {
+                    if log.append_ending_thinking(frame).is_err() {
+                        return std::future::pending().await;
+                    }
+                }
                 Cmd::Finish(outcome) => return outcome,
                 Cmd::Panic => panic!("a scripted run panicked"),
             }
@@ -129,7 +139,7 @@ pub(crate) async fn drain(mut events: RunEvents) -> (Vec<(u32, String)>, Option<
         while let Some(event) = events.next().await {
             match event {
                 RunEvent::Frame { seq, data } => frames.push((seq, data.to_string())),
-                RunEvent::Preview { .. } => {}
+                RunEvent::Preview { .. } | RunEvent::Thinking { .. } => {}
                 RunEvent::End(info) => return Some(info),
             }
         }

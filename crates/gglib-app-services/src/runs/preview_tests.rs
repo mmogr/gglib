@@ -174,7 +174,7 @@ async fn another_calls_completion_keeps_the_preview_and_its_own_clears_it() {
         .send(Cmd::Completes("c1 complete".into(), "c1"))
         .unwrap();
     assert_eq!(next(&mut live).await, Some(logged(3, "c1 complete")));
-    until(|| matches!(cell.step(3), Step::Wait(None))).await;
+    until(|| matches!(cell.step(3), Step::Wait { preview: None, .. })).await;
     let mut late = runs.events(&LOCAL, "r1", 3).unwrap();
     nothing_more(&mut late).await;
 }
@@ -195,7 +195,7 @@ fn a_calls_completion_forgets_its_own_preview_as_it_is_logged() {
 
     cell.append_completing("c1 done".to_owned(), "c1").unwrap();
     assert!(matches!(cell.step(1), Step::Frames(_)));
-    assert!(matches!(cell.step(2), Step::Wait(None)));
+    assert!(matches!(cell.step(2), Step::Wait { preview: None, .. }));
     assert_eq!(cell.frames().len(), 2);
 }
 
@@ -210,7 +210,13 @@ fn cell(awaits_end: bool) -> RunCell {
 
 /// Whether a reader that has read `cursor` frames would be handed a preview.
 fn waits_with_preview_at(cell: &RunCell, cursor: usize) -> bool {
-    matches!(cell.step(cursor), Step::Wait(Some(_)))
+    matches!(
+        cell.step(cursor),
+        Step::Wait {
+            preview: Some(_),
+            ..
+        }
+    )
 }
 
 /// A run that has ended (by `finish`, which `cancel` and `drop_now` also
@@ -223,7 +229,7 @@ fn the_end_forgets_the_preview_and_refuses_a_new_one() {
 
     assert!(cell.finish(RunStatus::Completed, None));
 
-    assert!(matches!(cell.step(0), Step::Wait(None)));
+    assert!(matches!(cell.step(0), Step::Wait { preview: None, .. }));
     cell.preview("c1", preview_data(2));
-    assert!(matches!(cell.step(0), Step::Wait(None)));
+    assert!(matches!(cell.step(0), Step::Wait { preview: None, .. }));
 }

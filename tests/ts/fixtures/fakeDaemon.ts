@@ -30,7 +30,8 @@
  *   `event: run`.
  * - A run's preview frame (`preview`) goes to its readers beside the log, as
  *   `event: preview` with no id: it is never logged, so a reader that comes
- *   later does not get it, and `last_seq` does not move.
+ *   later does not get it, and `last_seq` does not move. Its thinking line
+ *   (`thinking`) goes the same way, as `event: thinking`.
  * - `GET /api/runs` is newest first; absent optional fields are left out.
  * - `/api/attachments` is the image store (`fakeImageStore.ts`): a turn
  *   whose images, or its chat's saved ones, name an image not stored, or
@@ -241,6 +242,16 @@ export class FakeDaemon {
   preview(id: string, toolCallId: string, frame: { mime: string; step: number; total: number; b64: string }): void {
     const data = JSON.stringify({ tool_call_id: toolCallId, frame });
     this.runs.get(id)!.streams.forEach((s) => s.enqueue(sse(`event: preview\ndata: ${data}\n\n`)));
+  }
+
+  /** Send run `id`'s readers its thinking line, beside the log and never in it, as the daemon writes it. */
+  thinking(id: string, line: string): void {
+    this.sendThinkingData(id, JSON.stringify({ line }));
+  }
+
+  /** Send run `id`'s readers an `event: thinking` whose data is `data`, whatever it is. */
+  sendThinkingData(id: string, data: string): void {
+    this.runs.get(id)!.streams.forEach((s) => s.enqueue(sse(`event: thinking\ndata: ${data}\n\n`)));
   }
 
   /**

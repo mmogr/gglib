@@ -159,13 +159,15 @@ where
 
 /// Take `chunk`, and return every item it completed: `id:` and `data:` make
 /// a frame, `event: run` the run's end. Keep-alive comments are skipped, and
-/// so is a tool's `event: preview`, which is never logged, carries no
-/// number, and is not shown here.
+/// so is every other named event, a tool's `event: preview` and the
+/// thinking line's `event: thinking` among them: those are never logged,
+/// carry no number, and are not shown here, and a name this reader does not
+/// know is passed over the same way.
 pub(crate) fn drain_items(frames: &mut DataFrames, chunk: &[u8]) -> Result<Vec<RunItem>> {
     frames
         .push_events(chunk)
         .into_iter()
-        .filter(|event| event.name.as_deref() != Some("preview"))
+        .filter(|event| event.name.as_deref().is_none_or(|name| name == "run"))
         .map(|event| {
             if event.name.as_deref() == Some("run") {
                 let info =
