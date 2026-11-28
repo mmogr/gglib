@@ -973,6 +973,28 @@ The chat model is not told of it and cannot fill it. A device sends the key
 only to a desktop whose availability answer carried `models`: an older one
 refuses a body with a key it does not know.
 
+A run's events are read at `GET /v1/gglib/runs/{id}/events?after=<n>` as
+server-sent events, from the one after the `id` a client last read. Each
+logged event is an `id: <seq>` and its `data:`. Beside the log come two
+events with no `id`, which a reconnect cursor never counts: they are never
+logged, only the newest is kept, and a client that reconnects is sent the
+current one once. `event: preview` is the picture a drawing tool is making,
+`{"tool_call_id", "frame": {"mime", "step", "total", "b64"}}`, gone once that
+call's `tool_call_complete` comes. `event: thinking` is what the model is
+thinking, in one line, while it thinks: `{"line": "…"}`, the opening sentence
+of its newest paragraph, at most one new line every four seconds
+([`contracts/runs/thinking_stream.txt`](../contracts/runs/thinking_stream.txt)).
+It comes on both kinds of run and needs nothing in the request. A client
+drops its line on the frame that starts answer text or a tool call, and at
+the run's end; no event says it is over. On a run whose frames are the agent
+loop's, that frame is a `text_delta` with text, a `tool_call_writing` or a
+`tool_call_start`; on one whose frames are OpenAI chunks, a chunk whose
+delta has `content` with text or `tool_calls`. A role chunk, a progress
+chunk or an empty `content` ends nothing. The line is display only: the
+desktop decides nothing from it, and it is in no saved row. The run's end is
+one `event: run` with the run's final state, and the stream closes after it.
+A client passes over an event name it does not know.
+
 A chat the device keeps itself can use the desktop's tools and draw too.
 `PUT /v1/gglib/runs/{id}?kind=chat&tools=3,7` takes the device's unchanged OpenAI
 chat request, whole history included, and runs it through the desktop's
