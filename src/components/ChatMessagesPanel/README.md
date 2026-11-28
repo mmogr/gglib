@@ -17,7 +17,7 @@ ChatMessagesPanel                 ← composition root; owns the thread runtime
     │                             │     └── SystemPromptLine  (own draft state)
     │                             ├── ChatStatusBanners   ← the chat error
     │                             ├── ReadingColumn       ← the turns, at most 680 px
-    │                             │     ├── RunPreviewsProvider ← the run's preview frames, for the replies
+    │                             │     ├── RunPreviewsProvider, ThinkingLineProvider ← the run's preview frames and thinking line, for the replies
     │                             │     │     └── MessageBubbles      ← a question's filled block; a reply's plain text
     │                             │     │           ├── ReplyArrival (until the first token: phase, prompt reading, bar)
     │                             │     │           ├── ThinkingBlock (the fold) → ToolCallRow per tool call
@@ -56,7 +56,7 @@ State words come from `components/status/words.ts`; figures and their words from
 | Directory | Contents |
 |-----------|----------|
 | `components/` | Every child of the root — panel chrome (`ChatPanelHeader`, `SystemPromptLine`, `ChatStatusBanners`, `ComposerFooter` with `PlusMenu`, `ModelPicker`, `SendNoteLine`) and message rendering (`MessageBubbles`, `ThinkingBlock`, `ToolCallRow`, `TurnFoot`, `TurnActions`, `ReplyArrival`, `BranchSwitcher`, `BranchingContext`, `Unanswered`, `MarkdownMessageContent`, `MessageActionsContext`), and the picture sheet (`PictureSheet`, `SheetFrame`, `PictureWork`, `PictureBrush`) |
-| `context/` | `ThinkingTimingContext` — decoupled timer updates to avoid full list re-renders; `RunPreviewsContext` — the run's preview frames, reaching a reply beside its message and never in it |
+| `context/` | `ThinkingTimingContext` — decoupled timer updates to avoid full list re-renders; `RunPreviewsContext` — the run's preview frames, reaching a reply beside its message and never in it; `ThinkingLineContext` — the run's thinking line, the same way |
 | `hooks/` | `useMessageDeletion`, `useSharedTicker`, `useTitleGeneration`, `useImageUrl`, `useContextReading`, `usePictureRedraw`, `usePictureKeeping` |
 
 <!-- module-docs:end -->

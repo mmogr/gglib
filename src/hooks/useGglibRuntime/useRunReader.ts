@@ -27,8 +27,9 @@
  * read again the same way, and nothing of it is kept; each reading of it is
  * handed up (`onFarOpened`), for what the far list does not say of a chat.
  *
- * The preview frames of the run being read (`previews`) are held here beside
- * the messages, never in them, and only while that run is read.
+ * The preview frames of the run being read (`previews`) and its thinking
+ * line (`thinkingLine`) are held here beside the messages, never in them,
+ * and only while that run is read.
  *
  * @module useRunReader
  */
@@ -106,6 +107,8 @@ export function useRunReader(
 
   /** The frames a tool of the run being read is making; none between readings. */
   const [previews, setPreviews] = useState<RunPreviews>(NO_PREVIEWS);
+  /** What the model of the run being read is thinking, in one line; none between readings. */
+  const [thinkingLine, setThinkingLine] = useState<string | null>(null);
 
   const timingTrackerRef = useRef(new ReasoningTimingTracker(performanceClock));
   const timingTracker = timingTrackerRef.current;
@@ -139,6 +142,7 @@ export function useRunReader(
     readerRef.current = null;
     // A reading that is left clears nothing itself: what it held goes here.
     setPreviews(NO_PREVIEWS);
+    setThinkingLine(null);
     setRunning(false);
     setEndedRun(null);
   }, [setRunning]);
@@ -189,6 +193,7 @@ export function useRunReader(
         setCurrentStreamingAssistantMessageId: unlessLeft(setCurrentStreamingAssistantMessageId),
         onSystemWarning: (message, action) => latest.current.onSystemWarning?.(message, action),
         setPreviews: unlessLeft(setPreviews),
+        setThinkingLine: unlessLeft(setThinkingLine),
         again: tries.again,
       });
     } catch (error) {
@@ -320,6 +325,7 @@ export function useRunReader(
     isLoading,
     endedRun,
     previews,
+    thinkingLine,
     timingTracker,
     currentStreamingAssistantMessageId,
     /** The run being read here, if the daemon has accepted it. */

@@ -40,6 +40,7 @@ import type { ChatTools } from '../../hooks/useChatTools';
 import type { ChatFolder } from '../../hooks/useChatFolder';
 import { NO_PREVIEWS, type RunPreviews } from '../../hooks/useGglibRuntime/runPreviews';
 import { RunPreviewsProvider } from './context/RunPreviewsContext';
+import { ThinkingLineProvider } from './context/ThinkingLineContext';
 
 interface ChatMessagesPanelProps {
   activeConversation: ConversationSummary | null;
@@ -96,6 +97,8 @@ interface ChatMessagesPanelProps {
   tools?: ChatTools;
   /** The frames the run's tools are making, by call, for the reply that shows them. */
   previews?: RunPreviews;
+  /** What the run's model is thinking, in one line, for the reply being written. */
+  thinkingLine?: string | null;
   /** The paired machine the chat's model is on (a paired or a far chat), for the composer's away line. */
   deskName?: string;
   /** What a send does first (loads the model, turns the endpoint on), as a line above the composer. */
@@ -161,6 +164,7 @@ const ChatMessagesPanel: React.FC<ChatMessagesPanelProps> = ({
   draw,
   tools,
   previews = NO_PREVIEWS,
+  thinkingLine = null,
   deskName,
   sendNote = null,
   onShowModel,
@@ -319,7 +323,9 @@ const ChatMessagesPanel: React.FC<ChatMessagesPanelProps> = ({
                         {head}
                         <ReadingColumn>
                           <RunPreviewsProvider value={previews}>
-                            <ThreadPrimitive.Messages components={messageComponents} />
+                            <ThinkingLineProvider value={thinkingLine}>
+                              <ThreadPrimitive.Messages components={messageComponents} />
+                            </ThinkingLineProvider>
                           </RunPreviewsProvider>
                           <BranchEnd />
                           <Unanswered failure={failure} />

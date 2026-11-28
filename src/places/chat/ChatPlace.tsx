@@ -184,7 +184,7 @@ export default function ChatPlace(props: ChatPlaceProps) {
 
   // Runtime: sends start runs the daemon owns and saves; opening a
   // conversation shows what is saved, then the run still going in it.
-  const { runtime, isLoading: messageLoading, endedRun, previews, timingTracker, currentStreamingAssistantMessageId, branching } = useGglibRuntime({
+  const { runtime, isLoading: messageLoading, endedRun, previews, thinkingLine, timingTracker, currentStreamingAssistantMessageId, branching } = useGglibRuntime({
     conversationId: activeConversationId ?? undefined,
     conversation: activeConversation,
     source,
@@ -289,6 +289,7 @@ export default function ChatPlace(props: ChatPlaceProps) {
           draw={draw}
           tools={tools}
           previews={previews}
+          thinkingLine={thinkingLine}
           deskName={paired?.machineName ?? desk?.machineName}
           sendNote={sendNote}
           onShowModel={onShowModel}

@@ -65,13 +65,21 @@ export function tokensWords(count: number): string {
 
 /**
  * The fold's summary: how long the reply thought, then how many tools it
- * called. While it thinks, "Thinking…" and the seconds so far; `seconds` is
- * the saved or the live figure, whichever the reply has.
+ * called. While it thinks, "Thinking…" and the seconds so far, then what it
+ * is thinking when the fold is given that `line`; `seconds` is the saved or
+ * the live figure, whichever the reply has.
  */
-export function foldSummary(parts: { thinking: boolean; live: boolean; seconds: number | null; toolCalls: number }): string {
+export function foldSummary(parts: {
+  thinking: boolean;
+  live: boolean;
+  seconds: number | null;
+  toolCalls: number;
+  line?: string | null;
+}): string {
   const words: string[] = [];
   if (parts.live) {
     words.push(parts.seconds != null ? `Thinking… ${secondsWords(parts.seconds)}` : 'Thinking…');
+    if (parts.line) words.push(parts.line);
   } else if (parts.thinking) {
     words.push(parts.seconds != null ? `Thought for ${secondsWords(parts.seconds)}` : 'Thought');
   }

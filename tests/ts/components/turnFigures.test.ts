@@ -66,6 +66,18 @@ describe('foldSummary', () => {
     expect(foldSummary({ thinking: true, live: true, seconds: 4.2, toolCalls: 0 })).toBe('Thinking… 4.2 s');
     expect(foldSummary({ thinking: true, live: true, seconds: null, toolCalls: 0 })).toBe('Thinking…');
   });
+
+  it('says what it is thinking after the seconds, only while it thinks', () => {
+    const line = 'Let me check the cache key first.';
+    expect(foldSummary({ thinking: true, live: true, seconds: 4.2, toolCalls: 0, line })).toBe(
+      'Thinking… 4.2 s · Let me check the cache key first.',
+    );
+    expect(foldSummary({ thinking: true, live: true, seconds: 4.2, toolCalls: 2, line })).toBe(
+      'Thinking… 4.2 s · Let me check the cache key first. · 2 tool calls',
+    );
+    expect(foldSummary({ thinking: true, live: false, seconds: 9, toolCalls: 0, line })).toBe('Thought for 9 s');
+    expect(foldSummary({ thinking: true, live: true, seconds: 4.2, toolCalls: 0, line: null })).toBe('Thinking… 4.2 s');
+  });
 });
 
 describe('figureParts', () => {

@@ -110,6 +110,8 @@ export interface UseGglibRuntimeReturn {
   endedRun: RunInfo | null;
   /** The frames a tool of the run being read is making, by its call: beside the messages, never in them. */
   previews: RunPreviews;
+  /** What the model of the run being read is thinking, in one line: beside the messages, never in them. */
+  thinkingLine: string | null;
   timingTracker: ReasoningTimingTracker;
   currentStreamingAssistantMessageId: string | null;
   /** What the open chat offers of its branches, and Retry; the same object until what the daemon says of the chat changes. */
@@ -318,6 +320,7 @@ export function useGglibRuntime(options: UseGglibRuntimeOptions = {}): UseGglibR
     isLoading: reader.isLoading,
     endedRun: reader.endedRun,
     previews: reader.previews,
+    thinkingLine: reader.thinkingLine,
     timingTracker: reader.timingTracker,
     currentStreamingAssistantMessageId: reader.currentStreamingAssistantMessageId,
     branching,

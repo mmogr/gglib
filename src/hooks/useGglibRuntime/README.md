@@ -137,6 +137,13 @@ call's frame goes when its `tool_call_complete` is drawn, a frame that comes
 after that is dropped, and none is held once the run ends or is no longer
 read.
 
+While the model thinks, the run's stream carries what it is thinking, in one
+line, as `event: thinking`, the same way. `drawRun` hands it to
+`useRunReader`, which holds the newest in `thinkingLine`, beside the messages;
+it goes when the frame that starts answer text or a tool call is drawn
+(`text_delta`, `tool_call_writing`, `tool_call_start`), and none is held once
+the run ends or is no longer read. The fold shows it while it is closed.
+
 A chat with the paired machine's model (`model` names that machine) is another
 thing: a conversation of this machine's, run here, whose turns the daemon
 sends to that machine by the model's id there, which the conversation saved.
@@ -156,7 +163,7 @@ loop detection) lives in the Rust `gglib-agent` crate.
 | `useGglibRuntime.ts` | The runtime: send, edit, regenerate, Retry and Stop, as runs and changes; each start says the chat's Thinking choice when the caller gives one, and `draw` when the caller's Draw button is armed, and tells the caller once that turn is accepted; hands the page what the open chat says of its branches (`branching`) |
 | `branchChanges.ts` | An edit, a regenerate or Branch from here as the change it asks the daemon for, and the change made: the chat it leaves shown, or the branch it made opened, and answered by a run when the daemon says so; with no change, Retry. `useBranching` hands the thread what the chat offers of its branches as one object, new only when the chat's thread is read again |
 | `useRunReader.ts` | The open conversation's messages: finds its live run, loads the rows, attaches to the run and again to a stream that ended early (`followAgain`), taking the run as perhaps live once the tries are spent, stops reading on leave, shows what was saved at a run's end; keeps how the run it last read to its end ended (`endedRun`) until the conversation is left, which is how the page knows a reply finished in front of it; keeps what the daemon says beside the rows (`answerable`, `points`); hands up each reading of a far chat, unless it was left first; holds the preview frames of the run it is reading (`previews`), and none between readings |
-| `drawRun.ts` | Reads one run's events from the first and draws them, and from the last one read again when its stream ends early and the caller's `again` says so; a `preview` item goes to the frames held beside the messages, until its call's result is drawn or the reading ends |
+| `drawRun.ts` | Reads one run's events from the first and draws them, and from the last one read again when its stream ends early and the caller's `again` says so; a `preview` item goes to the frames held beside the messages, until its call's result is drawn or the reading ends, and a `thinking` item to the line held beside them, until the frame that ends its stretch is drawn or the reading ends |
 | `followAgain.ts` | When a stream that ended before its run is read again: the waits (250 ms doubling to 4 s, eight tries, started again by a try that reads more), which ends are tried again (a close, a broken or timed-out connection, a stale token, renewed first, a failing service) and which not (a refusal such as a run gone), the wait cleared on leaving, and the sentence once the tries are spent |
 | `runPreviews.ts` | A run's preview frames, by tool call: a `preview` event's data read as a frame or not at all, the newest kept for each call, and a frame as an image's `src` |
 | `runRequest.ts` | The turn's body (`LocalTurn`, `buildTurn`): the conversation, the message and its images by id, and no model, port, history, tool filter or limit; `thinking` only when the turn changes the chat's choice, and `folder` only when it changes the chat's folder (`""` for Clear); `answer_saved` only on a turn that answers the question the chat ends in; `draw` only for a turn started while Draw is armed: a send, or an answer turn (an edit, a regenerate or a Retry); `image_model` only beside `draw`, when the chat chose one. And the run id |

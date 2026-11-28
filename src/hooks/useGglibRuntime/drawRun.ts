@@ -13,6 +13,8 @@
  * A `preview` item is no event of the reply: its frame goes to the caller's
  * `setPreviews`, beside the messages, until its tool call's result is drawn.
  * None is shown for a call whose result came, and none outlives the reading.
+ * A `thinking` item goes to `setThinkingLine` the same way, until the frame
+ * that starts answer text or a tool call is drawn (`endsThinking`).
  *
  * @module drawRun
  */
@@ -44,6 +46,8 @@ export interface DrawRunOptions {
   onSystemWarning?: (message: string, suggestedAction?: string | null) => void;
   /** Changes the preview frames held beside the messages; none are shown without it. */
   setPreviews?: SetRunPreviews;
+  /** Sets the run's thinking line, held beside the messages; `null` when there is none. */
+  setThinkingLine?: (line: string | null) => void;
   /**
    * Asked when the stream ends before the run does, with its error (`null`:
    * it closed) and whether it read a new event: true reads it again from
@@ -64,6 +68,16 @@ export interface RunOutcome {
 function endFailure(info: RunInfo): Error | null {
   if (info.status !== 'failed') return null;
   return new Error(info.error?.message ?? 'The reply failed.');
+}
+
+/**
+ * Whether a frame ends the reply's stretch of thinking, as the daemon reads
+ * it: answer text, or a tool call the model has started writing or the
+ * loop has started.
+ */
+function endsThinking(event: { type?: unknown; content?: unknown }): boolean {
+  if (event.type === 'text_delta') return typeof event.content === 'string' && event.content !== '';
+  return event.type === 'tool_call_writing' || event.type === 'tool_call_start';
 }
 
 function parseEvent(data: string): AgentEvent | null {
@@ -94,6 +108,7 @@ export async function drawRun(options: DrawRunOptions): Promise<RunOutcome> {
     setCurrentStreamingAssistantMessageId,
     onSystemWarning,
     setPreviews,
+    setThinkingLine,
     again,
   } = options;
 
@@ -133,10 +148,16 @@ export async function drawRun(options: DrawRunOptions): Promise<RunOutcome> {
             if (preview) setPreviews?.((held) => withPreview(held, preview));
             continue;
           }
+          if (item.type === 'thinking') {
+            // Shown on the fold while it is closed, never part of the reply.
+            if (!settled) setThinkingLine?.(item.line);
+            continue;
+          }
           // Read, drawn or not: a stream read again does not bring it twice.
           cursor = Math.max(cursor, item.seq);
           const event = settled ? null : parseEvent(item.data);
           if (!event) continue;
+          if (endsThinking(event)) setThinkingLine?.(null);
           try {
             settled = dispatchAgentEvent(event, state, deps);
           } catch (e) {
@@ -162,7 +183,8 @@ export async function drawRun(options: DrawRunOptions): Promise<RunOutcome> {
     if (!settled) cleanup();
     return { info: null, error };
   } finally {
-    // However the reading ends, no frame outlives it.
+    // However the reading ends, no frame or line outlives it.
     setPreviews?.(() => NO_PREVIEWS);
+    setThinkingLine?.(null);
   }
 }
