@@ -324,7 +324,10 @@ async fn the_route_is_behind_the_endpoints_key() {
 
 /// A press sent while the model's reply still streams is answered while
 /// the stream is open, and takes no place in the admission queue: the chat
-/// request was admitted once, and the press not at all.
+/// request was admitted once, and the press not at all. The stand-in's
+/// reply ends only once the press has reached it, or after its hold, which
+/// is longer than the press's limit here: a press that waited behind the
+/// reply would not be answered in time.
 #[tokio::test]
 async fn a_press_is_answered_while_its_reply_still_streams() {
     let server = standin().await;
@@ -353,10 +356,6 @@ async fn a_press_is_answered_while_its_reply_still_streams() {
     .expect("the press is answered while its reply streams");
 
     assert_eq!((status, body), (200, json!({ "success": true })));
-    assert!(
-        !chat.is_finished(),
-        "the reply was still open when the press was answered"
-    );
     let reply = chat.await.unwrap();
     assert!(reply.contains("The answer."), "{reply}");
     assert_eq!(runtime.admitted.load(Ordering::SeqCst), 1);
