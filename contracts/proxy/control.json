@@ -1,0 +1,95 @@
+{
+  "answers": {
+    "not_armed": {
+      "body": {
+        "message": "reasoning control not enabled for this completion",
+        "success": false
+      },
+      "status": 200
+    },
+    "reply_ended": {
+      "body": {
+        "message": "no active completion for this id",
+        "success": false
+      },
+      "status": 200
+    },
+    "taken": {
+      "body": {
+        "success": true
+      },
+      "status": 200
+    }
+  },
+  "forwarded_to_llama_server": {
+    "action": "reasoning_end",
+    "id": "chatcmpl-standin-7"
+  },
+  "path": "/v1/chat/completions/control",
+  "refusals": {
+    "cannot_wrap_up": {
+      "body": {
+        "error": {
+          "code": "cannot_wrap_up",
+          "message": "Model 'beta' runs in gglib's own engine, which cannot end a reply's thinking.",
+          "type": "invalid_request_error"
+        }
+      },
+      "request": {
+        "action": "reasoning_end",
+        "id": "chatcmpl-standin-7",
+        "model": "beta"
+      },
+      "status": 409
+    },
+    "model_not_running": {
+      "body": {
+        "error": {
+          "code": "model_not_running",
+          "message": "Model 'beta' is not running here, so no reply of it is thinking. A press never loads a model.",
+          "type": "invalid_request_error"
+        }
+      },
+      "request": {
+        "action": "reasoning_end",
+        "id": "chatcmpl-standin-7",
+        "model": "beta"
+      },
+      "status": 409
+    },
+    "not_a_press": {
+      "body": {
+        "error": {
+          "code": "invalid_request",
+          "message": "A press is {\"id\": the reply's completion id, \"action\": \"reasoning_end\", \"model\": the model the reply is from}, each a string that is not empty.",
+          "type": "invalid_request_error"
+        }
+      },
+      "request": {
+        "id": "chatcmpl-standin-7",
+        "model": "alpha"
+      },
+      "status": 400
+    },
+    "upstream_error": {
+      "body": {
+        "error": {
+          "code": "upstream_error",
+          "message": "The model's server could not be reached to end its thinking.",
+          "type": "server_error"
+        }
+      },
+      "request": {
+        "action": "reasoning_end",
+        "id": "chatcmpl-standin-7",
+        "model": "alpha"
+      },
+      "status": 502
+    }
+  },
+  "request": {
+    "action": "reasoning_end",
+    "id": "chatcmpl-standin-7",
+    "model": "alpha"
+  }
+}

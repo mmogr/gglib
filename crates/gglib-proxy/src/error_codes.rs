@@ -131,6 +131,9 @@ const CODES: &[ErrorCode] = &[
     row("internal_error", SERVER, None, "gglib failed on its own side; the message says where."),
     row("model_file_not_found", INVALID, Some(404), "The model is in the catalog but its file is missing."),
     row("pinned_model_mismatch", INVALID, Some(404), "This endpoint serves one pinned model, and the request named another."),
+    // A press that ends a reply's thinking (`POST /v1/chat/completions/control`).
+    row("model_not_running", INVALID, Some(409), "A press to end a reply's thinking named a model no llama-server here is running, so nothing was sent; a press never loads a model."),
+    row("cannot_wrap_up", INVALID, Some(409), "A press to end a reply's thinking named a model gglib's own in-process engine serves, which cannot end a reply's thinking."),
     // The guards in front of every route.
     row("host_not_allowed", INVALID, Some(403), "The Host is neither loopback nor a host allowed with --allowed-host."),
     row("origin_not_allowed", INVALID, Some(403), "A page on another site sent a change."),

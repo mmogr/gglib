@@ -22,6 +22,7 @@ pub const TUNNEL_REACHABLE: &[&str] = &[
     "/v1/gglib/models/{name}/load",
     "/v1/gglib/models/{name}/detail",
     "/v1/chat/completions",
+    "/v1/chat/completions/control",
     "/v1/embeddings",
     "/v1/images/generations",
     "/v1/gglib/images/drawing",

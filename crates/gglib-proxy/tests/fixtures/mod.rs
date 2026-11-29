@@ -20,5 +20,6 @@ pub(crate) mod scripted;
 pub(crate) mod spawn;
 pub(crate) mod sse;
 pub(crate) mod stall;
+pub(crate) mod standin_llama;
 pub(crate) mod tunnel;
 pub(crate) mod turns;
