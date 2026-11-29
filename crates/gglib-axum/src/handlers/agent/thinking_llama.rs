@@ -11,7 +11,9 @@
 //! after its thinking is ended does. `POST /v1/chat/completions/control`
 //! records the press and answers llama-server's `{"success": true}`, or
 //! what the test set ([`ThinkingLlama::answer`]), which ends no hold.
-//! Every request is recorded with its path, content type and body.
+//! Standing in for a paired machine's proxy too, it answers a model's
+//! lookup there (`GET /v1/gglib/models/{id}/detail`) with [`FAR_DETAIL`].
+//! Every request is recorded with its path, content type, bearer and body.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -19,8 +21,8 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::body::{Body, Bytes};
-use axum::http::{HeaderMap, Response, Uri, header};
-use axum::routing::post;
+use axum::http::{HeaderMap, Method, Response, Uri, header};
+use axum::routing::any;
 use serde_json::Value;
 use tokio::net::TcpListener;
 use tokio::sync::Notify;
@@ -30,6 +32,11 @@ pub(super) const HOLD: Duration = Duration::from_secs(10);
 
 /// The tool a first turn that offers tools calls once its thinking ends.
 pub(super) const CALLED_TOOL: &str = "builtin:list_directory";
+
+/// A paired machine's answer to the lookup of its model 3, as a gglib
+/// proxy writes it.
+pub(super) const FAR_DETAIL: &str = r#"{"detail":{"id":3,"name":"org/qwen3","paramCountB":8.0,
+    "quantization":"Q4_K_M","addedAt":"2026-10-01 09:00:00","isServing":true,"metadata":{}}}"#;
 
 /// The completion id of the `n`th reply, from 1.
 pub(super) fn reply_id(n: usize) -> String {
@@ -41,6 +48,8 @@ pub(super) fn reply_id(n: usize) -> String {
 pub(super) struct Seen {
     pub(super) path: String,
     pub(super) content_type: Option<String>,
+    /// Its `Authorization` header, whole.
+    pub(super) bearer: Option<String>,
     pub(super) body: Value,
 }
 
@@ -120,26 +129,50 @@ pub(super) async fn thinking_llama_that_calls() -> ThinkingLlama {
 async fn serve(shared: Shared) -> ThinkingLlama {
     let shared = Arc::new(shared);
     let state = Arc::clone(&shared);
-    let app = Router::new().fallback(post(move |uri: Uri, headers: HeaderMap, body: Bytes| {
-        let shared = Arc::clone(&state);
-        async move { answer(&shared, uri.path(), &headers, &body) }
-    }));
+    let app = Router::new().fallback(any(
+        move |method: Method, uri: Uri, headers: HeaderMap, body: Bytes| {
+            let shared = Arc::clone(&state);
+            async move { answer(&shared, &method, uri.path(), &headers, &body) }
+        },
+    ));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move { axum::serve(listener, app).await.ok() });
     ThinkingLlama { port, shared }
 }
 
-fn answer(shared: &Arc<Shared>, path: &str, headers: &HeaderMap, body: &Bytes) -> Response<Body> {
+fn answer(
+    shared: &Arc<Shared>,
+    method: &Method,
+    path: &str,
+    headers: &HeaderMap,
+    body: &Bytes,
+) -> Response<Body> {
     let body: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+    let named = |name| {
+        headers
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned)
+    };
     shared.seen.lock().unwrap().push(Seen {
         path: path.to_owned(),
-        content_type: headers
-            .get(header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_owned),
+        content_type: named(header::CONTENT_TYPE),
+        bearer: named(header::AUTHORIZATION),
         body,
     });
+    if method == Method::GET {
+        let (status, body) = if path == "/v1/gglib/models/3/detail" {
+            (200, FAR_DETAIL)
+        } else {
+            (404, "{}")
+        };
+        return Response::builder()
+            .status(status)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body))
+            .unwrap();
+    }
     if path == "/v1/chat/completions/control" {
         let said = shared.answer.lock().unwrap().clone();
         let taken = said.is_none();
