@@ -204,6 +204,9 @@ impl RunsPort for RunRegistry {
             kind: RunKind::Chat,
             model: body.get("model").and_then(Value::as_str).map(str::to_owned),
             conversation_id: None,
+            // Through the daemon's own endpoint, to its llama-server: the
+            // endpoint takes the press.
+            can_wrap_up: true,
         };
         // No end handler: a chat run is settled the moment it ends.
         let cell = match self.admit(scope, id, spec, false)? {

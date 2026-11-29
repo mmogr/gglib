@@ -278,7 +278,7 @@ pub(super) fn launch(
     p: Prepared,
     slot: impl Into<super::slot_line::Slot>,
 ) -> Result<Created, HttpError> {
-    let run = (RunKind::Agent, p.made_by.model.clone());
+    let run = (RunKind::Agent, p.made_by.model.clone().into());
     launch_turn(state, id, scope, run, transcript, ready(p), slot)
 }
 

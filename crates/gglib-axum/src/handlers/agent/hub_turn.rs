@@ -46,22 +46,23 @@ use async_trait::async_trait;
 use axum::http::StatusCode;
 use axum::response::IntoResponse as _;
 
-use gglib_core::domain::Machine;
 use gglib_core::domain::agent::{AgentMessage, saved_history};
 use gglib_core::domain::branching;
 use gglib_core::domain::chat::ConversationSettings;
 use gglib_core::domain::hub_chats::{HubTurn, LocalTurn};
 use gglib_core::domain::runs::RunKind;
 use gglib_core::domain::thinking;
+use gglib_core::domain::{Machine, ModelRef};
 use gglib_core::ports::{AgentRunStarter, Created, RunScope, RunsError, TurnRefused};
 use gglib_core::services::ChangeError;
+use gglib_proxy::models::Feature;
 
 use super::chat_sampling::ChatSampling;
 use super::chat_turn::{ChatQuery, Drawing};
 use super::compose::{prepare_over, refuse_unavailable_drawing, take_permit};
 use super::device_tools::{self, Asked};
 use super::hub_model::{calls_tools, on_model, paired, turn_model};
-use super::launch::{LatePrepare, Transcript, launch_turn};
+use super::launch::{LatePrepare, Listed, Transcript, launch_turn};
 use super::loop_request::{LoopRequest, NamedLimits};
 use super::remote_upstream;
 use super::run::{coded, settle_folder, with_code};
@@ -250,8 +251,12 @@ pub(super) async fn start(
     // The run exists before its model does: found on its port or loaded,
     // and its loop composed, as the run's own work.
     let for_device = scope.device().is_some();
+    let listed = Listed {
+        model: shown,
+        can_wrap_up: wraps_up(state, chat.far.as_ref()).await,
+    };
     let late = late_on(Arc::clone(state), model, chat, asked, folder, for_device);
-    begin(state, scope, id, shown, transcript, late, slot)
+    begin(state, scope, id, listed, transcript, late, slot)
 }
 
 /// What a run on `model` does once it exists: find the model on its port
@@ -297,6 +302,22 @@ pub(super) fn late_on(
     })
 }
 
+/// Whether a press can end the thinking of a run on `far`'s model, or on
+/// this machine's when there is none: this machine's endpoint always takes
+/// one; a paired machine's when the answer about itself this machine keeps
+/// lists the `wrap_up` feature (`FarProxy::said_serves`). Nothing is asked
+/// of it here, and a machine not connected is answered false.
+pub(super) async fn wraps_up(state: &AppState, far: Option<&ModelRef>) -> bool {
+    match far {
+        None => true,
+        Some(far) => state
+            .remote
+            .far_for(&far.machine)
+            .await
+            .is_ok_and(|far| far.said_serves(Feature::WrapUp)),
+    }
+}
+
 /// The name a run on `model` is listed under: the catalogue's name for it,
 /// or the identifier when the catalogue has none.
 pub(super) async fn shown_model(state: &AppState, model: &str) -> String {
@@ -314,12 +335,12 @@ pub(super) fn begin(
     state: &AppState,
     scope: RunScope,
     id: &str,
-    model: String,
+    model: impl Into<Listed>,
     transcript: Transcript,
     late: LatePrepare,
     slot: impl Into<Slot>,
 ) -> Result<Created, HttpError> {
-    let run = (RunKind::Agent, model);
+    let run = (RunKind::Agent, model.into());
     launch_turn(state, id, scope, run, transcript, late, slot)
 }
 

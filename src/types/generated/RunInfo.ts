@@ -57,4 +57,13 @@ error?: RunError | null,
  * a chat run's `OpenAI` chunks. A reader resuming from a listing picks
  * its decoder by this, not by `kind`.
  */
-frames?: RunFrames, };
+frames?: RunFrames, 
+/**
+ * Whether a press can end this run's thinking at all: its model is
+ * served by a llama-server, through a gglib whose endpoint takes the
+ * press. Fixed when the run is made: it does not say whether the model
+ * is thinking now, and does not change as thinking starts and stops.
+ * Left out when false, and read as false where it is left out, as a
+ * gglib that predates it leaves it out.
+ */
+can_wrap_up?: boolean, };

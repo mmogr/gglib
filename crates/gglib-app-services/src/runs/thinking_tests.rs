@@ -245,6 +245,7 @@ fn cell(awaits_end: bool) -> RunCell {
         kind: RunKind::Agent,
         model: None,
         conversation_id: None,
+        can_wrap_up: false,
     };
     RunCell::new("r1", LOCAL, 0, spec, awaits_end, Arc::new(|| 1_000))
 }

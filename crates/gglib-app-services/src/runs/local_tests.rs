@@ -20,6 +20,7 @@ fn agent(conversation_id: Option<i64>) -> RunSpec {
         kind: RunKind::Agent,
         model: Some("qwen".to_owned()),
         conversation_id,
+        can_wrap_up: false,
     }
 }
 
@@ -234,6 +235,7 @@ async fn a_run_says_which_frames_it_logs() {
             kind,
             model: None,
             conversation_id: None,
+            can_wrap_up: false,
         };
         match runs.reserve(RunScope::Local, id, spec).unwrap() {
             Reservation::New(reserved) => reserved,

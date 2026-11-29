@@ -183,10 +183,48 @@ async fn who_may_wrap_up_a_run_is_who_may_cancel_it() {
         kind: RunKind::Agent,
         model: Some("m".to_owned()),
         conversation_id: Some(4),
+        can_wrap_up: false,
     };
     let Reservation::New(_held) = runs.reserve(device("phone"), "h1", spec).unwrap() else {
         panic!("a new run");
     };
     assert!(runs.wrap_up(&device("tablet"), "h1").is_ok());
     assert!(runs.wrap_up(&LOCAL, "h1").is_ok());
+}
+
+/// A chat run through this machine's endpoint can be wrapped up, and says so
+/// from the start; a run that cannot be is asked nothing, thinking or not.
+#[tokio::test]
+async fn a_run_that_cannot_be_wrapped_up_is_asked_nothing() {
+    let (runs, executor, _) = registry();
+    let script = executor.script("h1");
+    let chat = runs.create(LOCAL, "c1", body("m")).unwrap();
+    assert!(chat.info.can_wrap_up);
+
+    let spec = RunSpec {
+        kind: RunKind::Agent,
+        model: Some("m".to_owned()),
+        conversation_id: None,
+        can_wrap_up: false,
+    };
+    let Reservation::New(reserved) = runs.reserve(LOCAL, "h1", spec).unwrap() else {
+        panic!("a new run");
+    };
+    assert!(!reserved.info().can_wrap_up);
+    let work = |log: super::RunLog| -> super::RunWork {
+        Box::pin(async move {
+            log.started();
+            log.completion("chatcmpl-1");
+            log.reasoning("Let me think.");
+            std::future::pending().await
+        })
+    };
+    reserved.start(work, Box::new(|_, _| Box::pin(async { Ok(()) })));
+    drop(script);
+    settle().await;
+
+    let info = runs.wrap_up(&LOCAL, "h1").unwrap();
+
+    assert!(!info.can_wrap_up);
+    assert!(asked(&cell(&runs, "h1")).await.is_none());
 }

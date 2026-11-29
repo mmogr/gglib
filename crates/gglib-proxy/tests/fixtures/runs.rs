@@ -59,6 +59,7 @@ pub(crate) fn info(id: &str) -> RunInfo {
         last_seq: 2,
         error: None,
         frames: gglib_core::domain::runs::RunFrames::Openai,
+        can_wrap_up: false,
     }
 }
 

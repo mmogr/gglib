@@ -123,6 +123,15 @@ pub struct RunInfo {
     #[cfg_attr(feature = "ts-bindings", ts(as = "Option<RunFrames>", optional))]
     #[serde(default, skip_serializing_if = "RunFrames::is_openai")]
     pub frames: RunFrames,
+    /// Whether a press can end this run's thinking at all: its model is
+    /// served by a llama-server, through a gglib whose endpoint takes the
+    /// press. Fixed when the run is made: it does not say whether the model
+    /// is thinking now, and does not change as thinking starts and stops.
+    /// Left out when false, and read as false where it is left out, as a
+    /// gglib that predates it leaves it out.
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub can_wrap_up: bool,
 }
 
 impl RunInfo {

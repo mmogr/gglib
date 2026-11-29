@@ -99,6 +99,7 @@ async fn an_agent_run_asked_to_wrap_up_presses_once_and_goes_on_to_its_answer() 
 
     let asked = d.state.runs.wrap_up(&LOCAL, "w1").unwrap();
     assert_eq!(asked.status, RunStatus::InProgress);
+    assert!(asked.can_wrap_up, "a run on this machine's model can be wrapped up");
     until_logged(&d.state, "w1", agent("text_delta")).await;
     until_logged(&d.state, "w1", agent(MARK)).await;
 
@@ -152,7 +153,8 @@ async fn a_plain_chat_run_asked_to_wrap_up_presses_once_and_goes_on_to_its_answe
     let llama = thinking_llama().await;
     let d = daemon(llama.port, Some(KEY)).await;
     let body = json!({ "model": NAME, "messages": [{ "role": "user", "content": "hi" }] });
-    d.state.runs.create(LOCAL, "c1", body).unwrap();
+    let created = d.state.runs.create(LOCAL, "c1", body).unwrap();
+    assert!(created.info.can_wrap_up);
     llama.holding().await;
     until_logged(&d.state, "c1", chunk_with("reasoning_content")).await;
 

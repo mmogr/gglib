@@ -47,8 +47,8 @@ use gglib_core::ports::{Created, RunScope};
 
 use super::compose::refuse_unavailable_drawing;
 use super::device_tools::Asked;
-use super::hub_turn::{late_on, shown_model};
-use super::launch::{Transcript, launch_turn};
+use super::hub_turn::{late_on, shown_model, wraps_up};
+use super::launch::{Listed, Transcript, launch_turn};
 use super::loop_request::LoopRequest;
 use super::run::coded;
 use super::slot_line::agent_busy;
@@ -131,6 +131,10 @@ pub(super) async fn start(
     }
     let (model, chat) = read(state, &body, drawing).await?;
     let shown = shown_model(state, &model).await;
+    let listed = Listed {
+        model: shown,
+        can_wrap_up: wraps_up(state, chat.far.as_ref()).await,
+    };
     // Taken last, with nothing awaited between a place in line and the run
     // that waits in it: a place no run yet waits in holds the line up.
     let slot = state.agent_line.take_or_join().ok_or_else(agent_busy)?;
@@ -151,7 +155,7 @@ pub(super) async fn start(
         remember: None,
         remember_folder: None,
     };
-    let run = (RunKind::Chat, shown);
+    let run = (RunKind::Chat, listed);
     launch_turn(state, id, scope, run, transcript, late, slot)
 }
 

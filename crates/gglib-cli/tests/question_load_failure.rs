@@ -36,6 +36,7 @@ fn run(id: &str, status: RunStatus, error: Option<RunError>) -> RunInfo {
         last_seq: 0,
         error,
         frames: RunFrames::Agent,
+        can_wrap_up: false,
     }
 }
 

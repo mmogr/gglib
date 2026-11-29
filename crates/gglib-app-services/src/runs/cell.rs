@@ -52,6 +52,10 @@ pub struct RunSpec {
     pub model: Option<String>,
     /// The saved conversation its transcript is written to, if any.
     pub conversation_id: Option<i64>,
+    /// Whether a press can end its thinking: a llama-server serves its model
+    /// through an endpoint that takes the press. Asked without it, a run
+    /// sends nothing.
+    pub can_wrap_up: bool,
 }
 
 /// What a reader at `cursor` should do next.
@@ -192,6 +196,7 @@ impl RunCell {
                 RunKind::Agent => RunFrames::Agent,
                 RunKind::Chat => RunFrames::Openai,
             },
+            can_wrap_up: spec.can_wrap_up,
         };
         Self {
             id: id.to_owned(),
@@ -415,13 +420,13 @@ impl RunCell {
         }
     }
 
-    /// A person asks for the thinking to be wrapped up. Taken only while a
-    /// stretch is live, its reply's id is known, and no press of it is under
-    /// way or taken: the run's work is then woken to send one. Returns
+    /// A person asks for the thinking to be wrapped up. Taken only of a run
+    /// that can be wrapped up, while a stretch is live, its reply's id is
+    /// known, and no press of it is under way or taken: the run's work is then woken to send one. Returns
     /// whether it was taken; otherwise nothing happens.
     pub(super) fn ask_wrap_up(&self) -> bool {
         let mut state = self.lock();
-        if state.info.status.is_terminal() {
+        if state.info.status.is_terminal() || !state.info.can_wrap_up {
             return false;
         }
         let stretch = &mut state.stretch;

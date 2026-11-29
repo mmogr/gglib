@@ -87,6 +87,13 @@ impl FarProxy {
         }
     }
 
+    /// Whether the answer about itself this machine keeps for the far
+    /// machine lists `feature`. Asks nothing: no kept answer is false.
+    #[must_use]
+    pub fn said_serves(&self, feature: Feature) -> bool {
+        self.said.kept().is_some_and(|gglib| gglib.serves(feature))
+    }
+
     /// `GET /v1/models`, read for who answered alone, which is kept.
     ///
     /// # Errors

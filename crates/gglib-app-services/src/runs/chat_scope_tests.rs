@@ -31,6 +31,7 @@ fn on_chat(
         kind: RunKind::Agent,
         model: None,
         conversation_id: Some(chat),
+        can_wrap_up: false,
     };
     let (finish, finished) = oneshot::channel::<()>();
     let saved = Arc::new(AtomicBool::new(false));

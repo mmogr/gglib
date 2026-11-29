@@ -36,6 +36,7 @@ fn ended(kind: RunKind) -> RunInfo {
             RunKind::Agent => RunFrames::Agent,
             RunKind::Chat => RunFrames::Openai,
         },
+        can_wrap_up: false,
     }
 }
 
