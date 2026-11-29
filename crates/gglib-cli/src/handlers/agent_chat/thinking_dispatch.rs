@@ -81,6 +81,9 @@ pub(super) enum Said<'a> {
     ToolLine(&'a str),
     /// What draws the pictures a tool made, for stderr after its line.
     Picture(&'a str),
+    /// The line a run's mark is shown as, for stderr: a person wrapped up
+    /// the model's thinking.
+    Mark(&'a str),
 }
 
 /// Where a reply's [`Said`] goes: the terminal, or a test's record of it.

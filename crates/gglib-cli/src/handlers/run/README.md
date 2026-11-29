@@ -16,7 +16,9 @@ run/
               the request as a `data:` URL, checked first
   read.rs   — `list`, `show [--follow]`, `cancel`, `wrap-up`
   text.rs   — the reply text in a frame, from its content delta, and the
-              mark a run logs when its thinking was wrapped up
+              mark a run logs when its thinking was wrapped up: what `show`
+              writes of each frame, the reply to stdout and the mark's line
+              to stderr
 ```
 
 `show` without `--follow` prints the reply up to the event the run had

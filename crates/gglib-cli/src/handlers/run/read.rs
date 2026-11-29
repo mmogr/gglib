@@ -1,12 +1,11 @@
 //! `gglib run list`, `show`, `cancel` and `wrap-up`.
 
-use std::io::Write as _;
 use std::ops::ControlFlow;
 
 use anyhow::{Result, bail};
-use gglib_core::domain::runs::{RunInfo, RunStatus, THINKING_WRAPPED_UP};
+use gglib_core::domain::runs::{RunInfo, RunStatus};
 
-use super::text::{delta_text, is_wrapped_up, past_snapshot};
+use super::text::{past_snapshot, show_frame};
 use crate::daemon_client::DaemonHandle;
 use crate::daemon_client::runs::RunItem;
 use crate::presentation::table_layout::{Column, Shorten, Table};
@@ -100,12 +99,7 @@ pub(super) async fn print_reply(
             let RunItem::Frame { seq, data } = item else {
                 return ControlFlow::Continue(());
             };
-            if let Some(text) = delta_text(data) {
-                let _ = write!(out, "{text}");
-                let _ = out.flush();
-            } else if is_wrapped_up(data) {
-                eprintln!("\n  {THINKING_WRAPPED_UP}.");
-            }
+            show_frame(data, &mut out, &mut std::io::stderr());
             if past_snapshot(follow, last_seq, *seq) {
                 ControlFlow::Break(())
             } else {

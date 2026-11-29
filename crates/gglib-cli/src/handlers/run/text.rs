@@ -1,5 +1,8 @@
-//! The reply text a frame carries.
+//! The reply text a frame carries, and what `gglib run show` writes of it.
 
+use std::io::Write;
+
+use gglib_core::domain::runs::THINKING_WRAPPED_UP;
 use serde_json::Value;
 
 /// The content delta of a chat-completion chunk, when it has one. Progress,
@@ -18,6 +21,18 @@ pub(super) fn delta_text(frame: &str) -> Option<String> {
 pub(super) fn is_wrapped_up(frame: &str) -> bool {
     serde_json::from_str::<Value>(frame)
         .is_ok_and(|value| value.get("type").and_then(Value::as_str) == Some("thinking_wrapped_up"))
+}
+
+/// Write what logged frame `frame` shows: its reply text to `out` as it
+/// comes, and a run's mark as a line of its own to `err`, so `out` stays
+/// the reply alone.
+pub(super) fn show_frame(frame: &str, out: &mut impl Write, err: &mut impl Write) {
+    if let Some(text) = delta_text(frame) {
+        let _ = write!(out, "{text}");
+        let _ = out.flush();
+    } else if is_wrapped_up(frame) {
+        let _ = writeln!(err, "\n  {THINKING_WRAPPED_UP}.");
+    }
 }
 
 /// Whether `show` without `--follow` has printed everything the run had
@@ -59,6 +74,30 @@ mod tests {
         ] {
             assert!(!is_wrapped_up(other), "{other}");
         }
+    }
+
+    /// The recorded chat run whose thinking was wrapped up, its numbered
+    /// frames in order: the reply on stdout alone, and the mark a line in
+    /// words on stderr.
+    #[test]
+    fn a_wrapped_up_runs_reply_is_on_stdout_and_its_mark_a_line_on_stderr() {
+        let recorded = include_str!("../../../../../contracts/runs/thinking_wrapped_up_chat.txt");
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        for event in recorded.split("\n\n") {
+            let mut lines = event.lines();
+            if lines.next().is_some_and(|line| line.starts_with("id: ")) {
+                let data = lines.next().and_then(|l| l.strip_prefix("data: "));
+                show_frame(data.expect("a numbered frame's data"), &mut out, &mut err);
+            }
+        }
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "The cache key ignores the quantity."
+        );
+        assert_eq!(
+            String::from_utf8(err).unwrap(),
+            "\n  Thinking wrapped up.\n"
+        );
     }
 
     #[test]
