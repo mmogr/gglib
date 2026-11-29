@@ -223,3 +223,54 @@ async fn a_tool_call_ends_the_stretch() {
     proxy.say("data: [DONE]\n\n");
     proxy.close();
 }
+
+/// A press taken mid-thinking adds the run's mark to the log, a frame of
+/// gglib's own among the chunks, and alters none of them: every chunk the
+/// proxy sent is logged byte for byte, in order, around it.
+#[tokio::test]
+async fn the_mark_is_logged_among_the_chunks_and_every_chunk_is_as_it_came() {
+    let (mut proxy, presses) = FakeProxy::taking_presses().await;
+    let runs = registry_on(&proxy);
+    runs.create(LOCAL, "r1", request()).unwrap();
+    (&mut proxy.seen).await.unwrap();
+    proxy.say(STREAM_HEAD);
+    let with_id = |delta: Value| {
+        json!({ "choices": [{ "delta": delta, "finish_reason": null, "index": 0 }],
+                "id": "chatcmpl-7", "object": "chat.completion.chunk" })
+        .to_string()
+    };
+    let said = [
+        with_id(json!({ "reasoning_content": "Let me read the caf\u{e9} test first.\n" })),
+        with_id(json!({ "content": "It is the cache key." })),
+    ];
+    let mut live = runs.events(&LOCAL, "r1", 0).unwrap();
+    say(&proxy, &said[0]);
+    assert_eq!(frame(&mut live, 1).await, said[0]);
+
+    runs.wrap_up(&LOCAL, "r1").unwrap();
+
+    let mark = r#"{"type":"thinking_wrapped_up"}"#;
+    loop {
+        match next(&mut live).await {
+            Some(RunEvent::Frame { seq: 2, data }) => {
+                assert_eq!(&*data, mark);
+                break;
+            }
+            Some(RunEvent::Thinking { .. }) => {}
+            other => panic!("expected the mark, got {other:?}"),
+        }
+    }
+    say(&proxy, &said[1]);
+    proxy.say("data: [DONE]\n\n");
+    proxy.close();
+
+    let (frames, info) = drain(runs.events(&LOCAL, "r1", 0).unwrap()).await;
+    let logged: Vec<String> = frames.into_iter().map(|(_, data)| data).collect();
+    assert_eq!(logged, [said[0].as_str(), mark, said[1].as_str()]);
+    assert_eq!(info.expect("the run ends").last_seq, 3);
+    let sent = presses.lock().unwrap().clone();
+    assert_eq!(
+        sent,
+        [json!({ "id": "chatcmpl-7", "action": "reasoning_end", "model": "qwen" })]
+    );
+}
