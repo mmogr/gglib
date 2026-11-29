@@ -7,9 +7,13 @@
 
 use std::time::Duration;
 
-use gglib_core::domain::runs::RunStatus;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use gglib_core::domain::runs::{RunInfo, RunStatus};
 use gglib_core::ports::{RunEvent, RunScope, RunsPort as _};
+use http_body_util::BodyExt as _;
 use serde_json::{Value, json};
+use tower::ServiceExt as _;
 
 use super::hub_turn_endpoint_tests::{frames, status};
 use super::hub_turn_tests::turn;
@@ -82,14 +86,28 @@ fn assert_pressed(llama: &ThinkingLlama, replies: &[usize]) {
     }
 }
 
+/// Ask run `id` to wrap up at the daemon's own route,
+/// `POST /api/runs/{id}/wrap-up`: the run as the route answers it.
+async fn wrap_up_at_the_route(state: &AppState, id: &str) -> RunInfo {
+    let request = Request::post(format!("/runs/{id}/wrap-up"))
+        .body(Body::empty())
+        .unwrap();
+    let app = crate::routes::api_routes().with_state(state.clone());
+    let response = app.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    serde_json::from_slice(&bytes).expect("the run")
+}
+
 fn marks(logged: &[Value]) -> usize {
     logged.iter().filter(|f| f["type"] == MARK).count()
 }
 
-/// An agent run: the press reaches the stand-in through the endpoint with
-/// the endpoint's key, the run answers, and its log holds one mark. A second
-/// press while the answer is written sends nothing. Its turn's request armed
-/// reasoning control, through the endpoint unchanged.
+/// An agent run, asked at the daemon's route: the press reaches the
+/// stand-in through the endpoint with the endpoint's key, the run answers,
+/// and its log holds one mark. A second press while the answer is written
+/// sends nothing. Its turn's request armed reasoning control, through the
+/// endpoint unchanged.
 #[tokio::test]
 async fn an_agent_run_asked_to_wrap_up_presses_once_and_goes_on_to_its_answer() {
     let llama = thinking_llama().await;
@@ -103,7 +121,7 @@ async fn an_agent_run_asked_to_wrap_up_presses_once_and_goes_on_to_its_answer() 
     llama.holding().await;
     until_logged(&d.state, "w1", agent("reasoning_delta")).await;
 
-    let asked = d.state.runs.wrap_up(&LOCAL, "w1").unwrap();
+    let asked = wrap_up_at_the_route(&d.state, "w1").await;
     assert_eq!(asked.status, RunStatus::InProgress);
     assert!(
         asked.can_wrap_up,

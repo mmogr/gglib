@@ -27,7 +27,7 @@ pub(super) const TAKEN: &str = "a person wrapped up a reply's thinking";
 /// The endpoint's line for a press it did not take.
 const NOT_TAKEN: &str = "a press to end a reply's thinking was not taken";
 
-/// What the log was written, as bytes.
+/// The bytes written to the log.
 #[derive(Clone, Default)]
 pub(super) struct Captured(Arc<Mutex<Vec<u8>>>);
 
