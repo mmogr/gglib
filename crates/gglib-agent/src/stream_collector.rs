@@ -281,6 +281,12 @@ pub async fn collect_stream(
             // Read by `turn_usage`, which wraps this stream; nothing to collect.
             LlmStreamEvent::WritingTime { .. } => {}
 
+            // Passed on as it comes, so whoever runs the loop can name the
+            // reply a press to end its thinking is for.
+            LlmStreamEvent::CompletionId { id } => {
+                let _ = tx.send(AgentEvent::CompletionId { id }).await;
+            }
+
             LlmStreamEvent::UpstreamError {
                 message,
                 error_type,

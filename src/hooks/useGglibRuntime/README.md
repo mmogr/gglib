@@ -144,6 +144,19 @@ it goes when the frame that starts answer text or a tool call is drawn
 (`text_delta`, `tool_call_writing`, `tool_call_start`), and none is held once
 the run ends or is no longer read. The fold shows it while it is closed.
 
+The same frames say whether the model is thinking now: `drawRun` tells
+`useRunReader` on each `reasoning_delta`, and again on the frame that ends
+the stretch. While it thinks and the run's info says it can be wrapped up
+(`can_wrap_up`, read false where it is left out: from the run's answer for
+a send, and from the runs listing for a run found live on opening, a far
+chat's from the far machine's own listing), `useRunReader` offers
+`wrapUp`, which asks the run's source to wrap up its thinking
+(`wrapUpRun`, or `wrapUpFarRun` for a far chat); the fold shows it as
+"Wrap up thinking". The answer to a press shows or hides nothing, and a
+press that fails reaches `onError` as a failed cancel does. A run's
+`thinking_wrapped_up` frame marks the message it ended
+(`thinkingWrappedUp`), as the saved row's metadata does on a reopened chat.
+
 A chat with the paired machine's model (`model` names that machine) is another
 thing: a conversation of this machine's, run here, whose turns the daemon
 sends to that machine by the model's id there, which the conversation saved.
@@ -167,7 +180,7 @@ loop detection) lives in the Rust `gglib-agent` crate.
 | `followAgain.ts` | When a stream that ended before its run is read again: the waits (250 ms doubling to 4 s, eight tries, started again by a try that reads more), which ends are tried again (a close, a broken or timed-out connection, a stale token, renewed first, a failing service) and which not (a refusal such as a run gone), the wait cleared on leaving, and the sentence once the tries are spent |
 | `runPreviews.ts` | A run's preview frames, by tool call: a `preview` event's data read as a frame or not at all, the newest kept for each call, and a frame as an image's `src` |
 | `runRequest.ts` | The turn's body (`LocalTurn`, `buildTurn`): the conversation, the message and its images by id, and no model, port, history, tool filter or limit; `thinking` only when the turn changes the chat's choice, and `folder` only when it changes the chat's folder (`""` for Clear); `answer_saved` only on a turn that answers the question the chat ends in; `draw` only for a turn started while Draw is armed: a send, or an answer turn (an edit, a regenerate or a Retry); `image_model` only beside `draw`, when the chat chose one. And the run id |
-| `savedRows.ts` | A conversation's saved thread with its branch points and whether it ends in a question, its live run, and the row a message is; a far chat's from the far machine, handed on as that machine answered it, its live run from the far listing's `live_run` |
+| `savedRows.ts` | A conversation's saved thread with its branch points and whether it ends in a question, its live run and whether that can be wrapped up, and the row a message is; a far chat's from the far machine, handed on as that machine answered it, its live run from the far listing's `live_run` and whether it can be wrapped up from the far runs' info |
 | `chatSource.ts` | Which machine a chat is on: that machine's runs (list, cancel, events) and image store (upload, read), and the text a turn carries, to a far chat or as an edit |
 | `imageAttachments.ts` | The composer's image adapter: uploads an image when it is added (never when sent), says a refusal at once, turns a sent image into its stored id (only an id its own store answered: not one from the other machine's, as when the chat list moved there with images in the composer), and remembers each upload by its file so a draft handed back or carried over a model switch is not uploaded again |
 | `imagePrep.ts` | An image read as the store reads it (a PNG's or a JPEG's size from its header), kept as it is within 2560 px and 8 MiB, else redrawn smaller by a downscaler passed in (the canvas by default) |

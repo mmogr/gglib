@@ -192,7 +192,10 @@ fn served(state: &AppState) -> GglibInfo {
     let has = |feature| match feature {
         // A hub's chats are read, written and added to: the last is a turn.
         Feature::Chats => state.chats.is_some() && state.turns.is_some(),
-        Feature::Runs => state.runs.is_some(),
+        // A press reaches llama-server only on the daemon's endpoint, the
+        // one with runs: the phone's in-process engine runs none and
+        // refuses one (`control.rs`).
+        Feature::Runs | Feature::WrapUp => state.runs.is_some(),
         // Without a driver the drawing route answers `drawing_unavailable`.
         Feature::Drawing => state.images.is_some(),
         Feature::Status => true,

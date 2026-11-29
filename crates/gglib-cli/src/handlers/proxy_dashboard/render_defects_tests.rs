@@ -251,6 +251,7 @@ fn the_proxys_own_counts_are_read_through_the_mirror() {
         identical_result_repeats: 17,
         repeats_not_evaluated: 18,
         repeats_rescued: 19,
+        thinking_wrapped_up: 20,
     };
     let json = serde_json::to_string(&sent).expect("the proxy's struct serialises");
     let got: ModelDefectCounts = serde_json::from_str(&json).expect("the mirror reads it");
@@ -275,6 +276,20 @@ fn the_proxys_own_counts_are_read_through_the_mirror() {
         got.identical_result_repeats,
         got.repeats_not_evaluated,
         got.repeats_rescued,
+        got.thinking_wrapped_up,
     ];
     assert_eq!(read, std::array::from_fn(|i| i as u64 + 1), "{json}");
+}
+
+/// A model whose thinking a person wrapped up gets its row and the count,
+/// though nothing failed.
+#[test]
+fn thinking_wrapped_up_is_shown_by_its_count() {
+    let per_model = BTreeMap::from([("qwen".to_string(), counts(|c| c.thinking_wrapped_up = 2))]);
+
+    let rendered = render_defects_section(&per_model);
+
+    assert!(rendered.contains("qwen"), "{rendered}");
+    assert!(rendered.contains("thinking wrapped up"), "{rendered}");
+    assert!(rendered.contains(" 2"), "{rendered}");
 }

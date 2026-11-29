@@ -111,6 +111,17 @@ impl DaemonHandle {
         Ok(Self::expect_ok(response).await?.json().await?)
     }
 
+    /// Ask a run to wrap up its thinking: answered with the run as it stands,
+    /// refused as [`Self::run_cancel`] is.
+    pub(crate) async fn run_wrap_up(&self, id: &str) -> Result<RunInfo> {
+        let response = self
+            .post(&paths::run_wrap_up_path(id))
+            .timeout(Duration::from_secs(5))
+            .send()
+            .await?;
+        Ok(Self::expect_ok(response).await?.json().await?)
+    }
+
     /// Read a run's events after `after`, handing each to `on` until it
     /// breaks or the stream ends. No timeout: a reply takes as long as it
     /// takes. Returns the run's final state when the stream reached it.

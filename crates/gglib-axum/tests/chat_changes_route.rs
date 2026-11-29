@@ -96,6 +96,7 @@ async fn an_edit_of_a_question_being_answered_branches() {
         kind: RunKind::Agent,
         model: None,
         conversation_id: Some(id),
+        can_wrap_up: false,
     };
     let Ok(Reservation::New(_writing)) = state.runs.reserve(RunScope::Local, "e1", spec) else {
         panic!("reserved");

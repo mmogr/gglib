@@ -173,6 +173,10 @@ async fn every_daemon_path_the_cli_calls_is_routed() {
         ),
         (daemon::RUN_CANCEL_METHODS, daemon::run_cancel_path("run-1")),
         (
+            daemon::RUN_WRAP_UP_METHODS,
+            daemon::run_wrap_up_path("run-1"),
+        ),
+        (
             daemon::CONVERSATION_CHANGES_METHODS,
             daemon::conversation_changes_path(1),
         ),

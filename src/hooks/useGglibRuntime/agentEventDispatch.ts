@@ -22,6 +22,7 @@ import {
   applyWaiting,
   applyPromptProgress,
   applyTurnUsage,
+  applyThinkingWrappedUp,
   setFullText,
 } from './agentMessageState';
 
@@ -135,6 +136,12 @@ export function dispatchAgentEvent(event: AgentEvent, state: DispatchState, deps
       // while the turn arrives.
       if (typeof event.processed !== 'number' || typeof event.total !== 'number') return false;
       applyPromptProgress(setMessages, state.currentId, event);
+      return false;
+    }
+
+    case 'thinking_wrapped_up': {
+      // A person wrapped up this message's thinking: its fold says so.
+      applyThinkingWrappedUp(setMessages, state.currentId);
       return false;
     }
 

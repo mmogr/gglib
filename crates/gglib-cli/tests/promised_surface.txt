@@ -436,6 +436,7 @@ gglib run start
   --follow -f
   --image
   --model -m
+gglib run wrap-up
 gglib serve
   --allowed-host
   --api-key

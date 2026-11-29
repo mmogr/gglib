@@ -10,7 +10,7 @@ mod models;
 
 pub(crate) use attachments::{fetch_attachment, upload_attachment};
 pub(crate) use chats::{
-    add_turn, cancel_run, drawing, list_chats, list_runs, open_chat, run_events,
+    add_turn, cancel_run, drawing, list_chats, list_runs, open_chat, run_events, wrap_up_run,
 };
 pub(crate) use devices::{forget, invite, list};
 pub(crate) use join::{disconnect, join, kill};

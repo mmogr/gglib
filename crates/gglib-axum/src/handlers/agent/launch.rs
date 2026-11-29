@@ -132,6 +132,23 @@ impl Loading {
 /// part-way can then show "Loading Qwen3-4B… 12 s" to the second.
 pub(super) const LOAD_TICK: Duration = Duration::from_secs(1);
 
+/// The model a turn's run is listed on, and whether a press can end its
+/// thinking there (`RunInfo::can_wrap_up`).
+pub(super) struct Listed {
+    pub(super) model: String,
+    pub(super) can_wrap_up: bool,
+}
+
+/// A model on this machine, whose endpoint takes a press.
+impl From<String> for Listed {
+    fn from(model: String) -> Self {
+        Self {
+            model,
+            can_wrap_up: true,
+        }
+    }
+}
+
 /// What a turn does once its run exists: find or load its model and
 /// compose its loop, telling `Loading` when the model has to load.
 pub(super) type LatePrepare =
@@ -165,15 +182,16 @@ pub(super) fn launch_turn(
     state: &AppState,
     id: &str,
     scope: RunScope,
-    (kind, model): (RunKind, String),
+    (kind, listed): (RunKind, Listed),
     transcript: Transcript,
     late: LatePrepare,
     slot: impl Into<Slot>,
 ) -> Result<Created, HttpError> {
     let spec = RunSpec {
         kind,
-        model: Some(model),
+        model: Some(listed.model),
         conversation_id: transcript.conversation_id,
+        can_wrap_up: listed.can_wrap_up,
     };
     let device = scope.device().map(str::to_owned);
     let reserved = match state.runs.reserve(scope, id, spec)? {

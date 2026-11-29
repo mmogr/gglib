@@ -40,7 +40,8 @@ fn choice(delta: &Value, finish_reason: Option<&str>) -> Value {
 ///
 /// # Panics
 ///
-/// On [`LlmStreamEvent::WritingTime`], which no frame carries.
+/// On [`LlmStreamEvent::WritingTime`] and [`LlmStreamEvent::CompletionId`],
+/// which no frame's events hold.
 pub(crate) fn llama_frame_at(event: &LlmStreamEvent, created: u64) -> Value {
     match event {
         LlmStreamEvent::TextDelta { content } => {
@@ -110,6 +111,7 @@ pub(crate) fn llama_frame_at(event: &LlmStreamEvent, created: u64) -> Value {
             ..
         } => json!({ "error": { "code": 500, "message": message, "type": error_type } }),
         LlmStreamEvent::WritingTime { .. } => panic!("no frame carries a writing time"),
+        LlmStreamEvent::CompletionId { .. } => panic!("a frame's id is its envelope's"),
     }
 }
 

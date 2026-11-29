@@ -66,6 +66,8 @@ mod run_thinking_line_tests;
 #[path = "run_thinking_tests.rs"]
 mod run_thinking_tests;
 #[cfg(test)]
+mod thinking_llama;
+#[cfg(test)]
 #[path = "transcript_images_tests.rs"]
 mod transcript_images_tests;
 #[cfg(test)]

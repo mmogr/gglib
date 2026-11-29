@@ -14,7 +14,9 @@
  * `setPreviews`, beside the messages, until its tool call's result is drawn.
  * None is shown for a call whose result came, and none outlives the reading.
  * A `thinking` item goes to `setThinkingLine` the same way, until the frame
- * that starts answer text or a tool call is drawn (`endsThinking`).
+ * that starts answer text or a tool call is drawn (`endsThinking`); and
+ * whether a stretch of thinking is live goes to `setThinkingLive`, from the
+ * frames alone, never from the reply to a press.
  *
  * @module drawRun
  */
@@ -48,6 +50,11 @@ export interface DrawRunOptions {
   setPreviews?: SetRunPreviews;
   /** Sets the run's thinking line, held beside the messages; `null` when there is none. */
   setThinkingLine?: (line: string | null) => void;
+  /**
+   * Says whether a stretch of the model's thinking is live: thinking text
+   * has been drawn and nothing that starts answer text or a tool call since.
+   */
+  setThinkingLive?: (live: boolean) => void;
   /**
    * Asked when the stream ends before the run does, with its error (`null`:
    * it closed) and whether it read a new event: true reads it again from
@@ -109,6 +116,7 @@ export async function drawRun(options: DrawRunOptions): Promise<RunOutcome> {
     onSystemWarning,
     setPreviews,
     setThinkingLine,
+    setThinkingLive,
     again,
   } = options;
 
@@ -157,7 +165,12 @@ export async function drawRun(options: DrawRunOptions): Promise<RunOutcome> {
           cursor = Math.max(cursor, item.seq);
           const event = settled ? null : parseEvent(item.data);
           if (!event) continue;
-          if (endsThinking(event)) setThinkingLine?.(null);
+          if (endsThinking(event)) {
+            setThinkingLine?.(null);
+            setThinkingLive?.(false);
+          } else if (event.type === 'reasoning_delta') {
+            setThinkingLive?.(true);
+          }
           try {
             settled = dispatchAgentEvent(event, state, deps);
           } catch (e) {
@@ -186,5 +199,6 @@ export async function drawRun(options: DrawRunOptions): Promise<RunOutcome> {
     // However the reading ends, no frame or line outlives it.
     setPreviews?.(() => NO_PREVIEWS);
     setThinkingLine?.(null);
+    setThinkingLive?.(false);
   }
 }

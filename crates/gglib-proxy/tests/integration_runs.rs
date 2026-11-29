@@ -37,7 +37,36 @@ async fn a_local_client_is_served_in_the_local_scope_on_every_route() {
         let status = request.send().await.unwrap().status();
         assert!(status.is_success(), "{status}");
     }
-    assert_eq!(runs.scopes(), vec![RunScope::Local; 5]);
+    assert_eq!(runs.scopes(), vec![RunScope::Local; 6]);
+    assert_eq!(
+        runs.verbs(),
+        ["create", "list", "get", "events", "cancel", "wrap_up"],
+        "each route asks the runs its own question"
+    );
+    cancel.cancel();
+}
+
+/// A device's cancel and wrap-up reach the runs as what they are, in the
+/// scope the markers name: a wrap-up is never taken for a cancel.
+#[tokio::test]
+async fn a_devices_cancel_and_wrap_up_are_each_their_own_call() {
+    let runs = Arc::new(FakeRuns::default());
+    let (base, cancel) = serve(Some(Arc::clone(&runs))).await;
+    for action in ["wrap-up", "cancel"] {
+        let response = Client::new()
+            .post(format!("{base}/v1/gglib/runs/r1/{action}"))
+            .header("via", "1.1 modelpipe")
+            .header("x-modelpipe-device", DEVICE)
+            .send()
+            .await
+            .unwrap();
+        assert!(response.status().is_success(), "{action}");
+    }
+    let device = RunScope::Device(DEVICE.to_owned());
+    assert_eq!(
+        *runs.calls.lock().unwrap(),
+        [("wrap_up", device.clone()), ("cancel", device)]
+    );
     cancel.cancel();
 }
 
@@ -74,7 +103,7 @@ async fn the_device_header_alone_leaves_a_local_client_local() {
             .await
             .unwrap();
     }
-    assert_eq!(runs.scopes(), vec![RunScope::Local; 5]);
+    assert_eq!(runs.scopes(), vec![RunScope::Local; 6]);
     cancel.cancel();
 }
 

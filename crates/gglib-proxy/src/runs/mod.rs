@@ -5,7 +5,7 @@ mod scope;
 pub mod sse;
 mod turn;
 
-pub(crate) use handlers::{cancel_run, get_run, list_runs, put_run, run_events};
+pub(crate) use handlers::{cancel_run, get_run, list_runs, put_run, run_events, wrap_up_run};
 
 /// The refusal of an agent run whose query says `draw` or `image_model`, at
 /// this door and at the daemon's own: never dropped in silence, since a turn

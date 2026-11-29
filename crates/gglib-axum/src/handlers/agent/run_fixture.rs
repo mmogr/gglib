@@ -186,6 +186,16 @@ pub(super) fn paced(
         },
         local_model: None,
         far_model: None,
+        // A scripted loop has no reply a press could reach.
+        presser: gglib_app_services::Presser::new(
+            gglib_runtime::Door {
+                root_url: "http://127.0.0.1:9".to_owned(),
+                key: None,
+                name: None,
+            },
+            "qwen".to_owned(),
+        ),
+        wrap_ups: None,
     };
     (prepared, dropped)
 }
@@ -269,7 +279,7 @@ pub(super) fn launch(
     p: Prepared,
     slot: impl Into<super::slot_line::Slot>,
 ) -> Result<Created, HttpError> {
-    let run = (RunKind::Agent, p.made_by.model.clone());
+    let run = (RunKind::Agent, p.made_by.model.clone().into());
     launch_turn(state, id, scope, run, transcript, ready(p), slot)
 }
 

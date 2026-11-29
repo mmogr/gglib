@@ -4,7 +4,8 @@
  * A run is started under an id the page mints, carries on whether or not
  * anything reads it, and can be read from its first event at any time while
  * the daemon keeps it. Reading stops when the caller aborts; that does not
- * stop the run. Only `cancelRun` does.
+ * stop the run. Only `cancelRun` does; `wrapUpRun` ends its model's thinking
+ * and nothing else.
  */
 
 import type { LocalTurn } from '../../../types/generated/LocalTurn';
@@ -50,6 +51,16 @@ export async function listRuns(): Promise<RunInfo[]> {
 /** Cancel a run. Idempotent. */
 export async function cancelRun(id: string): Promise<RunInfo> {
   return post<RunInfo>(`${runPath(id)}/cancel`);
+}
+
+/**
+ * Ask a run to wrap up its thinking: the model stops thinking and goes on,
+ * to its answer or a tool call. Answered with the run as it stands, as a
+ * cancel is; what the answer says shows nothing by itself, since a reply's
+ * thinking ends where its stream says it does.
+ */
+export async function wrapUpRun(id: string): Promise<RunInfo> {
+  return post<RunInfo>(`${runPath(id)}/wrap-up`);
 }
 
 /**

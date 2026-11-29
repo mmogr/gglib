@@ -51,6 +51,11 @@ pub(crate) enum RunCommand {
         /// The run's id
         id: String,
     },
+    /// Wrap up a run's thinking: the model stops thinking and goes on, to its answer or a tool call
+    WrapUp {
+        /// The run's id
+        id: String,
+    },
 }
 
 /// Route a `gglib run` subcommand.
@@ -70,6 +75,10 @@ pub(crate) async fn dispatch(args: RunArgs) -> Result<()> {
         RunCommand::Cancel { id } => {
             checked(&id)?;
             read::cancel(&ensure_daemon().await?, &id).await
+        }
+        RunCommand::WrapUp { id } => {
+            checked(&id)?;
+            read::wrap_up(&ensure_daemon().await?, &id).await
         }
     }
 }

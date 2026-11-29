@@ -44,6 +44,7 @@ const counts = (overrides: Partial<ModelDefectCounts> = {}): ModelDefectCounts =
   identical_result_repeats: 0,
   repeats_not_evaluated: 0,
   repeats_rescued: 0,
+  thinking_wrapped_up: 0,
   ...overrides,
 });
 

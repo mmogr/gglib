@@ -30,6 +30,7 @@ use std::io::{self, Write as _};
 use gglib_core::domain::agent::{AgentEvent, TurnUsage};
 
 use crate::presentation::style::{BOLD, DANGER, DIM, RESET, SUCCESS, WARNING};
+use gglib_core::domain::runs::THINKING_WRAPPED_UP;
 
 use super::pictures::Links;
 use super::progress_line::progress_line;
@@ -131,13 +132,17 @@ pub(crate) fn render_event(event: &AgentEvent, verbose: bool, quiet: bool, had_t
         AgentEvent::PromptProgress { .. }
         | AgentEvent::TurnUsage(_)
         | AgentEvent::ToolPreview { .. }
+        | AgentEvent::CompletionId { .. }
         | AgentEvent::ToolCallWriting(_)
-        | AgentEvent::ToolCallComplete { .. } => {
-            // Pre-fill progress, a tool's preview frame and how far a call
-            // has been written: not shown in the CLI. A turn's usage is
-            // shown once its reply is, as its figure line (`figure_line`,
-            // printed by the drain). A finished tool's line is the drain's
-            // too, which finds the links of its images first (`tool_line`).
+        | AgentEvent::ToolCallComplete { .. }
+        | AgentEvent::ThinkingWrappedUp => {
+            // Pre-fill progress, a tool's preview frame, a reply's completion
+            // id and how far a call has been written: not shown in the CLI.
+            // A turn's usage is shown once its reply is, as its figure line
+            // (`figure_line`, printed by the drain). A finished tool's line
+            // is the drain's too, which finds the links of its images first
+            // (`tool_line`), and so is the line a run's mark is shown as
+            // (`wrapped_up_line`).
         }
     }
 }
@@ -165,6 +170,12 @@ pub(crate) fn tool_line(event: &AgentEvent, links: &Links) -> Option<String> {
     Some(format!(
         "  {icon_color}{icon}{RESET}  {BOLD}{display_name}{RESET}  {DIM}{duration_display}{RESET}  {summary}"
     ))
+}
+
+/// The line a run's mark is shown as, dim, on stderr: a person wrapped up
+/// the model's thinking ([`AgentEvent::ThinkingWrappedUp`]).
+pub(crate) fn wrapped_up_line() -> String {
+    format!("\n  {DIM}{THINKING_WRAPPED_UP}.{RESET}")
 }
 
 /// A reply's figure line as the session prints it after the reply, dim, on

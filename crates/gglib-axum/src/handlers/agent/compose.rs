@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use tokio::sync::{OwnedSemaphorePermit, mpsc};
 
+use gglib_app_services::Presser;
 use gglib_app_services::transcript::MadeBy;
 use gglib_core::AGENT_EVENT_CHANNEL_CAPACITY;
 use gglib_core::domain::ModelRef;
@@ -20,6 +21,7 @@ use gglib_runtime::compose_agent_loop;
 use super::loop_request::{LoopRequest, NamedLimits};
 use super::remote_upstream::Upstream;
 use super::retry_notice::RetryNotice;
+use super::run::WrapUps;
 use crate::error::HttpError;
 use crate::state::AppState;
 
@@ -41,6 +43,12 @@ pub(crate) struct Prepared {
     /// The paired machine's model the loop drives, by its machine;
     /// otherwise none.
     pub(crate) far_model: Option<ModelRef>,
+    /// Where a press that ends the reply's thinking goes: the door the
+    /// loop's turns go through, naming the model they name.
+    pub(crate) presser: Presser,
+    /// Where a taken press is written and counted in this process, for a
+    /// loop on a paired machine's model; otherwise none.
+    pub(crate) wrap_ups: Option<WrapUps>,
 }
 
 /// One slot of the agent semaphore, or `None` when every slot is taken or
@@ -161,7 +169,7 @@ pub(crate) fn with_folder(
 /// (`remote_upstream::endpoint`): its turns are any client's there, so the
 /// endpoint's loop guard counts them and this loop reports its own guard's
 /// decisions nowhere. A loop on the paired machine's model reports them to
-/// this machine's ledger.
+/// this machine's ledger, and the presses that machine takes with them.
 pub(super) async fn prepare_over(
     state: &AppState,
     req: LoopRequest,
@@ -198,10 +206,20 @@ pub(super) async fn prepare_over(
 
     let local_model = upstream.local_model;
     let far_model = upstream.far_model.clone();
+    let presser = Presser::new(
+        upstream.door.clone(),
+        upstream.model.clone().unwrap_or_default(),
+    );
     // A far run's guard decisions go to this process's ledger (#1091),
-    // under the name that machine has for the model.
-    let guard = reports_its_guard(&upstream.door).then(|| AgentGuardReporter {
+    // under the name that machine has for the model, and so do the presses
+    // that machine takes.
+    let far = reports_its_guard(&upstream.door);
+    let guard = far.then(|| AgentGuardReporter {
         sink: state.proxy.agent_guard_sink(),
+        model: upstream.counted_as.clone(),
+    });
+    let wrap_ups = far.then(|| WrapUps {
+        proxy: Arc::clone(&state.proxy),
         model: upstream.counted_as,
     });
     let agent_loop = compose_agent_loop(
@@ -243,6 +261,8 @@ pub(super) async fn prepare_over(
         made_by: upstream.made_by,
         local_model,
         far_model,
+        presser,
+        wrap_ups,
     }
 }
 

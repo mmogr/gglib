@@ -1251,7 +1251,11 @@ pub(crate) async fn drain_events(
                                 edited |= crate::frame_edit::add_reading(&mut value, reading);
                             }
                         }
-                        LlmStreamEvent::WritingTime { .. } => {}
+                        // No frame's events hold either: the agent path's
+                        // adapter times the writing, and the decoder's
+                        // `feed_bytes` gives the id.
+                        LlmStreamEvent::WritingTime { .. }
+                        | LlmStreamEvent::CompletionId { .. } => {}
                     }
                 }
                 let bytes = if edited {

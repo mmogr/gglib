@@ -500,7 +500,7 @@ async fn the_list_names_only_the_features_this_proxy_holds() {
                 turns: turns(),
                 images: Some(Arc::new(NoDrawing) as Arc<dyn ImageGenerationPort>),
             },
-            json!(["chats", "runs", "drawing", "status"]),
+            json!(["chats", "runs", "drawing", "status", "wrap_up"]),
         ),
         (
             DevicePorts {
@@ -508,7 +508,7 @@ async fn the_list_names_only_the_features_this_proxy_holds() {
                 turns: turns(),
                 ..DevicePorts::default()
             },
-            json!(["runs", "status"]),
+            json!(["runs", "status", "wrap_up"]),
         ),
         (
             DevicePorts {

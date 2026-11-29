@@ -103,6 +103,39 @@ describe('useGglibRuntime on the far machine', () => {
     nothingHere();
   });
 
+  it("opening a far chat whose reply is thinking offers to wrap it up, as the far machine's info says, and presses it there", async () => {
+    daemons.hub.canWrapUp = true;
+    daemons.hub.save(1, { role: 'user', content: 'q' });
+    daemons.hub.running('r-far', 1, [{ type: 'reasoning_delta', content: 'Let me look.' }]);
+
+    const hook = await mount(far(1));
+
+    await waitFor(() => expect(hook.result.current.wrapUp).not.toBeNull());
+    act(() => hook.result.current.wrapUp?.());
+    await waitFor(() => expect(daemons.farCount('POST', '/api/remote/runs/r-far/wrap-up')).toBe(1));
+    expect(daemons.hub.wrapUps).toEqual(['r-far']);
+    nothingHere();
+  });
+
+  it('opening a far chat offers no wrap-up where the far info says nothing of it, or the far runs cannot be read', async () => {
+    const onError = vi.fn();
+    daemons.hub.save(1, { role: 'user', content: 'q' });
+    daemons.hub.running('r-far', 1, [{ type: 'reasoning_delta', content: 'Let me look.' }]);
+    const older = await mount({ ...far(1), onError });
+    await waitFor(() => expect(JSON.stringify(older.result.current.messages)).toContain('Let me look.'));
+    expect(older.result.current.wrapUp).toBeNull();
+    older.unmount();
+
+    daemons.hub.runs.get('r-far')!.info.can_wrap_up = true;
+    daemons.runsFail = 1;
+    const unread = await mount({ ...far(1), onError });
+    await waitFor(() => expect(JSON.stringify(unread.result.current.messages)).toContain('Let me look.'));
+    expect(unread.result.current.isRunning).toBe(true);
+    expect(unread.result.current.wrapUp).toBeNull();
+    expect(daemons.runsFail).toBe(0);
+    expect(onError).not.toHaveBeenCalled();
+  });
+
   it('Stop cancels the far run', async () => {
     daemons.hub.save(1, { role: 'user', content: 'q' });
     daemons.hub.running('r-far', 1, [{ type: 'text_delta', content: 'Hel' }]);

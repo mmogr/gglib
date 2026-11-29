@@ -105,6 +105,11 @@ pub(crate) fn build(state: AppState, access: &ProxyAccessConfig) -> Router {
             "/v1/chat/completions",
             post(chat_completions).layer(crate::body_limit::layer()),
         )
+        // A press that ends a reply's thinking: never admitted (`control.rs`).
+        .route(
+            "/v1/chat/completions/control",
+            post(crate::control::control),
+        )
         .route("/v1/embeddings", post(crate::embeddings::embeddings))
         // Drawing, local or paired: a turn's worth of use, like a chat.
         .route(
@@ -128,17 +133,7 @@ pub(crate) fn build(state: AppState, access: &ProxyAccessConfig) -> Router {
             "/v1/gglib/proxy/shutdown",
             post(crate::admin::handle_proxy_shutdown),
         )
-        // A paired device's own runs: the scope is read from the marker, so
-        // a device reaches only what it started (ADR 0013's amendment).
-        .route("/v1/gglib/runs", get(crate::runs::list_runs))
-        .route(
-            "/v1/gglib/runs/{id}",
-            put(crate::runs::put_run)
-                .layer(crate::body_limit::layer())
-                .get(crate::runs::get_run),
-        )
-        .route("/v1/gglib/runs/{id}/events", get(crate::runs::run_events))
-        .route("/v1/gglib/runs/{id}/cancel", post(crate::runs::cancel_run))
+        .merge(runs())
         .merge(chats)
         .merge(mcp);
 
@@ -197,6 +192,26 @@ pub(crate) fn build(state: AppState, access: &ProxyAccessConfig) -> Router {
         // credentials it is not allowed to carry yet.
         .layer(crate::access::build_cors_layer(&access.cors))
         .with_state(state)
+}
+
+/// A paired device's own runs: the scope is read from the marker, so a
+/// device reaches only what it started (ADR 0013's amendment). Merged into
+/// the protected group, whose guards and method fallback wrap it.
+fn runs() -> Router<AppState> {
+    Router::new()
+        .route("/v1/gglib/runs", get(crate::runs::list_runs))
+        .route(
+            "/v1/gglib/runs/{id}",
+            put(crate::runs::put_run)
+                .layer(crate::body_limit::layer())
+                .get(crate::runs::get_run),
+        )
+        .route("/v1/gglib/runs/{id}/events", get(crate::runs::run_events))
+        .route("/v1/gglib/runs/{id}/cancel", post(crate::runs::cancel_run))
+        .route(
+            "/v1/gglib/runs/{id}/wrap-up",
+            post(crate::runs::wrap_up_run),
+        )
 }
 
 #[cfg(test)]

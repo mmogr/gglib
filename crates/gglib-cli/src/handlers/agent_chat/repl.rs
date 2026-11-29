@@ -49,7 +49,7 @@ use super::turn::{self, Shown};
 // Help text
 // =============================================================================
 
-const REPL_HELP: &str = "\
+pub(super) const REPL_HELP: &str = "\
   /help     print this message
   /image <path>  attach a PNG or JPEG to your next message
   /retry    answer the last question again; a saved reply is kept, on its own branch

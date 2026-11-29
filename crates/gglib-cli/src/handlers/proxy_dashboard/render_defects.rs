@@ -136,6 +136,16 @@ pub(super) fn render_defects_section(per_model: &BTreeMap<String, ModelDefectCou
             }
         }
 
+        // A person's act, not a fault: shown beside the guard's interventions.
+        if counts.thinking_wrapped_up > 0 {
+            let _ = writeln!(
+                out,
+                "    {:<24} {}",
+                "thinking wrapped up",
+                thousands(counts.thinking_wrapped_up)
+            );
+        }
+
         // The agent path's trips, printed with their denominator on the same
         // row rather than in the header. The proxy's trips are read against
         // `requests` above; these are read against the turns the agent loop's

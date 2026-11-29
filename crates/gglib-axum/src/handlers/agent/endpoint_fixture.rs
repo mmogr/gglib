@@ -211,6 +211,9 @@ pub(super) async fn daemon_started(
         proxy: Arc::clone(&proxy),
         emitter: Arc::clone(&context.sse) as _,
     }));
+    // A chat run goes through the endpoint started here, as an agent run's
+    // turns do.
+    context.runs = Arc::new(gglib_app_services::RunRegistry::through(Arc::clone(&proxy)));
     context.proxy = proxy;
     context.runtime = runtime;
     let mut config = ProxyConfig {

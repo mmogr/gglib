@@ -29,12 +29,14 @@
  *
  * The preview frames of the run being read (`previews`) and its thinking
  * line (`thinkingLine`) are held here beside the messages, never in them,
- * and only while that run is read.
+ * and only while that run is read. So is the press that wraps up its
+ * thinking (`wrapUp`), offered while its stream says the model thinks and
+ * its info says it can be wrapped up.
  *
  * @module useRunReader
  */
 
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import type { ChatSource } from '../../services/transport';
 import type { GglibMessage } from '../../types/messages';
 import { mkAssistantMessage } from '../../types/messages';
@@ -46,6 +48,10 @@ import { performanceClock } from './clock';
 import { drawRun, type RunOutcome } from './drawRun';
 import { followAgain } from './followAgain';
 import { liveRunFor, loadSavedThread, type SavedView } from './savedRows';
+import { runsOf } from './chatSource';
+
+/** The run a reading follows: its id, and whether it can be wrapped up. */
+export type RunRef = Pick<RunInfo, 'id' | 'can_wrap_up'>;
 import { NO_PREVIEWS, type RunPreviews } from './runPreviews';
 
 const NOT_LOADED =
@@ -109,6 +115,10 @@ export function useRunReader(
   const [previews, setPreviews] = useState<RunPreviews>(NO_PREVIEWS);
   /** What the model of the run being read is thinking, in one line; none between readings. */
   const [thinkingLine, setThinkingLine] = useState<string | null>(null);
+  /** Whether the run being read can be wrapped up at all, from its info (`can_wrap_up`). */
+  const [canWrapUp, setCanWrapUp] = useState(false);
+  /** Whether its model is thinking now, as its stream says: never from a press's answer. */
+  const [thinkingLive, setThinkingLive] = useState(false);
 
   const timingTrackerRef = useRef(new ReasoningTimingTracker(performanceClock));
   const timingTracker = timingTrackerRef.current;
@@ -143,6 +153,8 @@ export function useRunReader(
     // A reading that is left clears nothing itself: what it held goes here.
     setPreviews(NO_PREVIEWS);
     setThinkingLine(null);
+    setThinkingLive(false);
+    setCanWrapUp(false);
     setRunning(false);
     setEndedRun(null);
   }, [setRunning]);
@@ -171,8 +183,10 @@ export function useRunReader(
    * while its stream ends before it does, then show what the daemon saved:
    * how the run ended, or `null` when the reading was left first.
    */
-  const follow = useCallback(async (cid: number, runId: string, signal: AbortSignal): Promise<RunOutcome | null> => {
+  const follow = useCallback(async (cid: number, run: RunRef, signal: AbortSignal): Promise<RunOutcome | null> => {
+    const runId = run.id;
     runRef.current = runId;
+    setCanWrapUp(run.can_wrap_up === true);
     runningRef.current = true;
     setIsRunning(true);
     const unlessLeft = <T>(set: (value: T) => void) => (value: T) => {
@@ -194,6 +208,7 @@ export function useRunReader(
         onSystemWarning: (message, action) => latest.current.onSystemWarning?.(message, action),
         setPreviews: unlessLeft(setPreviews),
         setThinkingLine: unlessLeft(setThinkingLine),
+        setThinkingLive: unlessLeft(setThinkingLive),
         again: tries.again,
       });
     } catch (error) {
@@ -214,6 +229,7 @@ export function useRunReader(
     }
     if (signal.aborted) return null;
     endReading(signal);
+    setCanWrapUp(false);
     setEndedRun(outcome.info);
     latest.current.onConversationChanged?.(cid);
     if (outcome.error) latest.current.onError?.(outcome.error);
@@ -254,7 +270,7 @@ export function useRunReader(
         unaskedRef.current = true;
         latest.current.onError?.(unasked);
       }
-      if (live) await follow(cid, live.id, signal);
+      if (live) await follow(cid, live, signal);
     } catch (error) {
       if (!signal.aborted) latest.current.onError?.(error as Error);
     } finally {
@@ -285,7 +301,7 @@ export function useRunReader(
     }
     unaskedRef.current = false;
     if (!live) return true;
-    void follow(cid, live.id, beginReading());
+    void follow(cid, live, beginReading());
     return refuse(STILL_RUNNING);
   }, [beginReading, follow]);
 
@@ -316,6 +332,20 @@ export function useRunReader(
     return beginReading();
   }, [beginReading]);
 
+  /**
+   * Ask the run being read to wrap up its thinking, offered only while its
+   * model thinks and the run can be wrapped up; `null` otherwise. What the
+   * press is answered shows or hides nothing: the stream does. A press that
+   * fails reaches `onError`, as a failed cancel does.
+   */
+  const runningId = isRunning ? runRef.current : null;
+  const wrapUp = useMemo(() => {
+    if (!runningId || !canWrapUp || !thinkingLive) return null;
+    return () => {
+      runsOf(latest.current.source ?? 'this').wrapUpRun(runningId).catch((error: Error) => latest.current.onError?.(error));
+    };
+  }, [runningId, canWrapUp, thinkingLive]);
+
   return {
     messages,
     setMessages,
@@ -326,6 +356,7 @@ export function useRunReader(
     endedRun,
     previews,
     thinkingLine,
+    wrapUp,
     timingTracker,
     currentStreamingAssistantMessageId,
     /** The run being read here, if the daemon has accepted it. */

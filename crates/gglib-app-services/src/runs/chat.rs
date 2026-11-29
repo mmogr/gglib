@@ -1,7 +1,9 @@
 //! A chat run: one streamed chat completion through the daemon's own proxy.
 //!
-//! The body goes to `POST /v1/chat/completions` with `stream` and
-//! `return_progress` forced on, and every `data:` payload is logged verbatim
+//! The body goes to `POST /v1/chat/completions` with `stream`,
+//! `return_progress` and `reasoning_control` forced on, whatever the client
+//! said of them (the last lets a person end the reply's thinking), and every
+//! `data:` payload is logged verbatim
 //! as one event, except the closing `[DONE]`. The proxy not running fails
 //! the run; this never starts it.
 //!
@@ -10,7 +12,10 @@
 //! answer text or a tool call is logged in the step that forgets the run's
 //! thinking line, and once a payload is logged its reasoning feeds that
 //! line. A payload with no choice (a usage total, an error) says nothing of
-//! the thinking and is not read.
+//! the thinking and is not read. A payload's completion id, when it carries
+//! one, is kept as the newest ([`completion_id`]) before it is logged. While
+//! the reply is read, a press a person asks for goes to the same proxy,
+//! naming that id and the body's model ([`RunLog::pressing`]).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -19,13 +24,14 @@ use async_trait::async_trait;
 use futures_util::StreamExt as _;
 use gglib_core::domain::agent::LlmStreamEvent;
 use gglib_core::domain::runs::RunError;
-use gglib_core::sse::{DataFrames, events_of};
+use gglib_core::sse::{DataFrames, completion_id, events_of};
 use gglib_proxy::models::ErrorResponse;
 use serde_json::Value;
 
 use super::cell::LOG_LIMIT;
 use super::door::ProxyDoor;
 use super::executor::{RunExecutor, RunLog};
+use super::press::Presser;
 
 /// How long connecting to the proxy may take. The reply itself is not
 /// bounded: a run lasts as long as its reply.
@@ -80,9 +86,15 @@ impl RunExecutor for ChatExecutor {
                 "The proxy is not running. Start it with `gglib proxy`.",
             ));
         };
+        let model = body
+            .get("model")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let presser = Presser::new(door.clone(), model.to_owned());
         if let Some(fields) = body.as_object_mut() {
             fields.insert("stream".to_owned(), Value::Bool(true));
             fields.insert("return_progress".to_owned(), Value::Bool(true));
+            fields.insert("reasoning_control".to_owned(), Value::Bool(true));
         }
         let url = format!("{}/v1/chat/completions", door.root_url);
         let mut request = self.client.post(url).json(&body);
@@ -97,7 +109,8 @@ impl RunExecutor for ChatExecutor {
             return Err(refusal(response).await);
         }
         log.started();
-        read_reply(response, &log, self.event_limit).await
+        let reading = read_reply(response, &log, self.event_limit);
+        log.pressing(&presser, |_| {}, reading).await
     }
 }
 
@@ -141,6 +154,9 @@ async fn read_reply(
                 return Ok(());
             }
             let parsed: Option<Value> = serde_json::from_str(&data).ok();
+            if let Some(id) = parsed.as_ref().and_then(completion_id) {
+                log.completion(id);
+            }
             let failure = parsed.as_ref().and_then(in_stream_error);
             let events = parsed.as_ref().map(reply_events).unwrap_or_default();
             let ends = events.iter().any(LlmStreamEvent::ends_thinking);

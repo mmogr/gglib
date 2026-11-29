@@ -52,14 +52,26 @@ export async function loadSavedThread(
   return { messages, answerable: thread.answerable ?? false, points: thread.points ?? [] };
 }
 
-/** The agent run still going in `conversationId`, if there is one. */
+/**
+ * The agent run still going in `conversationId`, if there is one, and
+ * whether its thinking can be wrapped up. A far chat's live run is the one
+ * the far listing names; whether it can be wrapped up is read from the far
+ * machine's own info for it, in the far runs this machine may see. A run
+ * that list leaves out, or a list that cannot be read, says nothing of it,
+ * which reads as no: the run is still read, with nothing to wrap up.
+ */
 export async function liveRunFor(
   conversationId: number,
   source: ChatSource = 'this',
-): Promise<Pick<RunInfo, 'id'> | undefined> {
+): Promise<Pick<RunInfo, 'id' | 'can_wrap_up'> | undefined> {
   if (source === 'far') {
-    const chat = (await getTransport().listFarChats()).find((c) => c.id === conversationId);
-    return chat?.live_run ? { id: chat.live_run } : undefined;
+    const transport = getTransport();
+    const chat = (await transport.listFarChats()).find((c) => c.id === conversationId);
+    if (!chat?.live_run) return undefined;
+    const id = chat.live_run;
+    const runs = await transport.listFarRuns().catch(() => []);
+    const run = runs.find((r) => r.id === id);
+    return run?.can_wrap_up === true ? { id, can_wrap_up: true } : { id };
   }
   const runs = await getTransport().listRuns();
   return runs.find(

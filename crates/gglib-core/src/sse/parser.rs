@@ -114,6 +114,24 @@ pub(super) fn frame_json(data: &str) -> Result<serde_json::Value> {
         .map_err(|e| anyhow!("SSE frame JSON parse error: {e} — data: {data}"))
 }
 
+/// The completion id a parsed `data:` frame carries: its top-level `id`,
+/// when that is a string that is not empty.
+///
+/// llama-server streams every chunk of one reply under one id, and finds the
+/// reply by it when told to end its thinking
+/// (`POST /v1/chat/completions/control`). A frame the proxy writes before the
+/// upstream's first carries an id it minted, and a reply the proxy re-issues
+/// is a second completion with a second id, so a reader keeps the id of the
+/// newest frame it has read. Not one of [`events_of`]'s events: the proxy's
+/// forward and repair paths read those for every frame and need no id.
+#[must_use]
+pub fn completion_id(parsed: &serde_json::Value) -> Option<&str> {
+    parsed
+        .get("id")
+        .and_then(serde_json::Value::as_str)
+        .filter(|id| !id.is_empty())
+}
+
 /// The [`LlmStreamEvent`]s one parsed `data:` frame carries, in stream
 /// order. Empty for a frame that carries none, such as llama-server's
 /// opening role frame.

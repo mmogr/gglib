@@ -16,12 +16,16 @@
 //! logged, only the newest, and forgotten under the lock that logs the frame
 //! that ends its stretch of thinking, so no reader is handed a line after
 //! that frame.
+//!
+//! Beside it the cell keeps whether a stretch of thinking is live, from the
+//! first piece of thinking to that same frame, and the completion id of the
+//! newest frame read: what a press that ends the thinking names.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use gglib_core::domain::runs::{RunError, RunFrames, RunInfo, RunKind, RunStatus};
 use gglib_core::ports::RunScope;
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 use tokio_util::sync::CancellationToken;
 
 use super::Clock;
@@ -48,6 +52,10 @@ pub struct RunSpec {
     pub model: Option<String>,
     /// The saved conversation its transcript is written to, if any.
     pub conversation_id: Option<i64>,
+    /// Whether a press can end its thinking: a llama-server serves its model
+    /// through an endpoint that takes the press. Asked without it, a run
+    /// sends nothing.
+    pub can_wrap_up: bool,
 }
 
 /// What a reader at `cursor` should do next.
@@ -74,6 +82,44 @@ pub(super) struct Preview {
     pub(super) version: u64,
     pub(super) tool_call_id: Arc<str>,
     pub(super) data: Arc<str>,
+}
+
+/// Where the reply's thinking stands, for a press that would end it: whether
+/// a stretch is live, the reply it is in, and the press made in it.
+#[derive(Default)]
+struct Stretch {
+    /// Thinking text has arrived and no frame starting answer text or a
+    /// tool call has been logged since.
+    live: bool,
+    /// Counts stretches from 1, so a press's answer is matched to the
+    /// stretch it was sent in.
+    number: u64,
+    /// The completion id of the newest frame read: llama-server's id for the
+    /// reply being written.
+    reply: Option<Arc<str>>,
+    /// The press made in this stretch.
+    press: Press,
+}
+
+/// Where a stretch's press stands.
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum Press {
+    /// None, or one that was not taken: a press may be sent.
+    #[default]
+    Open,
+    /// Asked for, not yet sent.
+    Asked,
+    /// Sent, not yet answered.
+    Sent,
+    /// Taken: the stretch is pressed, and another press sends nothing.
+    Taken,
+}
+
+/// A press the run is to send: the reply it names, and the stretch it was
+/// asked in.
+pub(super) struct Asked {
+    pub(super) reply: Arc<str>,
+    pub(super) stretch: u64,
 }
 
 /// A run's latest thinking line: which set it was, and its JSON.
@@ -105,6 +151,8 @@ struct State {
     thinking: Option<Thinking>,
     /// How many thinking lines have been set.
     thinkings: u64,
+    /// Where the thinking stands, for a press that would end it.
+    stretch: Stretch,
 }
 
 pub(super) struct RunCell {
@@ -114,6 +162,9 @@ pub(super) struct RunCell {
     /// same millisecond.
     pub(super) order: u64,
     pub(super) cancel: CancellationToken,
+    /// Wakes the run's work when a press is asked for: a signal of its own,
+    /// never the cancellation token, since a press ends no run.
+    wrap_up: Notify,
     state: Mutex<State>,
     changed: watch::Sender<u64>,
     clock: Clock,
@@ -145,12 +196,14 @@ impl RunCell {
                 RunKind::Agent => RunFrames::Agent,
                 RunKind::Chat => RunFrames::Openai,
             },
+            can_wrap_up: spec.can_wrap_up,
         };
         Self {
             id: id.to_owned(),
             scope,
             order,
             cancel: CancellationToken::new(),
+            wrap_up: Notify::new(),
             state: Mutex::new(State {
                 info,
                 frames: Vec::new(),
@@ -163,6 +216,7 @@ impl RunCell {
                 previews: 0,
                 thinking: None,
                 thinkings: 0,
+                stretch: Stretch::default(),
             }),
             changed: watch::Sender::new(0),
             clock,
@@ -307,6 +361,8 @@ impl RunCell {
         }
         if ends_thinking {
             state.thinking = None;
+            state.stretch.live = false;
+            state.stretch.press = Press::Open;
         }
         drop(state);
         self.wake();
@@ -352,9 +408,99 @@ impl RunCell {
         self.wake();
     }
 
+    /// Thinking text has arrived, in a frame already logged: a stretch is
+    /// live until the frame that starts answer text or a tool call. Ignored
+    /// once the run has ended.
+    pub(crate) fn thought(&self) {
+        let mut state = self.lock();
+        if !state.info.status.is_terminal() && !state.stretch.live {
+            state.stretch.live = true;
+            state.stretch.number += 1;
+            state.stretch.press = Press::Open;
+        }
+    }
+
+    /// A person asks for the thinking to be wrapped up. Taken only of a run
+    /// that can be wrapped up, while a stretch is live, its reply's id is
+    /// known, and no press of it is under way or taken: the run's work is then woken to send one. Returns
+    /// whether it was taken; otherwise nothing happens.
+    pub(super) fn ask_wrap_up(&self) -> bool {
+        let mut state = self.lock();
+        if state.info.status.is_terminal() || !state.info.can_wrap_up {
+            return false;
+        }
+        let stretch = &mut state.stretch;
+        if !stretch.live || stretch.reply.is_none() || stretch.press != Press::Open {
+            return false;
+        }
+        stretch.press = Press::Asked;
+        drop(state);
+        self.wrap_up.notify_one();
+        true
+    }
+
+    /// The next press the run is to send, once one is asked for.
+    pub(super) async fn asked(&self) -> Asked {
+        loop {
+            if let Some(asked) = self.take_asked() {
+                return asked;
+            }
+            self.wrap_up.notified().await;
+        }
+    }
+
+    /// The press asked for in the live stretch, now sent; `None` when none
+    /// is, or its stretch ended before it was taken up.
+    fn take_asked(&self) -> Option<Asked> {
+        let mut state = self.lock();
+        let stretch = &mut state.stretch;
+        let reply = stretch
+            .reply
+            .clone()
+            .filter(|_| stretch.press == Press::Asked && stretch.live);
+        let asked = reply.map(|reply| Asked {
+            reply,
+            stretch: stretch.number,
+        });
+        if asked.is_some() {
+            stretch.press = Press::Sent;
+        }
+        drop(state);
+        asked
+    }
+
+    /// The press sent in stretch `number` was answered: `taken` marks the
+    /// stretch pressed; one not taken leaves it open to another press.
+    pub(super) fn pressed(&self, number: u64, taken: bool) {
+        let mut state = self.lock();
+        let stretch = &mut state.stretch;
+        if stretch.number == number && stretch.press == Press::Sent {
+            stretch.press = if taken { Press::Taken } else { Press::Open };
+        }
+        drop(state);
+    }
+
+    /// Keep `id` as the completion id of the newest frame read. A new id is
+    /// a new reply, whose thinking a press has not yet reached: thinking that
+    /// goes on in it is a stretch of its own.
+    pub(crate) fn completion(&self, id: &str) {
+        let mut state = self.lock();
+        let stretch = &mut state.stretch;
+        if stretch.reply.as_deref() != Some(id) {
+            stretch.reply = Some(Arc::from(id));
+            if stretch.live {
+                stretch.number += 1;
+                stretch.press = Press::Open;
+            }
+        }
+        drop(state);
+    }
+
     fn end(state: &mut State, status: RunStatus, error: Option<RunError>, now: u64) {
         state.preview = None;
         state.thinking = None;
+        state.stretch.live = false;
+        state.stretch.press = Press::Open;
         state.info.status = status;
         state.info.error = error;
         state.info.finished_at_ms = Some(now);

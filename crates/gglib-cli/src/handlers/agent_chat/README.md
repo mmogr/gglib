@@ -39,7 +39,8 @@ independently readable:
   (`presentation/status_line.rs`); a preview frame is not shown
 - [`drain`]    — async event-stream consumer (spinner, thinking accumulator);
   prints the reply's figure line on stderr after it, from its last turn's
-  usage, unless `--quiet`
+  usage, unless `--quiet`, and a run's mark as the line "Thinking wrapped
+  up." on stderr where a person wrapped up the model's thinking
 - [`repl`]     — async REPL loop with `rustyline` + `spawn_blocking` input,
   each line a turn on the session's chat
 - [`repl_line`] — what one line typed at the prompt asks for: a command, or

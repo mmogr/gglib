@@ -41,6 +41,7 @@ async fn the_list_is_newest_first_with_each_chats_live_run() {
         kind: RunKind::Agent,
         model: None,
         conversation_id: Some(older),
+        can_wrap_up: false,
     };
     let Ok(Reservation::New(reserved)) = runs.reserve(RunScope::Local, "a1", spec) else {
         panic!("a new reservation");

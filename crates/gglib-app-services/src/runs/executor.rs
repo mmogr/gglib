@@ -9,17 +9,23 @@
 //! ([`RunLog::reasoning`]), and the log keeps the run's thinking line from
 //! it ([`ThinkingLine`]); the frame that starts answer text or a tool call
 //! ends that stretch ([`RunLog::append_ending_thinking`]).
+//!
+//! While it works, an executor serves the presses a person asks for
+//! ([`RunLog::pressing`]): a signal on the run's cell, never its
+//! cancellation, wakes it to send one through the door its turns go
+//! through, and a press that is taken is logged as the run's mark.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
 use async_trait::async_trait;
-use gglib_core::domain::agent::{PreviewFrame, ThinkingLine};
+use gglib_core::domain::agent::{AgentEvent, PreviewFrame, ThinkingLine};
 use gglib_core::domain::runs::RunError;
 use gglib_core::ports::thinking_data;
 use serde::Serialize;
 use serde_json::Value;
 
 use super::cell::{RunCell, Stopped};
+use super::press::{Pressed, Presser};
 
 /// Where an executor writes a run's events.
 pub struct RunLog {
@@ -89,6 +95,13 @@ impl RunLog {
         if let Some(line) = line {
             self.cell.thinking(thinking_data(&line));
         }
+        self.cell.thought();
+    }
+
+    /// Keep `id` as the completion id of the newest frame read: the reply a
+    /// press that ends the thinking names. Never logged.
+    pub fn completion(&self, id: &str) {
+        self.cell.completion(id);
     }
 
     /// Log the event that starts answer text or a tool call, which ends the
@@ -107,6 +120,36 @@ impl RunLog {
         self.cell.append_ending_thinking(frame)
     }
 
+    /// Run `work` while serving the presses a person asks for: each one, sent
+    /// through `presser` naming the reply being read, and, when it is taken,
+    /// the run's mark ([`AgentEvent::ThinkingWrappedUp`]) logged, then
+    /// `logged` called with the reply's completion id. A press not taken is
+    /// a debug line, and the run goes on. Ends when `work` does, a press in
+    /// flight with it.
+    pub async fn pressing<T: Send>(
+        &self,
+        presser: &Presser,
+        logged: impl Fn(&str) + Sync,
+        work: impl Future<Output = T> + Send,
+    ) -> T {
+        let serve = async {
+            loop {
+                let wanted = self.cell.asked().await;
+                let answer = presser.press(&wanted.reply).await;
+                self.cell.pressed(wanted.stretch, answer == Pressed::Taken);
+                if let Pressed::NotTaken(why) = answer {
+                    tracing::debug!(run = %self.cell.id, why, "a press to wrap up thinking was not taken");
+                } else if self.cell.append(mark()).is_ok() {
+                    logged(&wanted.reply);
+                }
+            }
+        };
+        tokio::select! {
+            out = work => out,
+            never = serve => never,
+        }
+    }
+
     /// Log the event that says `tool_call_id`'s call has finished, and
     /// forget the run's preview if it belongs to that call, in one step: no
     /// reader gets that call's frame after its completion. Another call's
@@ -118,6 +161,13 @@ impl RunLog {
     pub fn append_completing(&self, frame: String, tool_call_id: &str) -> Result<(), Stopped> {
         self.cell.append_completing(frame, tool_call_id)
     }
+}
+
+/// The mark a taken press logs, the same text in either kind of run's log:
+/// `{"type":"thinking_wrapped_up"}`.
+fn mark() -> String {
+    serde_json::to_string(&AgentEvent::ThinkingWrappedUp)
+        .unwrap_or_else(|_| r#"{"type":"thinking_wrapped_up"}"#.to_owned())
 }
 
 /// Produces one kind of run.

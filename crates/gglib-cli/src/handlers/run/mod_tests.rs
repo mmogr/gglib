@@ -114,3 +114,20 @@ fn an_id_that_could_name_another_route_is_refused_before_any_request() {
         assert!(checked(bad).is_err(), "{bad:?}");
     }
 }
+
+/// `gglib run wrap-up <id>` is a command beside `cancel`, listed with it.
+#[test]
+fn wrap_up_takes_a_run_id_and_is_listed_beside_cancel() {
+    let RunCommand::WrapUp { id } = subcommand(&["gglib", "run", "wrap-up", "run-1"]) else {
+        panic!("expected wrap-up");
+    };
+    assert_eq!(id, "run-1");
+    let mut run = Cli::command()
+        .find_subcommand_mut("run")
+        .expect("gglib run")
+        .clone();
+    let help = run.render_help().to_string();
+    let cancel = help.find("cancel").expect("cancel is listed");
+    let wrap_up = help.find("wrap-up").expect("wrap-up is listed");
+    assert!(wrap_up > cancel, "{help}");
+}

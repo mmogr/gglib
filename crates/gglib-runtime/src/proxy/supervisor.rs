@@ -192,6 +192,13 @@ impl ProxySupervisor {
         self.observers.defects.clone()
     }
 
+    /// Count one reply from `model` whose thinking a person wrapped up, in
+    /// the ledger the dashboard reads: for a press this process sent past
+    /// its own endpoint, which counts each press it hands over itself.
+    pub fn record_thinking_wrapped_up(&self, model: &str) {
+        self.observers.defects.record_thinking_wrapped_up(model);
+    }
+
     /// Get a watch receiver for proxy exit notifications.
     ///
     /// The receiver yields the new `ProxyStatus` whenever the proxy task exits

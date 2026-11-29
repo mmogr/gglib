@@ -41,6 +41,7 @@ import type { ChatFolder } from '../../hooks/useChatFolder';
 import { NO_PREVIEWS, type RunPreviews } from '../../hooks/useGglibRuntime/runPreviews';
 import { RunPreviewsProvider } from './context/RunPreviewsContext';
 import { ThinkingLineProvider } from './context/ThinkingLineContext';
+import { WrapUpProvider } from './context/WrapUpContext';
 
 interface ChatMessagesPanelProps {
   activeConversation: ConversationSummary | null;
@@ -99,6 +100,8 @@ interface ChatMessagesPanelProps {
   previews?: RunPreviews;
   /** What the run's model is thinking, in one line, for the reply being written. */
   thinkingLine?: string | null;
+  /** Wrap up the thinking of the run being read, while it thinks; `null` when not offered. */
+  onWrapUp?: (() => void) | null;
   /** The paired machine the chat's model is on (a paired or a far chat), for the composer's away line. */
   deskName?: string;
   /** What a send does first (loads the model, turns the endpoint on), as a line above the composer. */
@@ -165,6 +168,7 @@ const ChatMessagesPanel: React.FC<ChatMessagesPanelProps> = ({
   tools,
   previews = NO_PREVIEWS,
   thinkingLine = null,
+  onWrapUp = null,
   deskName,
   sendNote = null,
   onShowModel,
@@ -324,7 +328,9 @@ const ChatMessagesPanel: React.FC<ChatMessagesPanelProps> = ({
                         <ReadingColumn>
                           <RunPreviewsProvider value={previews}>
                             <ThinkingLineProvider value={thinkingLine}>
-                              <ThreadPrimitive.Messages components={messageComponents} />
+                              <WrapUpProvider value={onWrapUp}>
+                                <ThreadPrimitive.Messages components={messageComponents} />
+                              </WrapUpProvider>
                             </ThinkingLineProvider>
                           </RunPreviewsProvider>
                           <BranchEnd />

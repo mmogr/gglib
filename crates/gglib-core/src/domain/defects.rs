@@ -130,6 +130,11 @@ impl ModelDefectLedger {
         });
     }
 
+    /// Count one reply whose thinking a person wrapped up, for `model`.
+    pub fn record_thinking_wrapped_up(&self, model: &str) {
+        self.with(model, |c| c.thinking_wrapped_up += 1);
+    }
+
     /// Count one turn where dialect markup reached client-visible output.
     pub fn record_dialect_residue(&self, model: &str) {
         self.with(model, |c| c.dialect_residue += 1);

@@ -26,7 +26,7 @@ fn api_routes() -> Vec<(Method, String)> {
         .iter()
         .filter(|(_, path)| path.starts_with("/api/"))
         .map(|(methods, path)| (*methods, (*path).to_owned()));
-    let more: [(&[&str], String); 16] = [
+    let more: [(&[&str], String); 17] = [
         (
             daemon::REMOTE_FORGET_METHODS,
             daemon::remote_forget_path("dev-0a1b2c3d"),
@@ -39,6 +39,10 @@ fn api_routes() -> Vec<(Method, String)> {
         ),
         (daemon::RUN_METHODS, daemon::run_path("run-1")),
         (daemon::RUN_CANCEL_METHODS, daemon::run_cancel_path("run-1")),
+        (
+            daemon::RUN_WRAP_UP_METHODS,
+            daemon::run_wrap_up_path("run-1"),
+        ),
         (&["POST"], "/api/mcp/servers".to_owned()),
         (&["PUT"], "/api/config/settings".to_owned()),
         (&["POST"], "/api/secrets/reveal".to_owned()),

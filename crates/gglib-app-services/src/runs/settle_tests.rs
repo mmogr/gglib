@@ -18,6 +18,7 @@ fn spec() -> RunSpec {
         kind: RunKind::Agent,
         model: None,
         conversation_id: None,
+        can_wrap_up: false,
     }
 }
 

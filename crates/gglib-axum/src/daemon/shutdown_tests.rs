@@ -220,6 +220,7 @@ async fn teardown_waits_for_the_runs_ends_but_never_past_its_bound() {
         kind: RunKind::Agent,
         model: None,
         conversation_id: None,
+        can_wrap_up: false,
     };
     let Ok(Reservation::New(reserved)) = state.runs.reserve(RunScope::Local, "a1", spec) else {
         panic!("a new reservation");

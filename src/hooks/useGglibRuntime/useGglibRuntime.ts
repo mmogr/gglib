@@ -58,7 +58,7 @@ import type { Downscale } from './imagePrep';
 import { codeOf, sendRefusal } from './imageRefusals';
 import { giveDraftBack, imagesOf, unsentImage } from './turnImages';
 import { changeAndAnswer, editOf, regenerateOf, useBranching, type Branching } from './branchChanges';
-import { useRunReader, type RunReaderInputs } from './useRunReader';
+import { useRunReader, type RunReaderInputs, type RunRef } from './useRunReader';
 import type { RunPreviews } from './runPreviews';
 import type { FolderSaid } from '../useChatFolder';
 import type { ToolsSaid } from '../useChatTools';
@@ -112,6 +112,8 @@ export interface UseGglibRuntimeReturn {
   previews: RunPreviews;
   /** What the model of the run being read is thinking, in one line: beside the messages, never in them. */
   thinkingLine: string | null;
+  /** Wrap up the thinking of the run being read: offered while its model thinks, else `null`. */
+  wrapUp: (() => void) | null;
   timingTracker: ReasoningTimingTracker;
   currentStreamingAssistantMessageId: string | null;
   /** What the open chat offers of its branches, and Retry; the same object until what the daemon says of the chat changes. */
@@ -149,13 +151,13 @@ export function useGglibRuntime(options: UseGglibRuntimeOptions = {}): UseGglibR
     giveDraftBack(runtimeRef.current?.thread.composer, content, attached, imageStoreOf(source).blob);
 
   /** Start a run answering the question `cid` ends in, as saved; its id. */
-  const answer = async (cid: number) => {
+  const answer = async (cid: number): Promise<RunRef> => {
     const thinking = options.thinking?.();
     const runId = mintRunId();
     const draw = options.draw?.();
     const folder = options.folder?.();
     const body = buildTurn({ conversationId: cid, content: '', answerSaved: true, thinking: thinking?.said, folder: folder?.said, draw: draw !== undefined, imageModel: draw?.imageModel });
-    await getTransport().startAgentRun(runId, body).catch((error: unknown) => {
+    const started = await getTransport().startAgentRun(runId, body).catch((error: unknown) => {
       const told = folder?.refused(error, cid);
       throw told ? new Error(told) : error;
     });
@@ -163,7 +165,7 @@ export function useGglibRuntime(options: UseGglibRuntimeOptions = {}): UseGglibR
     folder?.accepted(cid);
     draw?.accepted(cid);
     if (stopAskedRef.current) await runsOf(source).cancelRun(runId).catch((error: Error) => onError?.(error));
-    return runId;
+    return { id: runId, can_wrap_up: started.can_wrap_up };
   };
 
   /** Make `change` to the open chat, or answer the question it ends in (Retry). */
@@ -232,13 +234,14 @@ export function useGglibRuntime(options: UseGglibRuntimeOptions = {}): UseGglibR
       messagesRef.current = history;
       setMessages(history);
       const runId = mintRunId();
-      if (far) await getTransport().addFarTurn(cid, runId, text, images, thinking?.said, draw !== undefined, draw?.imageModel);
-      else await getTransport().startAgentRun(runId, buildTurn({ conversationId: cid, content: text, images, thinking: thinking?.said, folder: folder?.said, draw: draw !== undefined, imageModel: draw?.imageModel }));
+      const started = far
+        ? await getTransport().addFarTurn(cid, runId, text, images, thinking?.said, draw !== undefined, draw?.imageModel)
+        : await getTransport().startAgentRun(runId, buildTurn({ conversationId: cid, content: text, images, thinking: thinking?.said, folder: folder?.said, draw: draw !== undefined, imageModel: draw?.imageModel }));
       thinking?.accepted();
       folder?.accepted(cid);
       draw?.accepted(cid);
       if (stopAskedRef.current) await runsOf(source).cancelRun(runId).catch((error: Error) => onError?.(error));
-      const ended = signal.aborted ? null : await reader.follow(cid, runId, signal);
+      const ended = signal.aborted ? null : await reader.follow(cid, { id: runId, can_wrap_up: started.can_wrap_up }, signal);
       // A turn that ended before its question was saved (refused once its
       // run existed: its paired machine away, its model unable to load; or
       // stopped while its model loaded) wrote nothing: its question is not
@@ -321,6 +324,7 @@ export function useGglibRuntime(options: UseGglibRuntimeOptions = {}): UseGglibR
     endedRun: reader.endedRun,
     previews: reader.previews,
     thinkingLine: reader.thinkingLine,
+    wrapUp: reader.wrapUp,
     timingTracker: reader.timingTracker,
     currentStreamingAssistantMessageId: reader.currentStreamingAssistantMessageId,
     branching,

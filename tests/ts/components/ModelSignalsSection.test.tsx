@@ -38,6 +38,7 @@ const SIGNALS = [
   'identical_result_repeats',
   'repeats_not_evaluated',
   'repeats_rescued',
+  'thinking_wrapped_up',
 ] as const satisfies readonly (keyof ModelDefectCounts)[];
 
 /**
@@ -118,6 +119,11 @@ describe('ModelSignalsSection', () => {
    * and "none" over it would be false. The CLI pins this for a few counters
    * alone; this pins it for each of the twelve.
    */
+  it('says how often a person wrapped up a reply\'s thinking, as the CLI does', () => {
+    render(<ModelSignalsSection snapshot={withSignals({ qwen: { thinking_wrapped_up: 2 } })} />);
+    expect(rowsOf('qwen')).toEqual(['qwen: 100 requests', 'Thinking wrapped up: 2']);
+  });
+
   it.each(SIGNALS)('gives a model whose only signal is %s a card', (signal) => {
     const counts: Partial<ModelDefectCounts> = {};
     counts[signal] = 1;

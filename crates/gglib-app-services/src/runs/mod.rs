@@ -6,12 +6,14 @@ mod chat;
 mod door;
 mod executor;
 mod local;
+mod press;
 mod reader;
 mod registry;
 
 pub use cell::{RunSpec, Stopped};
 pub use executor::RunLog;
 pub use local::{Reservation, Reserved, RunEnded, RunWork};
+pub use press::Presser;
 pub use registry::RunRegistry;
 
 use std::sync::Arc;
@@ -32,9 +34,18 @@ fn system_clock() -> Clock {
 
 /// The daemon's registry: chat runs through its own proxy, on the wall clock.
 pub(crate) fn chat_registry(proxy: Arc<ProxyOps>) -> RunRegistry {
-    let door = Arc::new(door::LocalProxy { proxy });
-    let executor = Arc::new(chat::ChatExecutor::new(door));
-    RunRegistry::new(executor, system_clock())
+    RunRegistry::through(proxy)
+}
+
+impl RunRegistry {
+    /// A registry whose chat runs go through `proxy`, on the wall clock: the
+    /// daemon's, and a test's that starts an endpoint of its own.
+    #[must_use]
+    pub fn through(proxy: Arc<ProxyOps>) -> Self {
+        let door = Arc::new(door::LocalProxy { proxy });
+        let executor = Arc::new(chat::ChatExecutor::new(door));
+        Self::new(executor, system_clock())
+    }
 }
 
 #[cfg(test)]
@@ -92,3 +103,6 @@ pub(crate) mod test_executor;
 #[cfg(test)]
 #[path = "thinking_tests.rs"]
 mod thinking_tests;
+#[cfg(test)]
+#[path = "wrap_up_tests.rs"]
+mod wrap_up_tests;

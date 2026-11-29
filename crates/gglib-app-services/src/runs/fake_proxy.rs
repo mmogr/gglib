@@ -3,10 +3,13 @@
 //! It reads the whole request (head, then the body its length names) before
 //! it writes a byte, so the client never meets a reset for a request it was
 //! still sending. The test then writes the answer in parts and closes it;
-//! a client that leaves first is reported.
+//! a client that leaves first is reported. One started with
+//! [`FakeProxy::taking_presses`] takes each later request on the same port
+//! as a press to wrap up thinking, keeps its body and answers it
+//! `{"success": true}`, as the endpoint does for a press llama-server took.
 
 use std::net::SocketAddr;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use gglib_core::domain::runs::RunError;
@@ -21,6 +24,9 @@ use super::door::ProxyDoor;
 /// The head of a streamed 200.
 pub(super) const STREAM_HEAD: &str =
     "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n";
+
+/// The bodies of the presses a [`FakeProxy::taking_presses`] was sent, in order.
+pub(super) type Presses = Arc<Mutex<Vec<Value>>>;
 
 /// The request the fake received.
 pub(super) struct Seen {
@@ -39,7 +45,17 @@ pub(super) struct FakeProxy {
 
 impl FakeProxy {
     pub(super) async fn start() -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        Self::started(None).await
+    }
+
+    /// [`FakeProxy::start`], each request after the first a press.
+    pub(super) async fn taking_presses() -> (Self, Presses) {
+        let presses = Presses::default();
+        (Self::started(Some(Arc::clone(&presses))).await, presses)
+    }
+
+    async fn started(presses: Option<Presses>) -> Self {
+        let listener = Arc::new(TcpListener::bind("127.0.0.1:0").await.expect("bind"));
         let addr = listener.local_addr().expect("addr");
         let (parts, mut rx) = mpsc::unbounded_channel::<Option<Vec<u8>>>();
         let (seen_tx, seen) = oneshot::channel();
@@ -53,6 +69,9 @@ impl FakeProxy {
                 head: request.head,
                 body,
             });
+            if let Some(presses) = presses {
+                tokio::spawn(take_presses(Arc::clone(&listener), presses));
+            }
             let mut chunk = [0_u8; 4096];
             loop {
                 tokio::select! {
@@ -90,6 +109,23 @@ impl FakeProxy {
     /// Close the connection.
     pub(super) fn close(&self) {
         let _ = self.parts.send(None);
+    }
+}
+
+/// Answer each request `listener` is sent `{"success": true}`, keeping its
+/// body in `presses`.
+async fn take_presses(listener: Arc<TcpListener>, presses: Presses) {
+    const TAKEN: &str = r#"{"success":true}"#;
+    while let Ok((request, mut socket)) = gglib_test_http::accept(&listener).await {
+        let body = serde_json::from_slice(&request.body).unwrap_or(Value::Null);
+        presses.lock().unwrap().push(body);
+        let answer = format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\
+             connection: close\r\n\r\n{TAKEN}",
+            TAKEN.len()
+        );
+        let _ = socket.write_all(answer.as_bytes()).await;
+        let _ = socket.shutdown().await;
     }
 }
 

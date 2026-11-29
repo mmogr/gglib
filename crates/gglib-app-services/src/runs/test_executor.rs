@@ -34,6 +34,8 @@ pub(crate) enum Cmd {
     Reasoning(&'static str),
     /// Log the frame that starts answer text or a tool call.
     EndsThinking(String),
+    /// Keep a completion id as the newest frame's.
+    Completion(&'static str),
     Finish(Result<(), RunError>),
     Panic,
 }
@@ -87,6 +89,7 @@ impl RunExecutor for Scripted {
                     }
                 }
                 Cmd::Reasoning(piece) => log.reasoning(piece),
+                Cmd::Completion(id) => log.completion(id),
                 Cmd::EndsThinking(frame) => {
                     if log.append_ending_thinking(frame).is_err() {
                         return std::future::pending().await;

@@ -71,6 +71,7 @@ This crate provides an OpenAI-compatible HTTP server that:
 │                                  ▼                                                   │
 │  ┌──────────────────────────────────────────────────────────────────────────────┐    │
 │  │ /v1/chat/completions            server.rs ─▶ forward.rs                      │    │
+│  │ /v1/chat/completions/control    control.rs                                   │    │
 │  │ /v1/embeddings                  embeddings.rs                                │    │
 │  │ /v1/models(/{name})             models_endpoint.rs                           │    │
 │  │ /v1/gglib/models/{name}/detail  model_detail_endpoint.rs                     │    │
@@ -125,6 +126,7 @@ This crate provides an OpenAI-compatible HTTP server that:
 - **`frame_edit.rs`** — The only edits a forwarded frame takes: `model` named as served, the usage reading for a client that asked, an error frame's `code` as a string, and a finish frame's tool calls dropped once a repair has replaced them
 - **`forward_unary.rs`** — The non-streaming half of `/v1/chat/completions`: one request up, one body back, normalised, judged by `repair` and answered with the draw that validates
 - **`unary_body.rs`** — A non-streaming request sent and its body read whole within the total bound, and scanned by the drift alarm; shared by the chat and embeddings routes
+- **`control.rs`** — `POST /v1/chat/completions/control`: a press that ends a live reply's thinking, handed to the llama-server running the model it names, found among the running servers and never admitted or loaded; llama-server's answer comes back unchanged, and where there is no server to hand it to it is refused in fixed words
 - **`embeddings.rs`** — `POST /v1/embeddings`; the chat path minus truncation, sampling, sessions and SSE, plus the pre-swap guard that keeps a non-embedding model from being loaded to serve it
 - **`images.rs`** — `POST /v1/images/generations`, `OpenAI`'s Images API over the daemon's image driver; its handler body is public because the daemon mounts it at `POST /api/images/generations` too. `GET /v1/gglib/images/drawing` answers whether a turn sent with Draw pressed can draw here, lists this machine's image models, and judges the one `?image_model=<id>` chooses, by core's `drawing_availability`
 - **`images_stream.rs`** — The streamed form: `image_generation.progress` at every stage and step, `image_generation.partial_image` at most `partial_images` times, evenly spread, and one `image_generation.completed` per image, last; a failure partway is an `error` event

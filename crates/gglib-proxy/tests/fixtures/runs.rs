@@ -43,6 +43,11 @@ impl FakeRuns {
             .map(|(_, s)| s.clone())
             .collect()
     }
+
+    /// The calls the proxy made, by name, in order.
+    pub(crate) fn verbs(&self) -> Vec<&'static str> {
+        self.calls.lock().unwrap().iter().map(|(v, _)| *v).collect()
+    }
 }
 
 /// The run every call answers with.
@@ -59,6 +64,7 @@ pub(crate) fn info(id: &str) -> RunInfo {
         last_seq: 2,
         error: None,
         frames: gglib_core::domain::runs::RunFrames::Openai,
+        can_wrap_up: false,
     }
 }
 
@@ -98,6 +104,11 @@ impl RunsPort for FakeRuns {
 
     fn cancel(&self, scope: &RunScope, id: &str) -> Result<RunInfo, RunsError> {
         self.note("cancel", scope)?;
+        Ok(info(id))
+    }
+
+    fn wrap_up(&self, scope: &RunScope, id: &str) -> Result<RunInfo, RunsError> {
+        self.note("wrap_up", scope)?;
         Ok(info(id))
     }
 
@@ -156,5 +167,6 @@ pub(crate) fn routes(base: &str) -> Vec<reqwest::RequestBuilder> {
         client.get(format!("{base}/v1/gglib/runs/r1")),
         client.get(format!("{base}/v1/gglib/runs/r1/events")),
         client.post(format!("{base}/v1/gglib/runs/r1/cancel")),
+        client.post(format!("{base}/v1/gglib/runs/r1/wrap-up")),
     ]
 }

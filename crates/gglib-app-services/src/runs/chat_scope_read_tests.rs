@@ -30,6 +30,7 @@ async fn ended(
         kind: RunKind::Agent,
         model: None,
         conversation_id: chat,
+        can_wrap_up: false,
     };
     let Ok(Reservation::New(reserved)) = runs.reserve(scope, id, spec) else {
         panic!("a new reservation");

@@ -51,6 +51,13 @@ const ROUTES: &[(&str, Reached)] = &[
         "/v1/chat/completions",
         By(&[&["gglib", "chat", "7"], &["gglib", "q", "hi"]]),
     ),
+    (
+        "/v1/chat/completions/control",
+        Exempt(
+            "this machine's daemon sends it for a run of its own whose model is on the paired \
+             machine; no command sends it with --remote",
+        ),
+    ),
     ("/v1/embeddings", Exempt("no gglib command embeds")),
     ("/v1/images/generations", By(&[&["gglib", "draw", "a cat"]])),
     (
@@ -83,6 +90,7 @@ const ROUTES: &[(&str, Reached)] = &[
     ("/v1/gglib/runs/{id}", Exempt("as /v1/gglib/runs")),
     ("/v1/gglib/runs/{id}/events", Exempt("as /v1/gglib/runs")),
     ("/v1/gglib/runs/{id}/cancel", Exempt("as /v1/gglib/runs")),
+    ("/v1/gglib/runs/{id}/wrap-up", Exempt("as /v1/gglib/runs")),
     (
         "/v1/gglib/chats",
         Exempt("the page's far chats, through the daemon's /api/remote routes"),

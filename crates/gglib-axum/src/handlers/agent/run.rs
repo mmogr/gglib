@@ -12,12 +12,13 @@
 //! folder the turn said.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use axum::http::StatusCode;
 use tokio::sync::OwnedSemaphorePermit;
 
-use gglib_app_services::RunLog;
 use gglib_app_services::transcript::FrameTimes;
+use gglib_app_services::{ProxyOps, RunLog};
 use gglib_core::domain::agent::AgentEvent;
 use gglib_core::domain::folder;
 use gglib_core::domain::runs::RunError;
@@ -117,6 +118,13 @@ pub(super) fn settle_folder(
 /// call's own completion (`RunLog::append_completing`); another call
 /// finishing leaves it in place.
 ///
+/// A reply's completion id is not logged either: it is kept as the newest
+/// (`RunLog::completion`), for a press that ends the reply's thinking. A
+/// press a person asks for is sent while the loop runs
+/// (`RunLog::pressing`), through the door the loop's turns go through, and
+/// a taken one logs the run's mark. On a paired machine's model it is also
+/// written and counted in this process ([`WrapUps`]).
+///
 /// Each `reasoning_delta` is logged as it is, then handed to the run's
 /// thinking line (`RunLog::reasoning`), and the event that starts answer
 /// text or a tool call ([`AgentEvent::ends_thinking`]) is logged in the
@@ -135,6 +143,8 @@ pub(super) async fn work(
         tx,
         mut rx,
         made_by,
+        presser,
+        wrap_ups,
         ..
     } = prepared;
     let run = async move {
@@ -158,6 +168,10 @@ pub(super) async fn work(
                 log.preview(tool_call_id, preview);
                 continue;
             }
+            if let AgentEvent::CompletionId { id } = &event {
+                log.completion(id);
+                continue;
+            }
             made_by.stamp(&mut event);
             // A call's completion and the end of its preview are one step,
             // so no reader gets the frame after reading the completion; the
@@ -179,8 +193,37 @@ pub(super) async fn work(
             times.logged();
         }
     };
-    let (outcome, ()) = tokio::join!(run, forward);
+    // A taken press's mark is a frame like any other: its time is recorded
+    // with no await between the two, as `forward` records each.
+    let marked = |reply: &str| {
+        times.logged();
+        if let Some(wrap_ups) = &wrap_ups {
+            wrap_ups.record(reply);
+        }
+    };
+    let (outcome, ()) = log
+        .pressing(&presser, marked, async { tokio::join!(run, forward) })
+        .await;
     outcome.map(|_| ()).map_err(|e| run_error(&e))
+}
+
+/// Where a run on a paired machine's model writes and counts a press that
+/// machine took: this process's log and ledger, under the name that machine
+/// has for the model, as the loop's guard decisions are. A run through this
+/// machine's endpoint has none: the endpoint's control route writes and
+/// counts each press it hands over.
+pub(crate) struct WrapUps {
+    pub(super) proxy: Arc<ProxyOps>,
+    pub(super) model: String,
+}
+
+impl WrapUps {
+    /// Write and count a taken press of reply `id`: its id and model, and
+    /// nothing the run carries.
+    fn record(&self, id: &str) {
+        tracing::info!(model = %self.model, id = %id, "a person wrapped up a reply's thinking");
+        self.proxy.record_thinking_wrapped_up(&self.model);
+    }
 }
 
 /// The error a failed loop ends its run with: fixed text, since the loop's

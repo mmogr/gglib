@@ -369,3 +369,48 @@ fn a_saved_call_keeps_its_display_name_and_the_server_it_went_to() {
     let ids: Vec<&str> = read.iter().map(|c| c.id.as_str()).collect();
     assert_eq!(ids, ["c1", "c2"]);
 }
+
+/// A turn whose thinking a person wrapped up says so on its assistant row,
+/// and only that turn's row does; a reply never pressed says nothing.
+#[test]
+fn a_wrapped_up_turns_row_says_so_and_no_other_does() {
+    let thinking = |c: &str| AgentEvent::ReasoningDelta {
+        content: c.to_owned(),
+    };
+    let pressed = rows(
+        &[
+            thinking("Let me look."),
+            AgentEvent::ThinkingWrappedUp,
+            started("c1"),
+            completed("c1", "fn main() {}"),
+            AgentEvent::IterationComplete {
+                iteration: 1,
+                tool_calls: 1,
+            },
+            thinking("Now answer."),
+            text("Done."),
+            AgentEvent::FinalAnswer {
+                content: "Done.".to_owned(),
+            },
+        ],
+        true,
+    );
+    let said: Vec<Option<&Value>> = pressed
+        .iter()
+        .filter(|row| row.role == MessageRole::Assistant)
+        .map(|row| {
+            row.metadata
+                .as_ref()
+                .and_then(|m| m.get(THINKING_WRAPPED_UP_KEY))
+        })
+        .collect();
+    assert_eq!(said, [Some(&Value::Bool(true)), None]);
+
+    let never = rows(&[thinking("Hmm."), text("Hi.")], true);
+    assert!(never.iter().all(|row| {
+        row.metadata
+            .as_ref()
+            .and_then(|m| m.get(THINKING_WRAPPED_UP_KEY))
+            .is_none()
+    }));
+}

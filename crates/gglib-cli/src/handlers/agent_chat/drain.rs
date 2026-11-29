@@ -16,7 +16,7 @@ use tokio::sync::mpsc;
 
 use super::markdown::render_markdown;
 use super::pictures::{Links, Pictures};
-use super::renderer::{figure_line, render_event, tool_line};
+use super::renderer::{figure_line, render_event, tool_line, wrapped_up_line};
 use super::thinking_dispatch::{
     Out, RenderContext, Said, close_thinking, emit_content, emit_reasoning, end_text,
     suspend_or_run,
@@ -55,7 +55,8 @@ pub(crate) async fn drain_event_stream(
 }
 
 /// A reply's text on stdout, a block through the Markdown renderer and raw
-/// text as it is; a finished tool's line, and its pictures, on stderr.
+/// text as it is; a finished tool's line, and its pictures, and a run's
+/// mark, on stderr.
 fn to_terminal(said: Said<'_>) {
     match said {
         Said::Block(text) => render_markdown(text),
@@ -63,7 +64,7 @@ fn to_terminal(said: Said<'_>) {
             print!("{text}");
             let _ = io::stdout().flush();
         }
-        Said::ToolLine(line) => eprintln!("{line}"),
+        Said::ToolLine(line) | Said::Mark(line) => eprintln!("{line}"),
         Said::Picture(drawn) => {
             eprint!("{drawn}");
             let _ = io::stderr().flush();
@@ -147,6 +148,9 @@ async fn drain(
                 figures.saw(usage);
             }
 
+            // ── A person wrapped up the model's thinking ─────────────
+            AgentEvent::ThinkingWrappedUp => show_mark(ctx, out),
+
             // ── A finished tool ──────────────────────────────────────
             AgentEvent::ToolCallComplete { result, .. } => {
                 close_thinking(ctx);
@@ -202,6 +206,16 @@ async fn drain(
         out(Said::Block(&ctx.buf));
     }
     false
+}
+
+/// A run's mark: the thinking it ended is over, and its line goes to `out`,
+/// unless `--quiet`.
+fn show_mark(ctx: &mut RenderContext, out: Out<'_>) {
+    close_thinking(ctx);
+    if !ctx.quiet {
+        let line = wrapped_up_line();
+        suspend_or_run(ctx.spinner.as_ref(), || out(Said::Mark(&line)));
+    }
 }
 
 /// Which of a reply's figures it prints after itself, and whether.

@@ -3,7 +3,8 @@
 //!
 //! The scope rule: this machine sees every run, a device sees its own, and
 //! a run on one of the hub's chats (one with a `conversation_id`) belongs to
-//! the chat, so this machine and every paired device may read and cancel it.
+//! the chat, so this machine and every paired device may read, cancel and
+//! wrap up its thinking. Who may wrap up a run is who may cancel it.
 //!
 //! Shaped like the download manager: a map under a mutex, a cancellation
 //! token per job. Retention is swept at the start of every call, against the
@@ -203,6 +204,9 @@ impl RunsPort for RunRegistry {
             kind: RunKind::Chat,
             model: body.get("model").and_then(Value::as_str).map(str::to_owned),
             conversation_id: None,
+            // Through the daemon's own endpoint, to its llama-server: the
+            // endpoint takes the press.
+            can_wrap_up: true,
         };
         // No end handler: a chat run is settled the moment it ends.
         let cell = match self.admit(scope, id, spec, false)? {
@@ -259,6 +263,14 @@ impl RunsPort for RunRegistry {
         cell.cancel();
         let info = seen_by(&cell, scope);
         tracing::debug!(run = %id, status = ?info.status, "run cancel asked for");
+        Ok(info)
+    }
+
+    fn wrap_up(&self, scope: &RunScope, id: &str) -> Result<RunInfo, RunsError> {
+        let cell = self.visible(scope, id)?;
+        let asked = cell.ask_wrap_up();
+        let info = seen_by(&cell, scope);
+        tracing::debug!(run = %id, asked, status = ?info.status, "run wrap-up asked for");
         Ok(info)
     }
 

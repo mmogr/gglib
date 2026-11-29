@@ -72,6 +72,7 @@ fn listed(id: &str, status: RunStatus, conversation_id: Option<i64>) -> RunInfo 
         last_seq: 0,
         error: None,
         frames: gglib_core::domain::runs::RunFrames::Agent,
+        can_wrap_up: false,
     }
 }
 

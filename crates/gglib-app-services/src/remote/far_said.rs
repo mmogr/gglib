@@ -87,6 +87,13 @@ impl FarProxy {
         }
     }
 
+    /// Whether the answer about itself this machine keeps for the far
+    /// machine lists `feature`. Asks nothing: no kept answer is false.
+    #[must_use]
+    pub fn said_serves(&self, feature: Feature) -> bool {
+        self.said.kept().is_some_and(|gglib| gglib.serves(feature))
+    }
+
     /// `GET /v1/models`, read for who answered alone, which is kept.
     ///
     /// # Errors
@@ -114,6 +121,9 @@ impl FarProxy {
             Feature::Runs => "does not share its runs with this machine",
             Feature::Drawing => "does not draw for this machine",
             Feature::Status => "does not share its status with this machine",
+            Feature::WrapUp => {
+                "cannot wrap up a run's thinking for this machine; update gglib there"
+            }
         };
         GuiError::Conflict(format!(
             "{}, on gglib {}, {not}",

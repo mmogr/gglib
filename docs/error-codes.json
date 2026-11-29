@@ -171,6 +171,18 @@
       "meaning": "This endpoint serves one pinned model, and the request named another."
     },
     {
+      "code": "model_not_running",
+      "type": "invalid_request_error",
+      "status": 409,
+      "meaning": "A press to end a reply's thinking named a model no llama-server here is running, so nothing was sent; a press never loads a model."
+    },
+    {
+      "code": "cannot_wrap_up",
+      "type": "invalid_request_error",
+      "status": 409,
+      "meaning": "A press to end a reply's thinking named a model gglib's own in-process engine serves, which cannot end a reply's thinking."
+    },
+    {
       "code": "host_not_allowed",
       "type": "invalid_request_error",
       "status": 403,

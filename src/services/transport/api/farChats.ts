@@ -79,6 +79,14 @@ export async function cancelFarRun(id: string): Promise<RunInfo> {
 }
 
 /**
+ * Ask a far run to wrap up its thinking. Refused, in the daemon's words,
+ * when the far machine's gglib cannot.
+ */
+export async function wrapUpFarRun(id: string): Promise<RunInfo> {
+  return post<RunInfo>(`${farRunPath(id)}/wrap-up`);
+}
+
+/**
  * A far run's events after `after`, then its final state. The daemon opens
  * the far machine's stream before it answers, so the headers are given that
  * machine's time.

@@ -14,7 +14,8 @@
     "device": "phone-7c2e",
     "created_at_ms": 1790000000000,
     "last_seq": 42,
-    "frames": "agent"
+    "frames": "agent",
+    "can_wrap_up": true
   },
   "completed": {
     "id": "run-done-03",
@@ -125,7 +126,8 @@
         "device": "phone-7c2e",
         "created_at_ms": 1790000000000,
         "last_seq": 42,
-        "frames": "agent"
+        "frames": "agent",
+        "can_wrap_up": true
       },
       {
         "id": "run-failed-04",

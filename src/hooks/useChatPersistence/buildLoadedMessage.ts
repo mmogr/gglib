@@ -137,6 +137,8 @@ export function buildLoadedMessage(
   if (thinkingDuration != null) {
     custom.thinkingDurationSeconds = thinkingDuration;
   }
+  // A person wrapped up this reply's thinking: its fold says so.
+  if (msg.metadata?.thinkingWrappedUp === true) custom.thinkingWrappedUp = true;
   const made = msg.role === 'assistant' ? turnMadeFromMetadata(msg.metadata) : undefined;
   if (made) custom.made = made;
   // A user's turn names the paired device that sent it; this machine's none.

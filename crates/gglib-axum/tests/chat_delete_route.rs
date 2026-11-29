@@ -54,6 +54,7 @@ fn spec(conversation: i64) -> RunSpec {
         kind: RunKind::Agent,
         model: None,
         conversation_id: Some(conversation),
+        can_wrap_up: false,
     }
 }
 

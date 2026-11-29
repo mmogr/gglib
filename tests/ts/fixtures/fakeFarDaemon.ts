@@ -5,7 +5,8 @@
  * far machine is a second `FakeDaemon` (`hub`), whose chats are listed with
  * the run live in each, opened with their rows, and continued with a turn
  * of `{content, images?}` that the hub starts as its own run and saves; its
- * images go to the hub's store at `/api/remote/attachments`. A far gglib
+ * images go to the hub's store at `/api/remote/attachments`. The far runs
+ * are the hub's, listed, read, cancelled and asked to wrap up as its own. A far gglib
  * too old to say what it serves (`older`) has both refused by this machine's
  * daemon, `409` with the sentence that asks for it to be updated. Every other
  * path goes to this machine's `FakeDaemon` (`here`). What the page sent to
@@ -95,6 +96,8 @@ export class FakeFarDaemon {
   titles: Record<number, string> = { 1: 'Why the build broke', 2: 'Parsing GGUF' };
   /** How many more listings of the far chats fail, as a dropped tunnel would. */
   listFails = 0;
+  /** How many more listings of the far runs fail. */
+  runsFail = 0;
   /** The far machine's models, by its id there. */
   models: Record<number, ModelDetailDto> = { 3: farDetail(3, 'qwen3') };
   /** What its `/v1/models` lists, in its order. */
@@ -186,8 +189,14 @@ export class FakeFarDaemon {
         return json({ model: model.name, started: true, context: 30_000 } satisfies LoadResponse);
       }
     }
-    if (path === '/api/remote/runs') return hub('/api/runs');
-    if ((m = /^\/api\/remote\/runs\/([^/]+)\/(events|cancel)$/.exec(path))) {
+    if (path === '/api/remote/runs') {
+      if (this.runsFail > 0) {
+        this.runsFail--;
+        return json({ error: 'the other machine did not answer', status: 503, type: 'unavailable' }, 503);
+      }
+      return hub('/api/runs');
+    }
+    if ((m = /^\/api\/remote\/runs\/([^/]+)\/(events|cancel|wrap-up)$/.exec(path))) {
       return hub(`/api/runs/${m[1]}/${m[2]}`);
     }
     return json({ error: `no route ${method} ${path}`, status: 404, type: 'not_found' }, 404);

@@ -118,7 +118,7 @@ async fn drained(events: Vec<AgentEvent>, rich: bool) -> (String, bool) {
             written.push(']');
         }
         Said::Raw(text) => written.push_str(text),
-        Said::ToolLine(_) | Said::Picture(_) => {}
+        Said::ToolLine(_) | Said::Picture(_) | Said::Mark(_) => {}
     })
     .await;
     (written, answered)
@@ -177,7 +177,11 @@ fn ending_text_stops_its_spinner_and_shows_it_once() {
 
     let mut blocks = Vec::new();
     let mut out = |said: Said<'_>| match said {
-        Said::Block(text) | Said::Raw(text) | Said::ToolLine(text) | Said::Picture(text) => {
+        Said::Block(text)
+        | Said::Raw(text)
+        | Said::ToolLine(text)
+        | Said::Picture(text)
+        | Said::Mark(text) => {
             blocks.push(text.to_owned());
         }
     };
@@ -268,7 +272,7 @@ async fn a_finished_tool_s_image_marker_is_a_link_where_pictures_make_them() {
                 Said::ToolLine(line) => lines.push(line.to_owned()),
                 // Under the line it belongs to: after it, and before the next.
                 Said::Picture(picture) => drawn.push((lines.len(), picture.to_owned())),
-                Said::Block(_) | Said::Raw(_) => {}
+                Said::Block(_) | Said::Raw(_) | Said::Mark(_) => {}
             },
         )
         .await;
@@ -298,4 +302,50 @@ async fn a_finished_tool_s_image_marker_is_a_link_where_pictures_make_them() {
         picture.starts_with("  \x1b_Ga=T,f=100,q=2,c=1,m=0;"),
         "{picture:?}"
     );
+}
+
+/// A run's mark, as `gglib chat` reads it from a run whose thinking a person
+/// wrapped up: a line in words on stderr between the thinking and the
+/// reply, which stays the reply alone on stdout; none under `--quiet`.
+#[tokio::test]
+async fn a_runs_mark_is_a_line_in_words_and_no_reply_text() {
+    use super::{RenderContext, Said, drain};
+    use gglib_core::domain::runs::THINKING_WRAPPED_UP;
+
+    for quiet in [false, true] {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        for event in [
+            AgentEvent::ReasoningDelta {
+                content: "Let me check the cache key first.".to_owned(),
+            },
+            AgentEvent::ThinkingWrappedUp,
+            AgentEvent::TextDelta {
+                content: "The cache key ignores the quantity.".to_owned(),
+            },
+            AgentEvent::FinalAnswer {
+                content: "The cache key ignores the quantity.".to_owned(),
+            },
+        ] {
+            tx.send(event).unwrap();
+        }
+        drop(tx);
+        let (mut written, mut marks) = (String::new(), Vec::new());
+        let mut ctx = RenderContext::new(false, false, quiet);
+        let answered = drain(&mut rx, false, &mut ctx, None, &mut |said| match said {
+            Said::Raw(text) | Said::Block(text) => written.push_str(text),
+            Said::Mark(line) => marks.push(line.to_owned()),
+            Said::ToolLine(_) | Said::Picture(_) => {}
+        })
+        .await;
+
+        assert!(answered);
+        assert_eq!(written, "The cache key ignores the quantity.\n");
+        let want = if quiet {
+            vec![]
+        } else {
+            vec![format!("\n  {DIM}{THINKING_WRAPPED_UP}.{RESET}")]
+        };
+        assert_eq!(marks, want, "quiet: {quiet}");
+    }
+    assert_eq!(THINKING_WRAPPED_UP, "Thinking wrapped up");
 }

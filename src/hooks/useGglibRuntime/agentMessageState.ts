@@ -312,6 +312,20 @@ export function applyTurnUsage(
   );
 }
 
+/** Mark message `messageId` as one whose thinking a person wrapped up. */
+export function applyThinkingWrappedUp(
+  setMessages: React.Dispatch<React.SetStateAction<GglibMessage[]>>,
+  messageId: string,
+): void {
+  setMessages(prev =>
+    prev.map(m => {
+      if (m.id !== messageId) return m;
+      const meta = m.metadata as { custom?: GglibMessageCustom } | undefined;
+      return { ...m, metadata: { ...m.metadata, custom: { ...meta?.custom, thinkingWrappedUp: true } } };
+    }),
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Timing finalization
 // ---------------------------------------------------------------------------

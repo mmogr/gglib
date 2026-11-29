@@ -20,6 +20,7 @@ import type { ChatChanged } from '../../types/generated/ChatChanged';
 import type { GglibContent, GglibMessage } from '../../types/messages';
 import { turnText } from './chatSource';
 import { savedRowId, type SavedView } from './savedRows';
+import type { RunRef } from './useRunReader';
 import { imagesOf, unsentImage } from './turnImages';
 
 /** The change an edit in the thread asks for, or why it cannot be made. */
@@ -96,10 +97,10 @@ export interface ChangeDeps {
     beginSend: () => AbortSignal | null;
     endReading: (signal: AbortSignal) => void;
     showSaved: (cid: number, signal: AbortSignal) => Promise<void>;
-    follow: (cid: number, runId: string, signal: AbortSignal) => Promise<unknown>;
+    follow: (cid: number, run: RunRef, signal: AbortSignal) => Promise<unknown>;
   };
-  /** Start a run that answers the question `cid` ends in; its id. */
-  answer: (cid: number) => Promise<string>;
+  /** Start a run that answers the question `cid` ends in; the run. */
+  answer: (cid: number) => Promise<RunRef>;
   /** A chat changed, or a branch was made: the page lists it and opens it. */
   onConversationChanged?: (cid: number) => void;
   /**
@@ -124,11 +125,11 @@ export async function changeAndAnswer(change: ChatChange | null, deps: ChangeDep
   const signal = reader.beginSend();
   if (!signal) return;
   let changed: ChatChanged | null = change ? null : { conversation_id: cid, forked: false, answer: true };
-  let runId: string | null = null;
+  let run: RunRef | null = null;
   let failed: Error | undefined;
   try {
     changed ??= await getTransport().changeConversation(cid, change!);
-    if (changed.answer) runId = await deps.answer(changed.conversation_id);
+    if (changed.answer) run = await deps.answer(changed.conversation_id);
   } catch (error) {
     failed = error as Error;
   }
@@ -142,7 +143,7 @@ export async function changeAndAnswer(change: ChatChange | null, deps: ChangeDep
   }
   // What the change saved, or with nothing changed what was: shown even when it cannot be read again.
   await reader.showSaved(target, signal).catch(() => {});
-  if (runId) await reader.follow(target, runId, signal);
+  if (run) await reader.follow(target, run, signal);
   else reader.endReading(signal);
   if (failed) deps.onError?.(failed);
 }

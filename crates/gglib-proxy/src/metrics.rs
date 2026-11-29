@@ -502,6 +502,15 @@ impl ContextMetricsStore {
         }
     }
 
+    /// Record that a person wrapped up the thinking of a reply from `model`:
+    /// llama-server took their press. Straight to the ledger, as a guard's
+    /// observation is: a press is no request, and has no snapshot.
+    pub fn record_thinking_wrapped_up(&self, model: &str) {
+        if let Some(ledger) = &self.ledger {
+            ledger.record_thinking_wrapped_up(model);
+        }
+    }
+
     /// Per-model defect counts, for the dashboard.
     ///
     /// Empty when no ledger is wired (the proxy can run without one).

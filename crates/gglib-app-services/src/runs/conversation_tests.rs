@@ -15,6 +15,7 @@ fn agent(conversation_id: Option<i64>) -> RunSpec {
         kind: RunKind::Agent,
         model: None,
         conversation_id,
+        can_wrap_up: false,
     }
 }
 

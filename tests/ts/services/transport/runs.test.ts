@@ -17,8 +17,11 @@ import {
   listRuns,
   readRunEvents,
   startAgentRun,
+  wrapUpRun,
   type RunStreamItem,
 } from '../../../../src/services/transport/api/runs';
+import { wrapUpFarRun } from '../../../../src/services/transport/api/farChats';
+import { runsOf } from '../../../../src/hooks/useGglibRuntime/chatSource';
 import type { LocalTurn } from '../../../../src/types/generated/LocalTurn';
 import type { RunInfo } from '../../../../src/types/generated/RunInfo';
 
@@ -78,6 +81,50 @@ describe('runs transport', () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('/api/runs/r1/cancel');
     expect(init.method).toBe('POST');
+  });
+
+  it('asks a run to wrap up its thinking with a POST, and gives back the run', async () => {
+    fetchMock.mockResolvedValueOnce(json({ ...info, can_wrap_up: true }));
+    await expect(wrapUpRun('r1')).resolves.toMatchObject({ id: 'r1', can_wrap_up: true });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('/api/runs/r1/wrap-up');
+    expect(init.method).toBe('POST');
+  });
+
+  it("asks a far run to wrap up through this machine's daemon", async () => {
+    fetchMock.mockResolvedValueOnce(json(info));
+    await wrapUpFarRun('r 1');
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('/api/remote/runs/r%201/wrap-up');
+    expect(init.method).toBe('POST');
+  });
+
+  it('a chat source presses its own machine\'s run, or the far run through the far client', async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(json(info)));
+    await runsOf('this').wrapUpRun('r1');
+    await runsOf('far').wrapUpRun('r1');
+    const urls = fetchMock.mock.calls.map(([url]) => url as string);
+    expect(urls).toEqual(['/api/runs/r1/wrap-up', '/api/remote/runs/r1/wrap-up']);
+  });
+
+  it('reads a wrapped-up run\'s mark as a numbered frame of its own (contracts/runs/thinking_wrapped_up.txt)', async () => {
+    const bytes = readFileSync(resolve(import.meta.dirname, '../../../../contracts/runs/thinking_wrapped_up.txt'), 'utf8');
+    fetchMock.mockResolvedValueOnce(new Response(bytes, { status: 200 }));
+    const items: RunStreamItem[] = [];
+    for await (const item of readRunEvents('r1', 0, new AbortController().signal)) items.push(item);
+
+    expect(items.map((item) => item.type)).toEqual(['frame', 'frame', 'thinking', 'frame', 'frame', 'end']);
+    expect(items[3]).toEqual({ type: 'frame', seq: 3, data: '{"type":"thinking_wrapped_up"}' });
+  });
+
+  it('reads the same mark among a plain chat run\'s chunks (contracts/runs/thinking_wrapped_up_chat.txt)', async () => {
+    const bytes = readFileSync(resolve(import.meta.dirname, '../../../../contracts/runs/thinking_wrapped_up_chat.txt'), 'utf8');
+    fetchMock.mockResolvedValueOnce(new Response(bytes, { status: 200 }));
+    const items: RunStreamItem[] = [];
+    for await (const item of readRunEvents('r1', 0, new AbortController().signal)) items.push(item);
+
+    expect(items[3]).toEqual({ type: 'frame', seq: 3, data: '{"type":"thinking_wrapped_up"}' });
+    expect(items.at(-1)).toMatchObject({ type: 'end', info: { last_seq: 4 } });
   });
 
   it('reads frames with their numbers, then the end, from the cursor asked for', async () => {

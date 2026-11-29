@@ -273,4 +273,15 @@ pub struct ModelDefectCounts {
     /// than measuring progress, and the rescue wants narrowing or removing.
     #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub repeats_rescued: u64,
+    /// Replies whose thinking a person wrapped up: a press llama-server took
+    /// (`POST /v1/chat/completions/control` answered `{"success": true}`).
+    ///
+    /// Not a defect, and not the proxy's own act: a person's, counted beside
+    /// the loop guard's interventions as the other way a reply's course is
+    /// changed from outside the model. A press a run sends is sent only while
+    /// its model thinks, so for a run each is a stretch of thinking ended; a
+    /// client that presses the route itself is counted as llama-server took
+    /// it. Not part of [`Self::requests`]: a press is no request to a model.
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    pub thinking_wrapped_up: u64,
 }

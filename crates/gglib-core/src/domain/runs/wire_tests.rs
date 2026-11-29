@@ -52,6 +52,7 @@ fn run(id: &str, kind: RunKind, status: RunStatus) -> RunInfo {
             RunKind::Agent => RunFrames::Agent,
             RunKind::Chat => RunFrames::Openai,
         },
+        can_wrap_up: false,
     }
 }
 
@@ -110,6 +111,7 @@ fn recorded() -> Recorded {
         model: Some("qwen3-8b".to_owned()),
         device: Some("phone-7c2e".to_owned()),
         last_seq: 42,
+        can_wrap_up: true,
         ..run("run-busy-02", RunKind::Agent, RunStatus::InProgress)
     };
     let completed = RunInfo {
@@ -313,4 +315,23 @@ fn a_tool_frame_carries_its_image_and_the_saved_tool_row_its_id() {
     assert_eq!(rows[1].content, "[image 1024x1024 PNG stored]");
     assert_eq!(rows[1].images, [image.id]);
     assert!(rows[0].images.is_empty() && rows[2].images.is_empty());
+}
+
+/// `can_wrap_up` is on the wire only when true, and an info without it, as
+/// a gglib from before it writes, reads false.
+#[test]
+fn can_wrap_up_is_written_when_true_and_read_false_when_absent() {
+    let can = RunInfo {
+        can_wrap_up: true,
+        ..run("r1", RunKind::Agent, RunStatus::InProgress)
+    };
+    let written = serde_json::to_value(&can).unwrap();
+    assert_eq!(written["can_wrap_up"], serde_json::json!(true));
+    let cannot = serde_json::to_value(run("r2", RunKind::Chat, RunStatus::InProgress)).unwrap();
+    assert!(cannot.get("can_wrap_up").is_none(), "{cannot}");
+
+    let older =
+        r#"{"id":"r3","kind":"chat","status":"in_progress","created_at_ms":1,"last_seq":0}"#;
+    let read: RunInfo = serde_json::from_str(older).unwrap();
+    assert!(!read.can_wrap_up);
 }

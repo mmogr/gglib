@@ -173,3 +173,28 @@ async fn a_hub_updated_while_connected_is_served_at_once() {
         ]
     );
 }
+
+/// Whether a press can end the thinking of a run on the far machine's model
+/// is read from the answer kept about it, and nothing is asked: a kept
+/// answer that lists `wrap_up` says yes, one that does not says no, and no
+/// kept answer at all says no.
+#[tokio::test]
+async fn whether_a_far_run_can_be_wrapped_up_is_read_from_the_kept_answer_alone() {
+    let untold = hub(NO_CHATS).await;
+    assert!(!untold.far.said_serves(Feature::WrapUp));
+    assert!(untold.asked().is_empty(), "{:?}", untold.asked());
+
+    let older = hub(NO_CHATS).await;
+    let without = GglibInfo {
+        version: "0.41.0".to_owned(),
+        features: vec!["runs".to_owned(), "status".to_owned()],
+    };
+    let older_far = older.far.knowing(without);
+    assert!(!older_far.said_serves(Feature::WrapUp));
+
+    let newer = hub(NO_CHATS).await;
+    let seen = Arc::clone(&newer.seen);
+    let newer_far = newer.far.knowing(GglibInfo::this_build(Feature::ALL));
+    assert!(newer_far.said_serves(Feature::WrapUp));
+    assert!(seen.lock().unwrap().is_empty());
+}

@@ -1,12 +1,11 @@
-//! `gglib run list`, `show` and `cancel`.
+//! `gglib run list`, `show`, `cancel` and `wrap-up`.
 
-use std::io::Write as _;
 use std::ops::ControlFlow;
 
 use anyhow::{Result, bail};
 use gglib_core::domain::runs::{RunInfo, RunStatus};
 
-use super::text::{delta_text, past_snapshot};
+use super::text::{past_snapshot, show_frame};
 use crate::daemon_client::DaemonHandle;
 use crate::daemon_client::runs::RunItem;
 use crate::presentation::table_layout::{Column, Shorten, Table};
@@ -100,10 +99,7 @@ pub(super) async fn print_reply(
             let RunItem::Frame { seq, data } = item else {
                 return ControlFlow::Continue(());
             };
-            if let Some(text) = delta_text(data) {
-                let _ = write!(out, "{text}");
-                let _ = out.flush();
-            }
+            show_frame(data, &mut out, &mut std::io::stderr());
             if past_snapshot(follow, last_seq, *seq) {
                 ControlFlow::Break(())
             } else {
@@ -159,3 +155,30 @@ pub(super) async fn cancel(daemon: &DaemonHandle, id: &str) -> Result<()> {
     }
     Ok(())
 }
+
+/// What `gglib run wrap-up` says of the run `info` it was answered with.
+fn wrap_up_said(id: &str, info: &RunInfo) -> Result<String> {
+    if info.status.is_terminal() {
+        return Ok(format!("  {id} had already ended: {}.", word(info.status)));
+    }
+    if !info.can_wrap_up {
+        bail!(
+            "run {id}'s thinking cannot be wrapped up: its model is not served where a press can \
+             reach it"
+        );
+    }
+    Ok(format!(
+        "  Asked {id} to wrap up its thinking; it is ended if the model is thinking now."
+    ))
+}
+
+/// `gglib run wrap-up`.
+pub(super) async fn wrap_up(daemon: &DaemonHandle, id: &str) -> Result<()> {
+    let info = daemon.run_wrap_up(id).await?;
+    eprintln!("{}", wrap_up_said(id, &info)?);
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "read_tests.rs"]
+mod read_tests;
