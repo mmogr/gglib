@@ -8,12 +8,13 @@
 mod common;
 
 use axum::http::{Method, StatusCode};
+use gglib_app_services::{Reservation, RunLog, RunSpec, RunWork};
 use gglib_core::CorsConfig;
 use gglib_core::contracts::http::MAX_BODY_BYTES;
 use gglib_core::contracts::http::daemon::{
     RUNS_PATH, run_cancel_path, run_events_path, run_path, run_wrap_up_path,
 };
-use gglib_core::domain::runs::{RunInfo, RunList, RunStatus};
+use gglib_core::domain::runs::{RunInfo, RunKind, RunList, RunStatus};
 use gglib_core::ports::{RunScope, RunsPort};
 use serde_json::{Value, json};
 
@@ -86,14 +87,52 @@ async fn the_list_is_newest_first_and_cancel_answers_with_the_run() {
     let info: RunInfo = serde_json::from_str(&body).unwrap();
     assert_eq!(info.id, "older");
     assert!(info.status.is_terminal());
+}
 
-    // A wrap-up answers with the run as it stands, as cancel does, and ends
-    // nothing.
-    let (status, body) = call(&app, Method::POST, &run_wrap_up_path("newer"), None).await;
+/// A wrap-up answers with the run as it stands, as cancel does, and ends
+/// nothing: a run still going goes on after it and completes.
+#[tokio::test]
+async fn a_wrap_up_answers_with_the_run_and_the_run_goes_on_to_complete() {
+    let (state, app) = test_state_and_app(CorsConfig::AllowAll).await;
+    let spec = RunSpec {
+        kind: RunKind::Agent,
+        model: Some("qwen".to_owned()),
+        conversation_id: None,
+        can_wrap_up: false,
+    };
+    let Ok(Reservation::New(reserved)) = state.runs.reserve(RunScope::Local, "going", spec) else {
+        panic!("a new run");
+    };
+    let (go_on, told) = tokio::sync::oneshot::channel::<()>();
+    let work = |log: RunLog| -> RunWork {
+        Box::pin(async move {
+            log.started();
+            told.await.ok();
+            log.append(r#"{"type":"text_delta","content":"after"}"#.to_owned())
+                .ok();
+            Ok(())
+        })
+    };
+    reserved.start(work, Box::new(|_, _| Box::pin(async { Ok(()) })));
+    while state.runs.get(&RunScope::Local, "going").unwrap().status != RunStatus::InProgress {
+        tokio::task::yield_now().await;
+    }
+
+    let (status, body) = call(&app, Method::POST, &run_wrap_up_path("going"), None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let info: RunInfo = serde_json::from_str(&body).unwrap();
-    assert_eq!(info.id, "newer");
-    assert_ne!(info.status, RunStatus::Cancelled);
+    assert_eq!(info.id, "going");
+    assert_eq!(info.status, RunStatus::InProgress);
+
+    go_on.send(()).ok();
+    let (_, events) = call(&app, Method::GET, &run_events_path("going", 0), None).await;
+    let end = events
+        .rsplit_once("event: run\ndata: ")
+        .and_then(|(_, rest)| rest.strip_suffix("\n\n"))
+        .unwrap_or_else(|| panic!("a final run event: {events:?}"));
+    let ended: RunInfo = serde_json::from_str(end).unwrap();
+    assert_eq!(ended.status, RunStatus::Completed, "nothing ended it");
+    assert!(events.contains("after"), "it went on: {events:?}");
 }
 
 #[tokio::test]
