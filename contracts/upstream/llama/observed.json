@@ -4,63 +4,63 @@
     "criterion": "upstream constrains dialect tool calls under both `tool_choice: \"required\"` and `\"auto\"`, with arguments conforming to the tool's own JSON Schema rather than merely being well-formed JSON",
     "how_read": "stories260K under the template, one tool, tool_choice as named; /slots with LLAMA_SERVER_SLOTS_DEBUG=1 once idle: grammar non-empty, grammar_lazy, grammar_triggers non-empty",
     "if_moved": "the decision on constrain.rs is re-taken",
-    "value": true
+    "value": false
   },
   "auto_grammar.Qwen-Qwen3-0.6B.lazy": {
     "adr": "0002",
     "criterion": "upstream constrains dialect tool calls under both `tool_choice: \"required\"` and `\"auto\"`, with arguments conforming to the tool's own JSON Schema rather than merely being well-formed JSON",
     "how_read": "stories260K under the template, one tool, tool_choice as named; /slots with LLAMA_SERVER_SLOTS_DEBUG=1 once idle: grammar non-empty, grammar_lazy, grammar_triggers non-empty",
     "if_moved": "the decision on constrain.rs is re-taken",
-    "value": true
+    "value": false
   },
   "auto_grammar.Qwen-Qwen3-0.6B.triggers_present": {
     "adr": "0002",
     "criterion": "upstream constrains dialect tool calls under both `tool_choice: \"required\"` and `\"auto\"`, with arguments conforming to the tool's own JSON Schema rather than merely being well-formed JSON",
     "how_read": "stories260K under the template, one tool, tool_choice as named; /slots with LLAMA_SERVER_SLOTS_DEBUG=1 once idle: grammar non-empty, grammar_lazy, grammar_triggers non-empty",
     "if_moved": "the decision on constrain.rs is re-taken",
-    "value": true
+    "value": false
   },
   "auto_grammar.Qwen3.5-4B.grammar": {
     "adr": "0002",
     "criterion": "upstream constrains dialect tool calls under both `tool_choice: \"required\"` and `\"auto\"`, with arguments conforming to the tool's own JSON Schema rather than merely being well-formed JSON",
     "how_read": "stories260K under the template, one tool, tool_choice as named; /slots with LLAMA_SERVER_SLOTS_DEBUG=1 once idle: grammar non-empty, grammar_lazy, grammar_triggers non-empty",
     "if_moved": "the decision on constrain.rs is re-taken",
-    "value": true
+    "value": false
   },
   "auto_grammar.Qwen3.5-4B.lazy": {
     "adr": "0002",
     "criterion": "upstream constrains dialect tool calls under both `tool_choice: \"required\"` and `\"auto\"`, with arguments conforming to the tool's own JSON Schema rather than merely being well-formed JSON",
     "how_read": "stories260K under the template, one tool, tool_choice as named; /slots with LLAMA_SERVER_SLOTS_DEBUG=1 once idle: grammar non-empty, grammar_lazy, grammar_triggers non-empty",
     "if_moved": "the decision on constrain.rs is re-taken",
-    "value": true
+    "value": false
   },
   "auto_grammar.Qwen3.5-4B.triggers_present": {
     "adr": "0002",
     "criterion": "upstream constrains dialect tool calls under both `tool_choice: \"required\"` and `\"auto\"`, with arguments conforming to the tool's own JSON Schema rather than merely being well-formed JSON",
     "how_read": "stories260K under the template, one tool, tool_choice as named; /slots with LLAMA_SERVER_SLOTS_DEBUG=1 once idle: grammar non-empty, grammar_lazy, grammar_triggers non-empty",
     "if_moved": "the decision on constrain.rs is re-taken",
-    "value": true
+    "value": false
   },
   "auto_grammar.ibm-granite-granite-4.0.grammar": {
     "adr": "0002",
     "criterion": "upstream constrains dialect tool calls under both `tool_choice: \"required\"` and `\"auto\"`, with arguments conforming to the tool's own JSON Schema rather than merely being well-formed JSON",
     "how_read": "stories260K under the template, one tool, tool_choice as named; /slots with LLAMA_SERVER_SLOTS_DEBUG=1 once idle: grammar non-empty, grammar_lazy, grammar_triggers non-empty",
     "if_moved": "the decision on constrain.rs is re-taken",
-    "value": true
+    "value": false
   },
   "auto_grammar.ibm-granite-granite-4.0.lazy": {
     "adr": "0002",
     "criterion": "upstream constrains dialect tool calls under both `tool_choice: \"required\"` and `\"auto\"`, with arguments conforming to the tool's own JSON Schema rather than merely being well-formed JSON",
     "how_read": "stories260K under the template, one tool, tool_choice as named; /slots with LLAMA_SERVER_SLOTS_DEBUG=1 once idle: grammar non-empty, grammar_lazy, grammar_triggers non-empty",
     "if_moved": "the decision on constrain.rs is re-taken",
-    "value": true
+    "value": false
   },
   "auto_grammar.ibm-granite-granite-4.0.triggers_present": {
     "adr": "0002",
     "criterion": "upstream constrains dialect tool calls under both `tool_choice: \"required\"` and `\"auto\"`, with arguments conforming to the tool's own JSON Schema rather than merely being well-formed JSON",
     "how_read": "stories260K under the template, one tool, tool_choice as named; /slots with LLAMA_SERVER_SLOTS_DEBUG=1 once idle: grammar non-empty, grammar_lazy, grammar_triggers non-empty",
     "if_moved": "the decision on constrain.rs is re-taken",
-    "value": true
+    "value": false
   },
   "cache_prompt_default": {
     "adr": "0022",
@@ -70,6 +70,9 @@
     "value": true
   },
   "caps.Qwen-Qwen3-0.6B.reasoning_effort_levels": {
+    "value": []
+  },
+  "caps.Qwen-Qwen3-0.6B.reasoning_effort_rejected": {
     "value": []
   },
   "caps.Qwen-Qwen3-0.6B.supports_object_arguments": {
@@ -102,6 +105,9 @@
   "caps.Qwen3.5-4B.reasoning_effort_levels": {
     "value": []
   },
+  "caps.Qwen3.5-4B.reasoning_effort_rejected": {
+    "value": []
+  },
   "caps.Qwen3.5-4B.supports_object_arguments": {
     "value": true
   },
@@ -130,6 +136,9 @@
     "value": true
   },
   "caps.ibm-granite-granite-4.0.reasoning_effort_levels": {
+    "value": []
+  },
+  "caps.ibm-granite-granite-4.0.reasoning_effort_rejected": {
     "value": []
   },
   "caps.ibm-granite-granite-4.0.supports_object_arguments": {
@@ -408,9 +417,11 @@
       "--tts-voice",
       "--typical",
       "--ui",
+      "--ui-agent",
       "--ui-config",
       "--ui-config-file",
       "--ui-mcp-proxy",
+      "--ui-mcp-proxy-allow-private-urls",
       "--version",
       "--video-ffmpeg-dir",
       "--video-fps",
@@ -513,7 +524,7 @@
     "criterion": "upstream constrains dialect tool calls under both `tool_choice: \"required\"` and `\"auto\"`, with arguments conforming to the tool's own JSON Schema rather than merely being well-formed JSON",
     "how_read": "stories260K under the template, one tool, tool_choice as named; /slots with LLAMA_SERVER_SLOTS_DEBUG=1 once idle: grammar non-empty, grammar_lazy, grammar_triggers non-empty",
     "if_moved": "the decision on constrain.rs is re-taken",
-    "value": true
+    "value": false
   },
   "required_grammar.Qwen-Qwen3-0.6B.lazy": {
     "adr": "0002",
@@ -534,7 +545,7 @@
     "criterion": "upstream constrains dialect tool calls under both `tool_choice: \"required\"` and `\"auto\"`, with arguments conforming to the tool's own JSON Schema rather than merely being well-formed JSON",
     "how_read": "stories260K under the template, one tool, tool_choice as named; /slots with LLAMA_SERVER_SLOTS_DEBUG=1 once idle: grammar non-empty, grammar_lazy, grammar_triggers non-empty",
     "if_moved": "the decision on constrain.rs is re-taken",
-    "value": true
+    "value": false
   },
   "required_grammar.Qwen3.5-4B.lazy": {
     "adr": "0002",
@@ -555,7 +566,7 @@
     "criterion": "upstream constrains dialect tool calls under both `tool_choice: \"required\"` and `\"auto\"`, with arguments conforming to the tool's own JSON Schema rather than merely being well-formed JSON",
     "how_read": "stories260K under the template, one tool, tool_choice as named; /slots with LLAMA_SERVER_SLOTS_DEBUG=1 once idle: grammar non-empty, grammar_lazy, grammar_triggers non-empty",
     "if_moved": "the decision on constrain.rs is re-taken",
-    "value": true
+    "value": false
   },
   "required_grammar.ibm-granite-granite-4.0.lazy": {
     "adr": "0002",
