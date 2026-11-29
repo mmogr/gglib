@@ -32,7 +32,7 @@ async fn every_run_route_requires_the_token() {
             .status();
         assert!(status.is_success(), "{status}");
     }
-    assert_eq!(runs.scopes(), vec![RunScope::Local; 5]);
+    assert_eq!(runs.scopes(), vec![RunScope::Local; 6]);
     cancel.cancel();
 }
 

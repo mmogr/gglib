@@ -209,6 +209,12 @@ pub fn remote_run_cancel_path(id: &str) -> String {
     format!("{REMOTE_RUNS_PATH}/{id}/cancel")
 }
 
+/// Ask a far run to wrap up its thinking.
+#[must_use]
+pub fn remote_run_wrap_up_path(id: &str) -> String {
+    format!("{REMOTE_RUNS_PATH}/{id}/wrap-up")
+}
+
 /// Whether the paired machine can draw, read through the tunnel for a far
 /// chat's Draw button: `GET` answers its `/v1/gglib/images/drawing`.
 pub const REMOTE_IMAGES_DRAWING_PATH: &str = "/api/remote/images/drawing";
@@ -243,6 +249,7 @@ pub fn remote_route_contract() -> Vec<(&'static [&'static str], String)> {
         (&["GET"], REMOTE_RUNS_PATH.to_owned()),
         (RUN_EVENTS_METHODS, remote_run_events_path("chat-1", 0)),
         (RUN_CANCEL_METHODS, remote_run_cancel_path("chat-1")),
+        (RUN_WRAP_UP_METHODS, remote_run_wrap_up_path("chat-1")),
         (&["GET"], REMOTE_MODELS_PATH.to_owned()),
         (&["GET"], remote_model_path("org/qwen3:coding")),
         (&["POST"], remote_model_load_path("org/qwen3:coding")),
@@ -352,6 +359,16 @@ pub fn run_cancel_path(id: &str) -> String {
 
 /// The verbs [`run_cancel_path`] is called with.
 pub const RUN_CANCEL_METHODS: &[&str] = &["POST"];
+
+/// Ask a run to wrap up its thinking: answered with the run as it stands,
+/// refused as [`run_cancel_path`] is.
+#[must_use]
+pub fn run_wrap_up_path(id: &str) -> String {
+    format!("{RUNS_PATH}/{id}/wrap-up")
+}
+
+/// The verbs [`run_wrap_up_path`] is called with.
+pub const RUN_WRAP_UP_METHODS: &[&str] = &["POST"];
 
 /// A change to one of this machine's chats (ADR 0017), interpolating its `id`.
 ///

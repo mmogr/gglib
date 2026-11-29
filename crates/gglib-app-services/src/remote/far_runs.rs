@@ -1,5 +1,5 @@
-//! The far machine's runs this device may see: the list, a stop, and a
-//! run's events as they come.
+//! The far machine's runs this device may see: the list, a stop, a press
+//! that ends a run's thinking, and a run's events as they come.
 //!
 //! The events are the one stream here, read through the streaming client.
 //! Each call is made only to a machine that says it shares its runs
@@ -33,6 +33,18 @@ impl FarProxy {
     pub async fn cancel_run(&self, run_id: &str) -> Result<reqwest::Response, GuiError> {
         let path = format!("{}/cancel", run_path(run_id)?);
         self.offers(&[Feature::Runs]).await?;
+        self.send(self.bounded.post(self.url(&path))).await
+    }
+
+    /// `POST /v1/gglib/runs/{run_id}/wrap-up`.
+    ///
+    /// # Errors
+    ///
+    /// As [`FarProxy::cancel_run`], and `Conflict`, in fixed words, when that
+    /// machine's gglib cannot wrap up a run's thinking ([`Feature::WrapUp`]).
+    pub async fn wrap_up_run(&self, run_id: &str) -> Result<reqwest::Response, GuiError> {
+        let path = format!("{}/wrap-up", run_path(run_id)?);
+        self.offers(&[Feature::Runs, Feature::WrapUp]).await?;
         self.send(self.bounded.post(self.url(&path))).await
     }
 

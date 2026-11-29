@@ -208,6 +208,10 @@ fn runs() -> Router<AppState> {
         )
         .route("/v1/gglib/runs/{id}/events", get(crate::runs::run_events))
         .route("/v1/gglib/runs/{id}/cancel", post(crate::runs::cancel_run))
+        .route(
+            "/v1/gglib/runs/{id}/wrap-up",
+            post(crate::runs::wrap_up_run),
+        )
 }
 
 #[cfg(test)]

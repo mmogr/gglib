@@ -34,6 +34,7 @@ pub const TUNNEL_REACHABLE: &[&str] = &[
     "/v1/gglib/runs/{id}",
     "/v1/gglib/runs/{id}/events",
     "/v1/gglib/runs/{id}/cancel",
+    "/v1/gglib/runs/{id}/wrap-up",
     "/v1/gglib/chats",
     "/v1/gglib/chats/{id}",
     "/v1/gglib/chats/{id}/changes",

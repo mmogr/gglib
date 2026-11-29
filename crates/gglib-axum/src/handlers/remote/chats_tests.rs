@@ -9,7 +9,7 @@ use http_body_util::BodyExt;
 use super::super::fake_far::{KEY, carries_key, far, far_untold, json, only, read};
 use super::{
     RemoteTurnBody, add_turn_via, cancel_run_via, drawing_via, list_chats_via, list_runs_via,
-    open_chat_via, run_events_via,
+    open_chat_via, run_events_via, wrap_up_run_via,
 };
 
 #[tokio::test]
@@ -167,11 +167,12 @@ async fn a_far_turn_forwards_the_thinking_choice() {
 }
 
 #[tokio::test]
-async fn the_runs_and_a_cancel_reach_the_far_runs() {
+async fn the_runs_a_cancel_and_a_wrap_up_reach_the_far_runs() {
     let (fake, far) = far(200, r#"{"runs":[]}"#).await;
 
     read(list_runs_via(&far).await.unwrap()).await;
     read(cancel_run_via(&far, "chat-1").await.unwrap()).await;
+    read(wrap_up_run_via(&far, "chat-1").await.unwrap()).await;
 
     let seen = fake.seen.lock().unwrap().clone();
     let asked: Vec<_> = seen
@@ -182,7 +183,8 @@ async fn the_runs_and_a_cancel_reach_the_far_runs() {
         asked,
         [
             ("GET", "/v1/gglib/runs"),
-            ("POST", "/v1/gglib/runs/chat-1/cancel")
+            ("POST", "/v1/gglib/runs/chat-1/cancel"),
+            ("POST", "/v1/gglib/runs/chat-1/wrap-up")
         ]
     );
     let key = format!("Bearer {KEY}");
@@ -301,3 +303,25 @@ async fn a_runs_events_stream_through_in_order_as_they_come() {
 
 #[path = "chats_refusal_tests.rs"]
 mod refusals;
+
+/// A far machine whose gglib cannot wrap up a run's thinking, one that
+/// shares its runs but lists no `wrap_up`, is refused in fixed words, and
+/// the press is not sent: only the list was read.
+#[tokio::test]
+async fn a_far_machine_that_cannot_wrap_up_is_refused_in_fixed_words() {
+    let list =
+        r#"{"object":"list","data":[],"gglib":{"version":"0.41.0","features":["status","runs"]}}"#;
+    let (fake, hub) = far_untold(200, list).await;
+
+    let err = wrap_up_run_via(&hub, "chat-1").await.unwrap_err();
+
+    let (status, body) = read(axum::response::IntoResponse::into_response(err)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(
+        json(&body)["error"],
+        "the paired machine, on gglib 0.41.0, cannot wrap up a run's thinking for this machine; \
+         update gglib there",
+        "{body}"
+    );
+    assert_eq!(only(&fake).uri, "/v1/models");
+}

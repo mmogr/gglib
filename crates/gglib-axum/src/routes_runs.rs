@@ -26,4 +26,5 @@ pub(crate) fn run_routes() -> Router<AppState> {
         )
         .route("/{id}/events", get(handlers::runs::events))
         .route("/{id}/cancel", post(handlers::runs::cancel))
+        .route("/{id}/wrap-up", post(handlers::runs::wrap_up))
 }

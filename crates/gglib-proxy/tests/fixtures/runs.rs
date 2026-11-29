@@ -161,5 +161,6 @@ pub(crate) fn routes(base: &str) -> Vec<reqwest::RequestBuilder> {
         client.get(format!("{base}/v1/gglib/runs/r1")),
         client.get(format!("{base}/v1/gglib/runs/r1/events")),
         client.post(format!("{base}/v1/gglib/runs/r1/cancel")),
+        client.post(format!("{base}/v1/gglib/runs/r1/wrap-up")),
     ]
 }

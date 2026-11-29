@@ -110,6 +110,15 @@ pub(crate) async fn cancel_run(
     cancel_run_via(&state.remote.far().await?, &run_id).await
 }
 
+/// `POST /api/remote/runs/{run_id}/wrap-up`: refused in fixed words when the
+/// far machine's gglib cannot wrap up a run's thinking.
+pub(crate) async fn wrap_up_run(
+    State(state): State<AppState>,
+    Path(run_id): Path<String>,
+) -> Result<Response, HttpError> {
+    wrap_up_run_via(&state.remote.far().await?, &run_id).await
+}
+
 /// `GET /api/remote/runs/{run_id}/events?after=N`.
 pub(crate) async fn run_events(
     State(state): State<AppState>,
@@ -158,6 +167,10 @@ pub(super) async fn drawing_via(
 
 pub(super) async fn cancel_run_via(far: &FarProxy, run_id: &str) -> Result<Response, HttpError> {
     Ok(relay(far.cancel_run(run_id).await?).await)
+}
+
+pub(super) async fn wrap_up_run_via(far: &FarProxy, run_id: &str) -> Result<Response, HttpError> {
+    Ok(relay(far.wrap_up_run(run_id).await?).await)
 }
 
 /// The events stream through as the far proxy sends them, never gathered

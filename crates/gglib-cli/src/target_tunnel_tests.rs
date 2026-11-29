@@ -90,6 +90,7 @@ const ROUTES: &[(&str, Reached)] = &[
     ("/v1/gglib/runs/{id}", Exempt("as /v1/gglib/runs")),
     ("/v1/gglib/runs/{id}/events", Exempt("as /v1/gglib/runs")),
     ("/v1/gglib/runs/{id}/cancel", Exempt("as /v1/gglib/runs")),
+    ("/v1/gglib/runs/{id}/wrap-up", Exempt("as /v1/gglib/runs")),
     (
         "/v1/gglib/chats",
         Exempt("the page's far chats, through the daemon's /api/remote routes"),

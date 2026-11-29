@@ -57,11 +57,21 @@ pub enum Feature {
     Drawing,
     /// `status`: the proxy's status (`/v1/gglib/proxy/status` and its stream).
     Status,
+    /// `wrap_up`: a press that ends a reply's thinking
+    /// (`/v1/chat/completions/control`), and a device's run asked to wrap
+    /// up its thinking (`/v1/gglib/runs/{id}/wrap-up`).
+    WrapUp,
 }
 
 impl Feature {
     /// Every feature, in the order a list names them.
-    pub const ALL: [Self; 4] = [Self::Chats, Self::Runs, Self::Drawing, Self::Status];
+    pub const ALL: [Self; 5] = [
+        Self::Chats,
+        Self::Runs,
+        Self::Drawing,
+        Self::Status,
+        Self::WrapUp,
+    ];
 
     /// The feature's name in [`GglibInfo::features`].
     #[must_use]
@@ -71,6 +81,7 @@ impl Feature {
             Self::Runs => "runs",
             Self::Drawing => "drawing",
             Self::Status => "status",
+            Self::WrapUp => "wrap_up",
         }
     }
 }

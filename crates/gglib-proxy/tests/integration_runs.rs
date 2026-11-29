@@ -37,7 +37,7 @@ async fn a_local_client_is_served_in_the_local_scope_on_every_route() {
         let status = request.send().await.unwrap().status();
         assert!(status.is_success(), "{status}");
     }
-    assert_eq!(runs.scopes(), vec![RunScope::Local; 5]);
+    assert_eq!(runs.scopes(), vec![RunScope::Local; 6]);
     cancel.cancel();
 }
 
@@ -74,7 +74,7 @@ async fn the_device_header_alone_leaves_a_local_client_local() {
             .await
             .unwrap();
     }
-    assert_eq!(runs.scopes(), vec![RunScope::Local; 5]);
+    assert_eq!(runs.scopes(), vec![RunScope::Local; 6]);
     cancel.cancel();
 }
 

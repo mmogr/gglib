@@ -10,7 +10,9 @@ mod common;
 use axum::http::{Method, StatusCode};
 use gglib_core::CorsConfig;
 use gglib_core::contracts::http::MAX_BODY_BYTES;
-use gglib_core::contracts::http::daemon::{RUNS_PATH, run_cancel_path, run_events_path, run_path};
+use gglib_core::contracts::http::daemon::{
+    RUNS_PATH, run_cancel_path, run_events_path, run_path, run_wrap_up_path,
+};
 use gglib_core::domain::runs::{RunInfo, RunList, RunStatus};
 use gglib_core::ports::{RunScope, RunsPort};
 use serde_json::{Value, json};
@@ -84,6 +86,14 @@ async fn the_list_is_newest_first_and_cancel_answers_with_the_run() {
     let info: RunInfo = serde_json::from_str(&body).unwrap();
     assert_eq!(info.id, "older");
     assert!(info.status.is_terminal());
+
+    // A wrap-up answers with the run as it stands, as cancel does, and ends
+    // nothing.
+    let (status, body) = call(&app, Method::POST, &run_wrap_up_path("newer"), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let info: RunInfo = serde_json::from_str(&body).unwrap();
+    assert_eq!(info.id, "newer");
+    assert_ne!(info.status, RunStatus::Cancelled);
 }
 
 #[tokio::test]
@@ -113,6 +123,13 @@ async fn refusals_use_the_daemons_error_body_with_the_runs_code() {
         (
             Method::POST,
             run_cancel_path("nobody"),
+            None,
+            404,
+            "not_found",
+        ),
+        (
+            Method::POST,
+            run_wrap_up_path("nobody"),
             None,
             404,
             "not_found",

@@ -205,6 +205,20 @@ pub(crate) async fn cancel_run(
     Ok(Json(info).into_response())
 }
 
+/// `POST /v1/gglib/runs/{id}/wrap-up`: asks the run to end its model's
+/// thinking, and answers it as it stands, refused as cancel is.
+pub(crate) async fn wrap_up_run(
+    State(state): State<AppState>,
+    Caller(scope): Caller,
+    Segment(id): Segment,
+) -> Answer {
+    let info = runs(&state)
+        .ok_or_else(unavailable)?
+        .wrap_up(&scope, &id)
+        .map_err(|e| refused(&e))?;
+    Ok(Json(info).into_response())
+}
+
 #[derive(Deserialize)]
 pub(crate) struct EventsQuery {
     /// The last event the client has; 0 for all of them.

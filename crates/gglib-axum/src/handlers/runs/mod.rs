@@ -109,6 +109,15 @@ pub(crate) async fn cancel(
     Ok(Json(state.runs.cancel(&SCOPE, &id)?))
 }
 
+/// `POST /api/runs/{id}/wrap-up`: asks the run to end its model's thinking,
+/// and answers it as it stands, as cancel does.
+pub(crate) async fn wrap_up(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<RunInfo>, HttpError> {
+    Ok(Json(state.runs.wrap_up(&SCOPE, &id)?))
+}
+
 #[derive(Deserialize)]
 pub(crate) struct EventsQuery {
     /// The last event the client has; 0 for all of them.

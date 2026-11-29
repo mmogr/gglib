@@ -114,6 +114,9 @@ impl FarProxy {
             Feature::Runs => "does not share its runs with this machine",
             Feature::Drawing => "does not draw for this machine",
             Feature::Status => "does not share its status with this machine",
+            Feature::WrapUp => {
+                "cannot wrap up a run's thinking for this machine; update gglib there"
+            }
         };
         GuiError::Conflict(format!(
             "{}, on gglib {}, {not}",
