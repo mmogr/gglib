@@ -30,6 +30,7 @@ use std::io::{self, Write as _};
 use gglib_core::domain::agent::{AgentEvent, TurnUsage};
 
 use crate::presentation::style::{BOLD, DANGER, DIM, RESET, SUCCESS, WARNING};
+use gglib_core::domain::runs::THINKING_WRAPPED_UP;
 
 use super::pictures::Links;
 use super::progress_line::progress_line;
@@ -110,6 +111,12 @@ pub(crate) fn render_event(event: &AgentEvent, verbose: bool, quiet: bool, had_t
             eprintln!("\n  ✗  {message}");
         }
 
+        AgentEvent::ThinkingWrappedUp => {
+            if !quiet {
+                eprintln!("\n  {DIM}{THINKING_WRAPPED_UP}.{RESET}");
+            }
+        }
+
         AgentEvent::SystemWarning {
             message,
             suggested_action,
@@ -132,7 +139,6 @@ pub(crate) fn render_event(event: &AgentEvent, verbose: bool, quiet: bool, had_t
         | AgentEvent::TurnUsage(_)
         | AgentEvent::ToolPreview { .. }
         | AgentEvent::CompletionId { .. }
-        | AgentEvent::ThinkingWrappedUp
         | AgentEvent::ToolCallWriting(_)
         | AgentEvent::ToolCallComplete { .. } => {
             // Pre-fill progress, a tool's preview frame, a reply's completion

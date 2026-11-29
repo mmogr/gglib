@@ -167,3 +167,49 @@ fn an_event_of_a_name_it_does_not_know_is_passed_over() {
         ]
     );
 }
+
+/// A run whose thinking a person wrapped up, as
+/// `contracts/runs/thinking_wrapped_up.txt` pins it: the mark is a numbered
+/// frame like any other, read back as the agent event it was logged from.
+#[test]
+fn a_wrapped_up_runs_mark_is_a_numbered_frame_read_as_its_event() {
+    let wire = include_str!("../../../../contracts/runs/thinking_wrapped_up.txt");
+    let mut frames = DataFrames::unbounded();
+
+    let items = drain_items(&mut frames, wire.as_bytes()).expect("the stream reads");
+
+    let logged: Vec<(u32, &str)> = items
+        .iter()
+        .filter_map(|item| match item {
+            RunItem::Frame { seq, data } => Some((*seq, data.as_str())),
+            RunItem::End(_) => None,
+        })
+        .collect();
+    assert_eq!(
+        logged.iter().map(|(seq, _)| *seq).collect::<Vec<_>>(),
+        [1, 2, 3, 4]
+    );
+    let mark: gglib_core::domain::agent::AgentEvent = serde_json::from_str(logged[2].1).unwrap();
+    assert!(matches!(
+        mark,
+        gglib_core::domain::agent::AgentEvent::ThinkingWrappedUp
+    ));
+    assert!(matches!(items.last(), Some(RunItem::End(info)) if info.last_seq == 4));
+}
+
+/// The same mark among a plain chat run's chunks
+/// (`contracts/runs/thinking_wrapped_up_chat.txt`): numbered, and read
+/// without failing the stream.
+#[test]
+fn a_plain_chat_runs_mark_reads_among_its_chunks() {
+    let wire = include_str!("../../../../contracts/runs/thinking_wrapped_up_chat.txt");
+    let mut frames = DataFrames::unbounded();
+
+    let items = drain_items(&mut frames, wire.as_bytes()).expect("the stream reads");
+
+    let marked = items.iter().any(|item| {
+        matches!(item, RunItem::Frame { seq: 3, data } if data == r#"{"type":"thinking_wrapped_up"}"#)
+    });
+    assert!(marked, "{items:?}");
+    assert!(matches!(items.last(), Some(RunItem::End(info)) if info.last_seq == 4));
+}

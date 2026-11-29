@@ -99,7 +99,10 @@ async fn an_agent_run_asked_to_wrap_up_presses_once_and_goes_on_to_its_answer() 
 
     let asked = d.state.runs.wrap_up(&LOCAL, "w1").unwrap();
     assert_eq!(asked.status, RunStatus::InProgress);
-    assert!(asked.can_wrap_up, "a run on this machine's model can be wrapped up");
+    assert!(
+        asked.can_wrap_up,
+        "a run on this machine's model can be wrapped up"
+    );
     until_logged(&d.state, "w1", agent("text_delta")).await;
     until_logged(&d.state, "w1", agent(MARK)).await;
 

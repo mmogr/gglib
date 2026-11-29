@@ -146,6 +146,10 @@ impl RunInfo {
     }
 }
 
+/// What every surface says of a reply whose thinking a person wrapped up:
+/// the CLI's line, and the chat page's mark on the thinking fold.
+pub const THINKING_WRAPPED_UP: &str = "Thinking wrapped up";
+
 /// A set of runs, as a listing returns them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
