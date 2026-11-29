@@ -91,6 +91,7 @@ async fn a_message_with_no_image_is_its_bare_text() {
             "stream": true,
             "return_progress": true,
             "stream_options": { "include_usage": true },
+            "reasoning_control": true,
         })
     );
 }

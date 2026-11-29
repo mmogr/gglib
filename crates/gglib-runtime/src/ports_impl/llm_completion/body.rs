@@ -117,7 +117,8 @@ fn tool_def_to_openai(def: &ToolDefinition) -> Value {
 
 /// Build the full `OpenAI` `/v1/chat/completions` request body.
 ///
-/// Always emits `model`, `messages`, `stream` and `return_progress`.  `tools` /
+/// Always emits `model`, `messages`, `stream`, `return_progress` and
+/// `reasoning_control: true`.  `tools` /
 /// `tool_choice` are added only when `tools` is non-empty, and sampling keys
 /// only for the `Some` fields of `sampling`.
 pub(super) fn build_chat_body(
@@ -143,6 +144,10 @@ pub(super) fn build_chat_body(
         // override) so completion-token counts reach the stream collector —
         // the input to the benchmark speed axis.
         "stream_options": { "include_usage": true },
+        // Lets a person end this reply's thinking while it streams
+        // (`/v1/chat/completions/control`); a reply nobody presses is the
+        // same reply without it.
+        "reasoning_control": true,
     });
     if !openai_tools.is_empty() {
         body["tools"] = json!(openai_tools);
@@ -297,6 +302,27 @@ mod tests {
         assert_eq!(body["messages"][0]["content"], json!("hello"));
         // …and the sampling keys still landed alongside them.
         assert_eq!(body["min_p"], json!(0.0625));
+    }
+
+    /// Every turn arms llama-server's reasoning control, a JSON `true`: with
+    /// tools and without, with a thinking budget and without.
+    #[test]
+    fn every_turn_arms_reasoning_control() {
+        let tools = vec![ToolDefinition::new("read_file")];
+        let budget = InferenceConfig {
+            reasoning_budget_tokens: Some(256),
+            ..Default::default()
+        };
+        let cases: [(&[ToolDefinition], Option<&InferenceConfig>); 4] = [
+            (&[], None),
+            (&tools, None),
+            (&[], Some(&budget)),
+            (&tools, Some(&budget)),
+        ];
+        for (tools, sampling) in cases {
+            let body = build_chat_body("m", &messages(), tools, sampling, &ImageUrls::default());
+            assert_eq!(body["reasoning_control"], json!(true), "{body}");
+        }
     }
 
     /// An assistant message that holds its step's reasoning sends it as

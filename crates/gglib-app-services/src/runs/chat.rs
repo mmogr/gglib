@@ -1,7 +1,9 @@
 //! A chat run: one streamed chat completion through the daemon's own proxy.
 //!
-//! The body goes to `POST /v1/chat/completions` with `stream` and
-//! `return_progress` forced on, and every `data:` payload is logged verbatim
+//! The body goes to `POST /v1/chat/completions` with `stream`,
+//! `return_progress` and `reasoning_control` forced on, whatever the client
+//! said of them (the last lets a person end the reply's thinking), and every
+//! `data:` payload is logged verbatim
 //! as one event, except the closing `[DONE]`. The proxy not running fails
 //! the run; this never starts it.
 //!
@@ -83,6 +85,7 @@ impl RunExecutor for ChatExecutor {
         if let Some(fields) = body.as_object_mut() {
             fields.insert("stream".to_owned(), Value::Bool(true));
             fields.insert("return_progress".to_owned(), Value::Bool(true));
+            fields.insert("reasoning_control".to_owned(), Value::Bool(true));
         }
         let url = format!("{}/v1/chat/completions", door.root_url);
         let mut request = self.client.post(url).json(&body);

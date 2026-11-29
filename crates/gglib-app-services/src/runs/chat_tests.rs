@@ -77,6 +77,25 @@ async fn each_data_payload_is_logged_verbatim_and_done_is_not() {
     assert_eq!(info.error, None);
 }
 
+/// The posted body arms reasoning control whatever the client's body said
+/// of it: absent, or `false`.
+#[tokio::test]
+async fn the_posted_body_arms_reasoning_control_whatever_the_client_said() {
+    for said in [None, Some(false)] {
+        let mut proxy = FakeProxy::start().await;
+        let runs = registry_on(door(proxy.addr, None));
+        let mut body = request();
+        if let Some(said) = said {
+            body["reasoning_control"] = json!(said);
+        }
+        runs.create(LOCAL, "r1", body).unwrap();
+
+        let seen = (&mut proxy.seen).await.unwrap();
+
+        assert_eq!(seen.body["reasoning_control"], json!(true), "{said:?}");
+    }
+}
+
 #[tokio::test]
 async fn a_proxy_that_wants_no_key_is_sent_none() {
     let mut proxy = FakeProxy::start().await;
