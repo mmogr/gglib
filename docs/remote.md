@@ -1023,7 +1023,10 @@ the endpoint's log and one in the model's `thinking_wrapped_up` count on the
 dashboard. A run's info says beforehand whether a press can work on it at
 all: `"can_wrap_up": true`, left out when false, and read as false where it
 is left out, as an older gglib leaves it out. It is fixed when the run is
-made, and does not say whether the model is thinking now. A client offers
+made, and does not say whether the model is thinking now. A client that
+finds a run already live on opening a chat, rather than starting it, reads
+`can_wrap_up` from that run's entry in `GET /v1/gglib/runs`, which lists a
+run on a hub chat to every device. A client offers
 its button only on a run whose info says `can_wrap_up`, while the run's
 stream says the model thinks: it shows the button on a `reasoning_delta`
 (on a chat run, a chunk whose delta has `reasoning_content`) and withdraws it
