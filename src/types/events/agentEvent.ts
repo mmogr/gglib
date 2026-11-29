@@ -129,6 +129,15 @@ export interface AgentTurnUsageEvent extends TurnUsageWire {
   type: 'turn_usage';
 }
 
+/**
+ * A person wrapped up the reply's thinking: a press that ended it was taken.
+ * The model goes on to its answer or a tool call. Logged once per stretch
+ * it ended.
+ */
+export interface AgentThinkingWrappedUpEvent {
+  type: 'thinking_wrapped_up';
+}
+
 /** Where a long-running tool has got to: the Rust `ToolStage`. */
 export type ToolStage = 'queued' | 'loading' | 'sampling' | 'decoding' | 'finishing';
 
@@ -214,4 +223,5 @@ export type AgentEvent =
   | AgentErrorEvent
   | AgentSystemWarningEvent
   | AgentPromptProgressEvent
-  | AgentTurnUsageEvent;
+  | AgentTurnUsageEvent
+  | AgentThinkingWrappedUpEvent;

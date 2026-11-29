@@ -162,6 +162,11 @@ export type GglibMessageCustom = {
   /** Thinking duration in seconds (restored from metadata on load). */
   thinkingDurationSeconds?: number | null;
   /**
+   * A person wrapped up this message's thinking: set when the run's mark is
+   * drawn, and from the saved row's `thinkingWrappedUp` on load.
+   */
+  thinkingWrappedUp?: boolean;
+  /**
    * How far the model has read this turn's prompt, from the run's last
    * `prompt_progress` event. Only on a turn drawn from a run: saved rows do
    * not keep it.

@@ -122,6 +122,12 @@ export class FakeDaemon {
   endGate: Promise<void> | null = null;
   /** How a cancelled run ends: `failed` when its reply could not be saved. */
   cancelEndsAs: 'cancelled' | 'failed' = 'cancelled';
+  /** Whether the runs it starts can be wrapped up (`can_wrap_up`). */
+  canWrapUp = false;
+  /** The run of each wrap-up asked, in order. */
+  wrapUps: string[] = [];
+  /** What a wrap-up is refused with instead of the run, while set. */
+  refuseWrapUp: { status: number; type: string; error: string } | null = null;
   /** Runs whose events the daemon no longer has: a 404. */
   vanished = new Set<string>();
   /** Awaited before each request is answered. */
@@ -385,6 +391,16 @@ export class FakeDaemon {
       }
       return json(shown);
     }
+    if (method === 'POST' && (m = /^\/api\/runs\/([^/]+)\/wrap-up$/.exec(path))) {
+      const run = this.runs.get(decodeURIComponent(m[1]));
+      if (!run) return refusal(404, 'not_found', 'no run has that id');
+      this.wrapUps.push(run.info.id);
+      if (this.refuseWrapUp) {
+        const { status, type, error } = this.refuseWrapUp;
+        return refusal(status, type, error);
+      }
+      return json({ ...run.info });
+    }
     if (method === 'GET' && (m = /^\/api\/runs\/([^/]+)\/events$/.exec(path))) {
       return this.events(decodeURIComponent(m[1]), url, init.signal ?? undefined);
     }
@@ -401,6 +417,7 @@ export class FakeDaemon {
       last_seq: 0,
     };
     if (conversationId !== null) info.conversation_id = conversationId;
+    if (this.canWrapUp) info.can_wrap_up = true;
     const run: FakeRun = { info, request: null, frames: [], streams: [], ending: null };
     this.runs.set(id, run);
     return run;

@@ -144,6 +144,17 @@ it goes when the frame that starts answer text or a tool call is drawn
 (`text_delta`, `tool_call_writing`, `tool_call_start`), and none is held once
 the run ends or is no longer read. The fold shows it while it is closed.
 
+The same frames say whether the model is thinking now: `drawRun` tells
+`useRunReader` on each `reasoning_delta`, and again on the frame that ends
+the stretch. While it thinks and the run's info says it can be wrapped up
+(`can_wrap_up`, read false where it is left out), `useRunReader` offers
+`wrapUp`, which asks the run's source to wrap up its thinking
+(`wrapUpRun`, or `wrapUpFarRun` for a far chat); the fold shows it as
+"Wrap up thinking". The answer to a press shows or hides nothing, and a
+press that fails reaches `onError` as a failed cancel does. A run's
+`thinking_wrapped_up` frame marks the message it ended
+(`thinkingWrappedUp`), as the saved row's metadata does on a reopened chat.
+
 A chat with the paired machine's model (`model` names that machine) is another
 thing: a conversation of this machine's, run here, whose turns the daemon
 sends to that machine by the model's id there, which the conversation saved.

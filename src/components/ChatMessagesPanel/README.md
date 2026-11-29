@@ -17,7 +17,7 @@ ChatMessagesPanel                 ← composition root; owns the thread runtime
     │                             │     └── SystemPromptLine  (own draft state)
     │                             ├── ChatStatusBanners   ← the chat error
     │                             ├── ReadingColumn       ← the turns, at most 680 px
-    │                             │     ├── RunPreviewsProvider, ThinkingLineProvider ← the run's preview frames and thinking line, for the replies
+    │                             │     ├── RunPreviewsProvider, ThinkingLineProvider, WrapUpProvider ← the run's preview frames, thinking line and Wrap up thinking, for the replies
     │                             │     │     └── MessageBubbles      ← a question's filled block; a reply's plain text
     │                             │     │           ├── ReplyArrival (until the first token: phase, prompt reading, bar)
     │                             │     │           ├── ThinkingBlock (the fold) → ToolCallRow per tool call

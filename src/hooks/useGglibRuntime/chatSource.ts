@@ -12,10 +12,11 @@ import type { GglibContent } from '../../types/messages';
 import type { AttachmentUpload } from '../../types/generated/AttachmentUpload';
 import type { RunInfo } from '../../types/generated/RunInfo';
 
-/** A source's runs: list, cancel, and read one's events. */
+/** A source's runs: list, cancel, wrap up one's thinking, and read one's events. */
 export interface SourceRuns {
   listRuns(): Promise<RunInfo[]>;
   cancelRun(id: string): Promise<RunInfo>;
+  wrapUpRun(id: string): Promise<RunInfo>;
   readRunEvents(id: string, after: number, signal: AbortSignal): AsyncGenerator<RunStreamItem>;
 }
 
@@ -26,12 +27,14 @@ export function runsOf(source: ChatSource): SourceRuns {
     return {
       listRuns: () => transport.listFarRuns(),
       cancelRun: (id) => transport.cancelFarRun(id),
+      wrapUpRun: (id) => transport.wrapUpFarRun(id),
       readRunEvents: (id, after, signal) => transport.readFarRunEvents(id, after, signal),
     };
   }
   return {
     listRuns: () => transport.listRuns(),
     cancelRun: (id) => transport.cancelRun(id),
+    wrapUpRun: (id) => transport.wrapUpRun(id),
     readRunEvents: (id, after, signal) => transport.readRunEvents(id, after, signal),
   };
 }

@@ -56,7 +56,7 @@ export async function loadSavedThread(
 export async function liveRunFor(
   conversationId: number,
   source: ChatSource = 'this',
-): Promise<Pick<RunInfo, 'id'> | undefined> {
+): Promise<Pick<RunInfo, 'id' | 'can_wrap_up'> | undefined> {
   if (source === 'far') {
     const chat = (await getTransport().listFarChats()).find((c) => c.id === conversationId);
     return chat?.live_run ? { id: chat.live_run } : undefined;

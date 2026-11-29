@@ -67,7 +67,8 @@ export function tokensWords(count: number): string {
  * The fold's summary: how long the reply thought, then how many tools it
  * called. While it thinks, "Thinking…" and the seconds so far, then what it
  * is thinking when the fold is given that `line`; `seconds` is the saved or
- * the live figure, whichever the reply has.
+ * the live figure, whichever the reply has. A reply whose thinking a person
+ * wrapped up says so after them.
  */
 export function foldSummary(parts: {
   thinking: boolean;
@@ -75,6 +76,7 @@ export function foldSummary(parts: {
   seconds: number | null;
   toolCalls: number;
   line?: string | null;
+  wrappedUp?: boolean;
 }): string {
   const words: string[] = [];
   if (parts.live) {
@@ -83,9 +85,16 @@ export function foldSummary(parts: {
   } else if (parts.thinking) {
     words.push(parts.seconds != null ? `Thought for ${secondsWords(parts.seconds)}` : 'Thought');
   }
+  if (parts.wrappedUp) words.push(THINKING_WRAPPED_UP);
   if (parts.toolCalls > 0) words.push(toolCallWords(parts.toolCalls));
   return words.join(' · ');
 }
+
+/**
+ * What the fold says of a reply whose thinking a person wrapped up: Rust's
+ * `THINKING_WRAPPED_UP`, the words the CLI prints.
+ */
+export const THINKING_WRAPPED_UP = 'Thinking wrapped up';
 
 /** The word the figure line starts with for a reply the daemon saved unfinished. */
 export const UNFINISHED = 'unfinished';

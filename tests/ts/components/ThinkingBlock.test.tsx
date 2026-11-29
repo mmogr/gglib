@@ -4,7 +4,7 @@
  * is closed and the model thinks; the open fold is unchanged.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import ThinkingBlock from '../../../src/components/ChatMessagesPanel/components/ThinkingBlock';
 
@@ -50,5 +50,37 @@ describe('ThinkingBlock, the thinking line', () => {
   it('says no line once the model has stopped thinking', () => {
     fold({ isStreaming: false, defaultExpanded: false, line: LINE });
     expect(header()).toHaveTextContent(/^Thought$/);
+  });
+});
+
+describe('ThinkingBlock, wrapping up the thinking', () => {
+  const segments = [{ messageId: 'm1', durationSeconds: null }];
+  const wrapUp = () => screen.queryByRole('button', { name: 'Wrap up thinking' });
+
+  it('offers "Wrap up thinking" while the model thinks, and a press asks for it', () => {
+    const asked = vi.fn();
+    render(<ThinkingBlock segments={segments} thinking="Hmm." isStreaming onWrapUp={asked} />);
+
+    fireEvent.click(wrapUp()!);
+
+    expect(asked).toHaveBeenCalledTimes(1);
+    // The press hides nothing by itself: the stream does.
+    expect(wrapUp()).not.toBeNull();
+  });
+
+  it('offers nothing on a settled or reopened reply, or with nothing to press', () => {
+    const { rerender } = render(<ThinkingBlock segments={segments} thinking="Hmm." onWrapUp={vi.fn()} />);
+    expect(wrapUp()).toBeNull();
+    rerender(<ThinkingBlock segments={segments} thinking="Hmm." isStreaming onWrapUp={null} />);
+    expect(wrapUp()).toBeNull();
+  });
+
+  it('says on the fold that its thinking was wrapped up, and says nothing when it was not', () => {
+    const { rerender } = render(
+      <ThinkingBlock segments={[{ messageId: 'm1', durationSeconds: 3 }]} thinking="Hmm." wrappedUp />,
+    );
+    expect(screen.getByRole('button')).toHaveTextContent('Thought for 3 s · Thinking wrapped up');
+    rerender(<ThinkingBlock segments={[{ messageId: 'm1', durationSeconds: 3 }]} thinking="Hmm." />);
+    expect(screen.getByRole('button')).not.toHaveTextContent('wrapped up');
   });
 });

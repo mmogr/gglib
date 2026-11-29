@@ -14,6 +14,7 @@ import { arrivingPhase, modelShown, replyFacts } from '../../../readings/turnFig
 import { useThinkingTiming } from '../context/ThinkingTimingContext';
 import { useRunPreviews } from '../context/RunPreviewsContext';
 import { useThinkingLine } from '../context/ThinkingLineContext';
+import { useWrapUp } from '../context/WrapUpContext';
 import { settledWords, toolCallRows } from '../../ToolExecutionProgress';
 import { extractReasoningText } from '../../../utils/messages';
 import { replyImages, type GglibMessageCustom } from '../../../types/messages';
@@ -113,6 +114,7 @@ const ReplyFold: React.FC<{ segments: readonly SegmentLike[]; streamingId: strin
 }) => {
   const previews = useRunPreviews();
   const thinkingLine = useThinkingLine();
+  const wrapUp = useWrapUp();
   const parts = useMemo(() => segments.flatMap(partsOf), [segments]);
   const rows = useMemo(() => toolCallRows(parts), [parts]);
   // Each message's reasoning its own paragraphs.
@@ -126,6 +128,8 @@ const ReplyFold: React.FC<{ segments: readonly SegmentLike[]; streamingId: strin
       thinking={thinking}
       isStreaming={live}
       line={live ? thinkingLine : null}
+      wrappedUp={segments.some((s) => customOf(s)?.thinkingWrappedUp === true)}
+      onWrapUp={live ? wrapUp : null}
       defaultExpanded={!!streaming}
       toolCalls={rows.length}
     >
