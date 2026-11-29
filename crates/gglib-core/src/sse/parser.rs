@@ -114,7 +114,6 @@ pub(super) fn frame_json(data: &str) -> Result<serde_json::Value> {
         .map_err(|e| anyhow!("SSE frame JSON parse error: {e} — data: {data}"))
 }
 
-/// The [`LlmStreamEvent`]s one parsed `data:` frame carries, in stream
 /// The completion id a parsed `data:` frame carries: its top-level `id`,
 /// when that is a string that is not empty.
 ///
