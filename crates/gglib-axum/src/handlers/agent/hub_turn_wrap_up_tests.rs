@@ -24,10 +24,10 @@ use gglib_core::domain::agent::THINKING_WRAPPED_UP_KEY;
 
 const KEY: &str = "sk-this-machines-endpoint";
 const LOCAL: RunScope = RunScope::Local;
-const MARK: &str = "thinking_wrapped_up";
+pub(super) const MARK: &str = "thinking_wrapped_up";
 
 /// The frames run `id` has logged so far, read without waiting for its end.
-async fn so_far(state: &AppState, id: &str) -> Vec<Value> {
+pub(super) async fn so_far(state: &AppState, id: &str) -> Vec<Value> {
     let mut events = state.runs.events(&LOCAL, id, 0).unwrap();
     let mut logged = Vec::new();
     while let Ok(Some(RunEvent::Frame { data, .. })) = tokio::time::timeout(
@@ -42,7 +42,11 @@ async fn so_far(state: &AppState, id: &str) -> Vec<Value> {
 }
 
 /// Wait until run `id` has logged a frame `found` is true of.
-async fn until_logged(state: &AppState, id: &str, found: impl Fn(&Value) -> bool + Sync) {
+pub(super) async fn until_logged(
+    state: &AppState,
+    id: &str,
+    found: impl Fn(&Value) -> bool + Sync,
+) {
     let waited = tokio::time::timeout(Duration::from_secs(10), async {
         while !so_far(state, id).await.iter().any(&found) {
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -53,12 +57,12 @@ async fn until_logged(state: &AppState, id: &str, found: impl Fn(&Value) -> bool
 }
 
 /// Whether `frame` is an agent event of `kind`.
-fn agent(kind: &'static str) -> impl Fn(&Value) -> bool + Sync {
+pub(super) fn agent(kind: &'static str) -> impl Fn(&Value) -> bool + Sync {
     move |frame| frame["type"] == kind
 }
 
 /// Whether `frame` is a chunk whose delta has `key`.
-fn chunk_with(key: &'static str) -> impl Fn(&Value) -> bool + Sync {
+pub(super) fn chunk_with(key: &'static str) -> impl Fn(&Value) -> bool + Sync {
     move |frame| frame.pointer(&format!("/choices/0/delta/{key}")).is_some()
 }
 
@@ -94,6 +98,8 @@ async fn an_agent_run_asked_to_wrap_up_presses_once_and_goes_on_to_its_answer() 
     start(&d.state, LOCAL, "w1", turn(chat, "hi"), None)
         .await
         .unwrap();
+    // Told beforehand: before any thinking has arrived.
+    let before = d.state.runs.get(&LOCAL, "w1").unwrap();
     llama.holding().await;
     until_logged(&d.state, "w1", agent("reasoning_delta")).await;
 
@@ -126,6 +132,10 @@ async fn an_agent_run_asked_to_wrap_up_presses_once_and_goes_on_to_its_answer() 
     assert_pressed(&llama, &[1]);
     assert_eq!(marks(&logged), 1, "{logged:?}");
     assert_eq!(status(&d.state, &LOCAL, "w1"), RunStatus::Completed);
+    // Whether a press can work is one answer for the run's life: before its
+    // thinking, while it thinks, while it answers, and once it has ended.
+    let told = [&before, &asked, &again, &ended].map(|info| info.can_wrap_up);
+    assert_eq!(told, [true; 4]);
     // The mark is numbered: it moves `last_seq`, and a reader that comes back
     // from just before it is sent it first.
     assert_eq!(ended.last_seq as usize, logged.len());

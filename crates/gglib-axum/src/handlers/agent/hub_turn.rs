@@ -530,5 +530,8 @@ mod hub_turn_tests;
 #[path = "hub_turn_thinking_tests.rs"]
 mod hub_turn_thinking_tests;
 #[cfg(test)]
+#[path = "hub_turn_wrap_up_log_tests.rs"]
+mod hub_turn_wrap_up_log_tests;
+#[cfg(test)]
 #[path = "hub_turn_wrap_up_tests.rs"]
 mod hub_turn_wrap_up_tests;
