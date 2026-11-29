@@ -3,9 +3,10 @@
 //! it was made, then one that was stopped), the rows of a reply whose tool
 //! made an image, a device's turn, a turn with an image, the answer to the
 //! upload that image was sent by, a turn that turns thinking off
-//! (`hub_chats_thinking_tests` reads that one), and a branch with the change
+//! (`hub_chats_thinking_tests` reads that one), a branch with the change
 //! that made it and the turn that answers it (`hub_chats_branch_tests`, which
-//! also builds them).
+//! also builds them), and the rows of a reply whose thinking a person wrapped
+//! up, as the row writer saves them.
 
 use std::path::PathBuf;
 
@@ -15,7 +16,9 @@ use serde_json::json;
 use super::hub_chats_branch_tests as branch;
 use super::{HubChat, HubChatList, HubChatOpen, HubTurn};
 use crate::domain::Thinking;
-use crate::domain::agent::ToolCall;
+use crate::domain::agent::{
+    AgentEvent, THINKING_WRAPPED_UP_KEY, ToolCall, ToolResult, rows_from_frames,
+};
 use crate::domain::attachment::{AttachmentId, AttachmentInfo, AttachmentUpload};
 use crate::domain::branching::{ChatChange, ChatChanged};
 use crate::domain::chat::{Conversation, ConversationSettings, Message, MessageRole};
@@ -37,6 +40,9 @@ pub(super) struct Recorded {
     pub(super) answer_turn: HubTurn,
     /// A turn sent with Draw pressed and an image model chosen for it.
     image_model_turn: HubTurn,
+    /// The rows of a reply whose first step's thinking a person wrapped up.
+    /// Last, so every body recorded before it is where it was.
+    wrapped_up_reply: Vec<Message>,
 }
 
 /// The image the recorded chat carries: a 1280x720 PNG, as an upload answers
@@ -111,6 +117,77 @@ fn tool_reply() -> Vec<Message> {
             "2026-09-30 09:15:11",
         ),
     ]
+}
+
+/// The rows of a reply whose thinking a person wrapped up, as an opened chat
+/// carries them: the model thought, the person pressed, it called a tool,
+/// thought again and answered. The rows are what [`rows_from_frames`] makes
+/// of the frames such a run logs, given the ids and times a saved chat has,
+/// so the mark and its key are the row writer's and not written here. Only
+/// the step that was pressed carries the mark: its assistant row, which here
+/// has no words, since that step went on to call a tool.
+fn wrapped_up_reply() -> Vec<Message> {
+    let call = ToolCall {
+        id: "call-read-1".to_owned(),
+        name: "read_file".to_owned(),
+        arguments: json!({ "path": "Cargo.lock" }),
+    };
+    let events = [
+        AgentEvent::ReasoningDelta {
+            content: "Let me read the lockfile first.".to_owned(),
+        },
+        AgentEvent::ThinkingWrappedUp,
+        AgentEvent::ToolCallStart {
+            tool_call: call,
+            display_name: "Read File".to_owned(),
+            args_summary: Some("Cargo.lock".to_owned()),
+            server: Some("Files".to_owned()),
+        },
+        AgentEvent::ToolCallComplete {
+            tool_name: "read_file".to_owned(),
+            result: ToolResult::text("call-read-1", "serde 1.0.228", true),
+            wait_ms: 0,
+            execute_duration_ms: 3,
+            display_name: "Read File".to_owned(),
+            duration_display: "3ms".to_owned(),
+        },
+        AgentEvent::IterationComplete {
+            iteration: 1,
+            tool_calls: 1,
+        },
+        AgentEvent::ReasoningDelta {
+            content: "serde moved a minor version.".to_owned(),
+        },
+        AgentEvent::TextDelta {
+            content: "serde moved from 1.0.219 to 1.0.228.".to_owned(),
+        },
+        AgentEvent::FinalAnswer {
+            content: "serde moved from 1.0.219 to 1.0.228.".to_owned(),
+        },
+    ];
+    let frames: Vec<String> = events
+        .iter()
+        .map(|event| serde_json::to_string(event).expect("serialise a frame"))
+        .collect();
+    let saved = rows_from_frames(frames.iter().map(String::as_str), true, 12);
+    saved
+        .into_iter()
+        .zip(["09:16:02", "09:16:03", "09:16:05"])
+        .zip(47..)
+        .map(|((row, at), id)| {
+            assert!(row.images.is_empty(), "the recorded reply makes no image");
+            Message {
+                id,
+                conversation_id: row.conversation_id,
+                role: row.role,
+                content: row.content,
+                created_at: format!("2026-09-30 {at}"),
+                metadata: row.metadata,
+                images: Vec::new(),
+                origin_id: None,
+            }
+        })
+        .collect()
 }
 
 /// A turn on the recorded chat that says `content`, with no image and no
@@ -266,6 +343,7 @@ pub(super) fn recorded() -> Recorded {
             image_model: Some(7),
             ..turn("Draw a red dot.")
         },
+        wrapped_up_reply: wrapped_up_reply(),
     }
 }
 
@@ -300,6 +378,30 @@ fn every_recorded_body_decodes_back_to_its_value() {
         serde_json::to_value(decoded).unwrap(),
         serde_json::to_value(recorded()).unwrap()
     );
+}
+
+/// The recorded wrapped-up reply is three rows, the step that was pressed,
+/// its tool's answer and the reply's answer, and only the pressed step's row
+/// carries the mark.
+#[test]
+fn only_the_wrapped_up_steps_row_carries_the_mark() {
+    let rows = recorded().wrapped_up_reply;
+    let roles: Vec<MessageRole> = rows.iter().map(|row| row.role).collect();
+    assert_eq!(
+        roles,
+        [
+            MessageRole::Assistant,
+            MessageRole::Tool,
+            MessageRole::Assistant
+        ]
+    );
+    let marks: Vec<Option<&serde_json::Value>> = rows
+        .iter()
+        .map(|row| row.metadata.as_ref()?.get(THINKING_WRAPPED_UP_KEY))
+        .collect();
+    assert_eq!(marks, [Some(&json!(true)), None, None]);
+    assert!(rows[0].content.is_empty());
+    assert_eq!(rows[2].content, "serde moved from 1.0.219 to 1.0.228.");
 }
 
 /// A chat with nothing to say of its model or a live run leaves the keys
