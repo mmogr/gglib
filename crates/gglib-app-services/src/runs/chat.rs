@@ -12,7 +12,8 @@
 //! answer text or a tool call is logged in the step that forgets the run's
 //! thinking line, and once a payload is logged its reasoning feeds that
 //! line. A payload with no choice (a usage total, an error) says nothing of
-//! the thinking and is not read.
+//! the thinking and is not read. A payload's completion id, when it carries
+//! one, is kept as the newest ([`completion_id`]) before it is logged.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,7 +22,7 @@ use async_trait::async_trait;
 use futures_util::StreamExt as _;
 use gglib_core::domain::agent::LlmStreamEvent;
 use gglib_core::domain::runs::RunError;
-use gglib_core::sse::{DataFrames, events_of};
+use gglib_core::sse::{DataFrames, completion_id, events_of};
 use gglib_proxy::models::ErrorResponse;
 use serde_json::Value;
 
@@ -144,6 +145,9 @@ async fn read_reply(
                 return Ok(());
             }
             let parsed: Option<Value> = serde_json::from_str(&data).ok();
+            if let Some(id) = parsed.as_ref().and_then(completion_id) {
+                log.completion(id);
+            }
             let failure = parsed.as_ref().and_then(in_stream_error);
             let events = parsed.as_ref().map(reply_events).unwrap_or_default();
             let ends = events.iter().any(LlmStreamEvent::ends_thinking);

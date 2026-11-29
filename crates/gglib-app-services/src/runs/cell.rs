@@ -16,6 +16,10 @@
 //! logged, only the newest, and forgotten under the lock that logs the frame
 //! that ends its stretch of thinking, so no reader is handed a line after
 //! that frame.
+//!
+//! Beside it the cell keeps whether a stretch of thinking is live, from the
+//! first piece of thinking to that same frame, and the completion id of the
+//! newest frame read: what a press that ends the thinking names.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -76,6 +80,18 @@ pub(super) struct Preview {
     pub(super) data: Arc<str>,
 }
 
+/// Where the reply's thinking stands, for a press that would end it: whether
+/// a stretch is live, and the reply it is in.
+#[derive(Default)]
+struct Stretch {
+    /// Thinking text has arrived and no frame starting answer text or a
+    /// tool call has been logged since.
+    live: bool,
+    /// The completion id of the newest frame read: llama-server's id for the
+    /// reply being written.
+    reply: Option<Arc<str>>,
+}
+
 /// A run's latest thinking line: which set it was, and its JSON.
 #[derive(Clone)]
 pub(super) struct Thinking {
@@ -105,6 +121,8 @@ struct State {
     thinking: Option<Thinking>,
     /// How many thinking lines have been set.
     thinkings: u64,
+    /// Where the thinking stands, for a press that would end it.
+    stretch: Stretch,
 }
 
 pub(super) struct RunCell {
@@ -163,6 +181,7 @@ impl RunCell {
                 previews: 0,
                 thinking: None,
                 thinkings: 0,
+                stretch: Stretch::default(),
             }),
             changed: watch::Sender::new(0),
             clock,
@@ -307,6 +326,7 @@ impl RunCell {
         }
         if ends_thinking {
             state.thinking = None;
+            state.stretch.live = false;
         }
         drop(state);
         self.wake();
@@ -352,9 +372,28 @@ impl RunCell {
         self.wake();
     }
 
+    /// Thinking text has arrived, in a frame already logged: a stretch is
+    /// live until the frame that starts answer text or a tool call. Ignored
+    /// once the run has ended.
+    pub(crate) fn thought(&self) {
+        let mut state = self.lock();
+        if !state.info.status.is_terminal() {
+            state.stretch.live = true;
+        }
+    }
+
+    /// Keep `id` as the completion id of the newest frame read.
+    pub(crate) fn completion(&self, id: &str) {
+        let mut state = self.lock();
+        if state.stretch.reply.as_deref() != Some(id) {
+            state.stretch.reply = Some(Arc::from(id));
+        }
+    }
+
     fn end(state: &mut State, status: RunStatus, error: Option<RunError>, now: u64) {
         state.preview = None;
         state.thinking = None;
+        state.stretch.live = false;
         state.info.status = status;
         state.info.error = error;
         state.info.finished_at_ms = Some(now);

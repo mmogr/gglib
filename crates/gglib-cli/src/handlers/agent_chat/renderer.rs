@@ -131,10 +131,11 @@ pub(crate) fn render_event(event: &AgentEvent, verbose: bool, quiet: bool, had_t
         AgentEvent::PromptProgress { .. }
         | AgentEvent::TurnUsage(_)
         | AgentEvent::ToolPreview { .. }
+        | AgentEvent::CompletionId { .. }
         | AgentEvent::ToolCallWriting(_)
         | AgentEvent::ToolCallComplete { .. } => {
-            // Pre-fill progress, a tool's preview frame and how far a call
-            // has been written: not shown in the CLI. A turn's usage is
+            // Pre-fill progress, a tool's preview frame, a reply's completion
+            // id and how far a call has been written: not shown in the CLI. A turn's usage is
             // shown once its reply is, as its figure line (`figure_line`,
             // printed by the drain). A finished tool's line is the drain's
             // too, which finds the links of its images first (`tool_line`).

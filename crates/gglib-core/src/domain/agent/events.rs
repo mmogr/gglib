@@ -24,8 +24,9 @@ use super::turn_usage::TurnUsage;
 ///
 /// Read back from a run's logged frames by a client of the daemon's door
 /// (`gglib chat`), which renders them as its own loop's. A
-/// [`ToolPreview`](AgentEvent::ToolPreview) is never logged, so it is never
-/// read back.
+/// [`ToolPreview`](AgentEvent::ToolPreview) and
+/// [`CompletionId`](AgentEvent::CompletionId) are never logged, so they are
+/// never read back.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AgentEvent {
@@ -150,6 +151,18 @@ pub enum AgentEvent {
         /// a reader words from the fields above.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         said: Option<String>,
+    },
+
+    /// The completion the reply's next frames belong to, as
+    /// [`LlmStreamEvent::CompletionId`] reads it: what a press that ends the
+    /// reply's thinking names.
+    ///
+    /// **Never logged.** A run keeps the newest beside its log, and a saved
+    /// chat never holds one.
+    #[serde(skip_deserializing)]
+    CompletionId {
+        /// llama-server's id for the reply.
+        id: String,
     },
 
     /// One full LLM→tool-execution cycle has completed.
@@ -325,6 +338,18 @@ pub enum LlmStreamEvent {
         /// reused", which is a real measurement, while `None` means "not
         /// reported" and must not be counted as a cache miss.
         cached_tokens: Option<u32>,
+    },
+
+    /// The completion the frames that follow belong to: llama-server's `id`
+    /// for this reply, read from the frame ([`crate::sse::completion_id`]).
+    ///
+    /// Sent by [`crate::sse::SseStreamDecoder::feed_bytes`] before the first
+    /// frame that carries an id, and again before each frame whose id is a
+    /// new one, so the newest is always the id of the newest frame read. A
+    /// frame with no id keeps the one before it. Never on the wire.
+    CompletionId {
+        /// The id, as the frame carries it.
+        id: String,
     },
 
     /// How long the model spent writing: from the first generated token's

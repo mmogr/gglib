@@ -8,4 +8,4 @@ pub mod parser;
 pub use decoder::{SseItem, SseStreamDecoder};
 pub use encoder::{DONE_SENTINEL, SseEncoder};
 pub use frames::{DataFrames, Event};
-pub use parser::events_of;
+pub use parser::{completion_id, events_of};

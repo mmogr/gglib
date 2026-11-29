@@ -117,6 +117,9 @@ pub(super) fn settle_folder(
 /// call's own completion (`RunLog::append_completing`); another call
 /// finishing leaves it in place.
 ///
+/// A reply's completion id is not logged either: it is kept as the newest
+/// (`RunLog::completion`), for a press that ends the reply's thinking.
+///
 /// Each `reasoning_delta` is logged as it is, then handed to the run's
 /// thinking line (`RunLog::reasoning`), and the event that starts answer
 /// text or a tool call ([`AgentEvent::ends_thinking`]) is logged in the
@@ -156,6 +159,10 @@ pub(super) async fn work(
             } = &event
             {
                 log.preview(tool_call_id, preview);
+                continue;
+            }
+            if let AgentEvent::CompletionId { id } = &event {
+                log.completion(id);
                 continue;
             }
             made_by.stamp(&mut event);

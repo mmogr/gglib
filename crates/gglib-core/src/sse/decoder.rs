@@ -17,7 +17,7 @@ use tracing::debug;
 use crate::LlmStreamEvent;
 
 use super::frames::Lines;
-use super::parser::{events_of, frame_json};
+use super::parser::{completion_id, events_of, frame_json};
 
 /// One line of an SSE stream that says something, as
 /// [`SseStreamDecoder::feed_frames`] reads it.
@@ -61,6 +61,9 @@ pub struct SseStreamDecoder {
     /// [`LlmStreamEvent::Done`], so the `[DONE]` sentinel doesn't generate a
     /// duplicate.
     done_sent: bool,
+    /// The completion id [`Self::feed_bytes`] last gave as a
+    /// [`LlmStreamEvent::CompletionId`].
+    completion: Option<String>,
 }
 
 impl SseStreamDecoder {
@@ -133,7 +136,8 @@ impl SseStreamDecoder {
     ///   must not feed any further chunks once this flag is `true`.
     ///
     /// A `[DONE]` with no finish reason before it gives a fallback `Done` that
-    /// carries none.
+    /// carries none. A frame whose completion id is not the one last given
+    /// is preceded by a [`LlmStreamEvent::CompletionId`] with it.
     pub fn feed_bytes(&mut self, bytes: &[u8]) -> (Vec<Result<LlmStreamEvent>>, bool) {
         let (items, stop) = self.feed_frames(bytes);
         let mut events = Vec::new();
@@ -156,7 +160,17 @@ impl SseStreamDecoder {
                     }
                     self.done_sent = true;
                 }
-                Ok(SseItem::Data { events: parsed, .. }) => {
+                Ok(SseItem::Data {
+                    value,
+                    events: parsed,
+                    ..
+                }) => {
+                    if let Some(id) = completion_id(&value)
+                        && self.completion.as_deref() != Some(id)
+                    {
+                        self.completion = Some(id.to_owned());
+                        events.push(Ok(LlmStreamEvent::CompletionId { id: id.to_owned() }));
+                    }
                     for event in parsed {
                         // An inline upstream error ends the turn as a `Done`
                         // does, so `finish()` appends no fallback after it.

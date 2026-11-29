@@ -89,6 +89,13 @@ impl RunLog {
         if let Some(line) = line {
             self.cell.thinking(thinking_data(&line));
         }
+        self.cell.thought();
+    }
+
+    /// Keep `id` as the completion id of the newest frame read: the reply a
+    /// press that ends the thinking names. Never logged.
+    pub fn completion(&self, id: &str) {
+        self.cell.completion(id);
     }
 
     /// Log the event that starts answer text or a tool call, which ends the

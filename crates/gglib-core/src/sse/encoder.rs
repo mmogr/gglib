@@ -120,6 +120,7 @@ impl SseEncoder {
             | LlmStreamEvent::PromptProgress { .. }
             | LlmStreamEvent::Usage { .. }
             | LlmStreamEvent::WritingTime { .. }
+            | LlmStreamEvent::CompletionId { .. }
             | LlmStreamEvent::UpstreamError { .. } => None,
         }
     }

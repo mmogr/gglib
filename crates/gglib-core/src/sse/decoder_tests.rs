@@ -208,8 +208,22 @@ fn a_recorded_llama_server_stream_decodes_end_to_end() {
             _ => None,
         })
         .collect();
+    // The reply's one completion id comes first, once, as its frames carry
+    // it; the frames' own events follow, progress first.
+    let ids: Vec<&str> = events
+        .iter()
+        .filter_map(|e| match e {
+            LlmStreamEvent::CompletionId { id } => Some(id.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(ids, ["<redacted>"], "{events:?}");
     assert!(
-        matches!(events.first(), Some(LlmStreamEvent::PromptProgress { .. })),
+        matches!(events.first(), Some(LlmStreamEvent::CompletionId { .. })),
+        "{events:?}"
+    );
+    assert!(
+        matches!(events.get(1), Some(LlmStreamEvent::PromptProgress { .. })),
         "{events:?}"
     );
     // The same frames as the committed body's own JSON has them, read
@@ -275,4 +289,42 @@ fn a_recorded_llama_server_stream_decodes_end_to_end() {
         Some(number(&raw["prompt_tokens_details"]["cached_tokens"])),
     );
     assert_eq!(usage, Some(raw_usage), "{events:?}");
+}
+
+/// A frame's completion id is given before its events, once per id: again
+/// only when a frame carries a new one, as a re-issued turn or the proxy's
+/// own first frame does. A frame with no id keeps the one before it, and an
+/// empty id is none.
+#[test]
+fn a_completion_id_is_given_when_it_first_comes_and_when_it_changes() {
+    let mut dec = SseStreamDecoder::default();
+    let body = concat!(
+        "data: {\"id\":\"chatcmpl-minted\",\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n",
+        "data: {\"id\":\"chatcmpl-llama\",\"choices\":[{\"delta\":{\"reasoning_content\":\"a\"}}]}\n\n",
+        "data: {\"id\":\"chatcmpl-llama\",\"choices\":[{\"delta\":{\"reasoning_content\":\"b\"}}]}\n\n",
+        "data: {\"choices\":[{\"delta\":{\"content\":\"c\"}}]}\n\n",
+        "data: {\"id\":\"\",\"choices\":[{\"delta\":{\"content\":\"d\"}}]}\n\n",
+        "data: {\"id\":\"chatcmpl-again\",\"choices\":[{\"delta\":{\"content\":\"e\"}}]}\n\n",
+    );
+    let (events, _) = collect_all(&mut dec, body);
+    let id = |id: &str| LlmStreamEvent::CompletionId { id: id.to_owned() };
+    let reasoning = |c: &str| LlmStreamEvent::ReasoningDelta {
+        content: c.to_owned(),
+    };
+    let text = |c: &str| LlmStreamEvent::TextDelta {
+        content: c.to_owned(),
+    };
+    assert_eq!(
+        events,
+        [
+            id("chatcmpl-minted"),
+            id("chatcmpl-llama"),
+            reasoning("a"),
+            reasoning("b"),
+            text("c"),
+            text("d"),
+            id("chatcmpl-again"),
+            text("e"),
+        ]
+    );
 }
