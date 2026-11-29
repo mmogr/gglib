@@ -155,3 +155,23 @@ async fn a_draw_line_asks_the_switch_and_other_words_after_it_describe() {
         Line::Send { .. }
     ));
 }
+
+/// A chat has no key or command that wraps up a run's thinking (that is
+/// `gglib run wrap-up`): a line that names it is a message, the help names
+/// none, and Ctrl+C is still the help's immediate cancel.
+#[tokio::test]
+async fn wrapping_up_thinking_is_no_command_in_a_chat() {
+    use crate::handlers::agent_chat::repl::REPL_HELP;
+
+    let (service, _) = service();
+    let (mut images, _) = attached(&service, &[], true).await.unwrap();
+
+    for typed in ["/wrap-up", "/wrapup", "/wrap"] {
+        assert!(
+            matches!(read(typed, &mut images).await, Line::Send { .. }),
+            "{typed}"
+        );
+    }
+    assert!(!REPL_HELP.to_lowercase().contains("wrap"), "{REPL_HELP}");
+    assert!(REPL_HELP.contains("Ctrl+C    cancel the current agent response"));
+}
