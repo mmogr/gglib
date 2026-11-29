@@ -43,6 +43,11 @@ impl FakeRuns {
             .map(|(_, s)| s.clone())
             .collect()
     }
+
+    /// The calls the proxy made, by name, in order.
+    pub(crate) fn verbs(&self) -> Vec<&'static str> {
+        self.calls.lock().unwrap().iter().map(|(v, _)| *v).collect()
+    }
 }
 
 /// The run every call answers with.
