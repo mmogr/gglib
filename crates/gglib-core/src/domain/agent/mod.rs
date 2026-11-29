@@ -37,8 +37,9 @@ pub use openai_history::{
     parse_openai_messages,
 };
 pub use replay::{
-    INCOMPLETE_KEY, MADE_KEYS, MadeKeys, THINKING_DURATION_KEY, THINKING_KEY, UNFINISHED_TOOL_CALL,
-    fill_made_rate, rows_from_frames, rows_from_timed_frames,
+    INCOMPLETE_KEY, MADE_KEYS, MadeKeys, THINKING_DURATION_KEY, THINKING_KEY,
+    THINKING_WRAPPED_UP_KEY, UNFINISHED_TOOL_CALL, fill_made_rate, rows_from_frames,
+    rows_from_timed_frames,
 };
 pub use stagnation::StagnationDetector;
 pub use thinking_line::ThinkingLine;

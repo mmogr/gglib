@@ -156,6 +156,36 @@ async fn the_press_reaches_the_models_server_and_its_answer_comes_back_unchanged
     }
 }
 
+/// A press llama-server takes is counted once in the model's row of the
+/// dashboard's defect counts, where a loop guard trip is; one it does not
+/// take is not counted.
+#[tokio::test]
+async fn a_taken_press_is_counted_once_where_a_loop_guard_trip_is() {
+    let server = standin().await;
+    let runtime = Arc::new(Servers::running(&[(1, "alpha", server.port)]));
+    let proxy = proxy(runtime, ProxyAccessConfig::default()).await;
+    let counted = || async {
+        let status: Value = reqwest::get(format!("{}/v1/gglib/proxy/status", proxy.base))
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        status["per_model_defects"]["alpha"]["thinking_wrapped_up"].as_u64()
+    };
+
+    server.answer(
+        200,
+        r#"{"success":false,"message":"no active completion for this id"}"#,
+    );
+    press(&proxy.base, &pressing("alpha"), None).await;
+    assert_eq!(counted().await.unwrap_or(0), 0);
+
+    server.answer(200, r#"{"success":true}"#);
+    press(&proxy.base, &pressing("alpha"), None).await;
+    assert_eq!(counted().await, Some(1));
+}
+
 /// With two models running, the press reaches the server of the one it
 /// names, the one outside the primary slot included; the other hears
 /// nothing.

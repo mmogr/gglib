@@ -109,6 +109,8 @@ pub(super) struct ModelDefectCounts {
     pub(super) repeats_not_evaluated: u64,
     #[serde(default)]
     pub(super) repeats_rescued: u64,
+    #[serde(default)]
+    pub(super) thinking_wrapped_up: u64,
 }
 
 impl ModelDefectCounts {
@@ -128,6 +130,9 @@ impl ModelDefectCounts {
     /// sparse enough not to bury anything.
     pub(super) const fn is_clean(&self) -> bool {
         self.loop_guard_trips == 0
+            // Not a defect: a person ended the thinking. Still something a
+            // person reading this model's row wants to see.
+            && self.thinking_wrapped_up == 0
             // The agent path's trips, but not its `agent_guard_scanned`:
             // that is a denominator, like `requests`, and a model whose only
             // agent signal is turns the guard looked at and passed has

@@ -12,7 +12,8 @@ export const countOf = (n: number, noun: string): string =>
  * `requests` and `agent_guard_scanned` are denominators, so a model with
  * nothing but those has nothing to say. The three repeat counters are not
  * faults and still count, because a model whose only signal is going in
- * circles is exactly the one to look at.
+ * circles is exactly the one to look at; so does a reply whose thinking a
+ * person wrapped up.
  */
 export const hasSignal = (c: ModelDefectCounts): boolean =>
   [
@@ -27,6 +28,7 @@ export const hasSignal = (c: ModelDefectCounts): boolean =>
     c.identical_result_repeats,
     c.repeats_not_evaluated,
     c.repeats_rescued,
+    c.thinking_wrapped_up,
   ].some((n) => n > 0);
 
 /** One label/value row; `nested` indents it under the row it is part of. */
@@ -97,6 +99,7 @@ export const ModelSignalsCard: FC<{ model: string; counts: ModelDefectCounts }> 
           )}
         </>
       )}
+      {c.thinking_wrapped_up > 0 && <Row label="Thinking wrapped up" value={formatCount(c.thinking_wrapped_up)} />}
       {c.agent_guard_trips > 0 && (
         <>
           <Row

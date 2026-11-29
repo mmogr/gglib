@@ -18,8 +18,10 @@
 //! press, a model not running here, and a model the in-process engine serves,
 //! which runs no llama-server.
 //!
-//! Nothing here logs a request body or a reply's text: only the model's name
-//! and the id.
+//! A press llama-server took is one log line and one count in the model's
+//! row of the dashboard's defect counts (`thinking_wrapped_up`), where a loop
+//! guard trip's are. Nothing here logs a request body or a reply's text:
+//! only the model's name and the id.
 
 use std::time::Duration;
 
@@ -104,17 +106,23 @@ pub(crate) async fn control(
     let Some(press) = Press::read(&body) else {
         return refusal::invalid(NOT_A_PRESS);
     };
-    let port = match server_of(&state, &press.model).await {
-        Ok(port) => port,
+    let (port, model) = match server_of(&state, &press.model).await {
+        Ok(found) => found,
         Err(refused) => return refused,
     };
-    tracing::debug!(model = %press.model, id = %press.id, "a press to end a reply's thinking");
-    hand_over(&state.client, port, &press).await
+    let (answer, taken) = hand_over(&state.client, port, &press).await;
+    if taken {
+        tracing::info!(model = %model, id = %press.id, "a person wrapped up a reply's thinking");
+        state.dashboard.metrics.record_thinking_wrapped_up(&model);
+    } else {
+        tracing::debug!(model = %model, id = %press.id, "a press to end a reply's thinking was not taken");
+    }
+    answer
 }
 
 /// The port of the llama-server running the model `named`, as a chat request
-/// would name it, or the refusal when there is none.
-async fn server_of(state: &AppState, named: &str) -> Result<u16, Response> {
+/// would name it, and the model's name, or the refusal when there is none.
+async fn server_of(state: &AppState, named: &str) -> Result<(u16, String), Response> {
     let settings = state.settings.get().await;
     let profiles = settings.inference_profiles.as_deref().unwrap_or_default();
     let catalog = state.catalog_port.as_ref();
@@ -135,7 +143,7 @@ async fn server_of(state: &AppState, named: &str) -> Result<u16, Response> {
         .iter()
         .find(|server| server.model_id == i64::from(model.id));
     if let Some(server) = listed.filter(|server| server.runtime == RuntimeKind::Llama) {
-        return Ok(server.port);
+        return Ok((server.port, model.name));
     }
     // A model served with no server listed for it is the in-process
     // engine's: the runtime names it as the one it serves. One listed on
@@ -169,9 +177,9 @@ async fn server_of(state: &AppState, named: &str) -> Result<u16, Response> {
     })
 }
 
-/// Send the press to the llama-server on `port`, and answer with what it
-/// answered.
-async fn hand_over(client: &reqwest::Client, port: u16, press: &Press) -> Response {
+/// Send the press to the llama-server on `port`: the answer to give, as it
+/// answered, and whether it took the press (200 `{"success": true}`).
+async fn hand_over(client: &reqwest::Client, port: u16, press: &Press) -> (Response, bool) {
     let forwarded = Forwarded {
         id: &press.id,
         action: &press.action,
@@ -183,15 +191,19 @@ async fn hand_over(client: &reqwest::Client, port: u16, press: &Press) -> Respon
         .send()
         .await;
     let Ok(answer) = sent else {
-        return upstream_failed("The model's server could not be reached to end its thinking.");
+        let words = "The model's server could not be reached to end its thinking.";
+        return (upstream_failed(words), false);
     };
     let status = answer.status();
     let Ok(bytes) = answer.bytes().await else {
-        return upstream_failed("The model's server broke off its answer to the press.");
+        let words = "The model's server broke off its answer to the press.";
+        return (upstream_failed(words), false);
     };
-    if serde_json::from_slice::<Value>(&bytes).is_err() {
-        return upstream_failed("The model's server answered the press with something not JSON.");
-    }
+    let Ok(said) = serde_json::from_slice::<Value>(&bytes) else {
+        let words = "The model's server answered the press with something not JSON.";
+        return (upstream_failed(words), false);
+    };
+    let taken = status.is_success() && said.get("success") == Some(&Value::Bool(true));
     let mut response = Response::new(Body::from(bytes));
     *response.status_mut() =
         StatusCode::from_u16(status.as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
@@ -199,7 +211,7 @@ async fn hand_over(client: &reqwest::Client, port: u16, press: &Press) -> Respon
         header::CONTENT_TYPE,
         header::HeaderValue::from_static("application/json"),
     );
-    response
+    (response, taken)
 }
 
 /// 502 `upstream_error`, in `message`'s fixed words.

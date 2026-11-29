@@ -11,6 +11,9 @@
 //! its result made. Each saved call keeps the name its start showed it by
 //! and the MCP server it went to, beside the call in `tool_calls`.
 //!
+//! A turn whose thinking a person wrapped up (it logged `thinking_wrapped_up`)
+//! has its assistant row say so ([`THINKING_WRAPPED_UP_KEY`]).
+//!
 //! Only the fields read here are parsed, so a frame this does not know is
 //! skipped rather than failing the whole transcript.
 
@@ -71,6 +74,13 @@ pub struct MadeKeys {
     pub trimmed_messages: &'static str,
 }
 
+/// The metadata key set to `true` on an assistant row whose thinking a person
+/// wrapped up.
+///
+/// Its turn logged `thinking_wrapped_up`, and the chat page says so on the
+/// row's thinking fold. Absent on a row that was not wrapped up.
+pub const THINKING_WRAPPED_UP_KEY: &str = "thinkingWrappedUp";
+
 /// The metadata key set to `true` on the last assistant row of a reply that
 /// did not finish: its run was cancelled or failed.
 pub const INCOMPLETE_KEY: &str = "incomplete";
@@ -104,6 +114,7 @@ enum Logged {
     FinalAnswer {
         content: String,
     },
+    ThinkingWrappedUp,
     #[serde(other)]
     Other,
 }
@@ -129,6 +140,8 @@ struct Turn {
     reasoned: Option<(u64, u64)>,
     /// How it was made, when its stream ended and said.
     usage: Option<TurnUsage>,
+    /// Whether a person wrapped up its thinking.
+    wrapped_up: bool,
 }
 
 impl Turn {
@@ -162,6 +175,9 @@ impl Turn {
         }
         if let Some(usage) = self.usage.take() {
             set_made(&mut row, usage);
+        }
+        if self.wrapped_up {
+            set(&mut row, THINKING_WRAPPED_UP_KEY, Value::Bool(true));
         }
         rows.push(row);
         for Started {
@@ -329,6 +345,7 @@ pub fn rows_from_timed_frames<'a>(
             Logged::ToolCallStart(started) => turn.calls.push(started),
             Logged::ToolCallComplete { result } => turn.results.push(result),
             Logged::TurnUsage(usage) => turn.usage = Some(usage),
+            Logged::ThinkingWrappedUp => turn.wrapped_up = true,
             Logged::IterationComplete {} => {
                 std::mem::take(&mut turn).into_rows(conversation_id, &mut rows);
             }

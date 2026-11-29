@@ -15,10 +15,12 @@ use super::hub_turn_endpoint_tests::{frames, status};
 use super::hub_turn_tests::turn;
 use super::start;
 use crate::handlers::agent::endpoint_fixture::{Daemon, NAME, daemon};
+use crate::handlers::agent::run_fixture::saved;
 use crate::handlers::agent::thinking_llama::{
     CALLED_TOOL, ThinkingLlama, reply_id, thinking_llama, thinking_llama_that_calls,
 };
 use crate::state::AppState;
+use gglib_core::domain::agent::THINKING_WRAPPED_UP_KEY;
 
 const KEY: &str = "sk-this-machines-endpoint";
 const LOCAL: RunScope = RunScope::Local;
@@ -105,11 +107,40 @@ async fn an_agent_run_asked_to_wrap_up_presses_once_and_goes_on_to_its_answer() 
     assert_eq!(again.status, RunStatus::InProgress);
     llama.finish();
     let logged = frames(&d.state, &LOCAL, "w1").await;
+    let ledger = d.dashboard(Some(KEY)).await;
+    let ended = d.state.runs.get(&LOCAL, "w1").unwrap();
+    let at = logged.iter().position(|f| f["type"] == MARK).unwrap();
+    let mut from = d
+        .state
+        .runs
+        .events(&LOCAL, "w1", u32::try_from(at).unwrap())
+        .unwrap();
+    let first = futures_util::StreamExt::next(&mut from).await;
+    let saved = saved(&d.state, chat).await;
     d.stop().await;
 
     assert_pressed(&llama, &[1]);
     assert_eq!(marks(&logged), 1, "{logged:?}");
     assert_eq!(status(&d.state, &LOCAL, "w1"), RunStatus::Completed);
+    // The mark is numbered: it moves `last_seq`, and a reader that comes back
+    // from just before it is sent it first.
+    assert_eq!(ended.last_seq as usize, logged.len());
+    assert!(
+        matches!(&first, Some(RunEvent::Frame { seq, data }) if *seq as usize == at + 1 && data.contains(MARK)),
+        "{first:?}"
+    );
+    // One count, in the model's row, where a loop guard trip's is.
+    assert_eq!(
+        ledger["per_model_defects"][NAME]["thinking_wrapped_up"].as_u64(),
+        Some(1),
+        "{ledger}"
+    );
+    // Saved with the reply, on the row whose thinking was wrapped up.
+    let marked: Vec<_> = saved
+        .iter()
+        .filter_map(|m| m.metadata.as_ref()?.get(THINKING_WRAPPED_UP_KEY))
+        .collect();
+    assert_eq!(marked, [&Value::Bool(true)], "{saved:?}");
     let chats = llama.chats();
     assert_eq!(chats[0].body["reasoning_control"], json!(true), "{chats:?}");
 }
@@ -233,9 +264,12 @@ async fn a_press_not_taken_adds_no_mark_and_may_be_sent_again() {
     llama.release();
     llama.finish();
     let ended = frames(&d.state, &LOCAL, "n1").await;
+    let ledger = d.dashboard(None).await;
     d.stop().await;
 
     assert_eq!(marks(&logged), 0, "{logged:?}");
     assert_eq!(marks(&ended), 0, "{ended:?}");
+    let counted = ledger["per_model_defects"][NAME]["thinking_wrapped_up"].as_u64();
+    assert_eq!(counted.unwrap_or(0), 0, "{ledger}");
     assert_eq!(status(&d.state, &LOCAL, "n1"), RunStatus::Completed);
 }
