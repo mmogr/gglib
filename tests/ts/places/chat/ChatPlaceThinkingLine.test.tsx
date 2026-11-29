@@ -89,13 +89,10 @@ describe('ChatPlace, the thinking line', () => {
     return user;
   }
 
-  it('says the newest line after the seconds once the fold is closed, and none while it is open', async () => {
+  it('says the newest line after the seconds on the fold, closed as it starts, and none once it is opened', async () => {
     const user = await thinking();
     feed({ type: 'thinking', line: FIRST });
-    expect(fold()).toHaveAttribute('aria-expanded', 'true');
-    expect(fold()).not.toHaveTextContent(FIRST);
-
-    await user.click(fold());
+    expect(fold()).toHaveAttribute('aria-expanded', 'false');
     await waitFor(() => expect(fold()).toHaveTextContent(new RegExp(`^Thinking….* · ${FIRST}$`)));
     feed({ type: 'thinking', line: SECOND });
     await waitFor(() => expect(fold()).toHaveTextContent(new RegExp(` · ${SECOND}$`)));
@@ -107,8 +104,7 @@ describe('ChatPlace, the thinking line', () => {
   });
 
   it('drops the line when the answer starts', async () => {
-    const user = await thinking();
-    await user.click(fold());
+    await thinking();
     feed({ type: 'thinking', line: FIRST });
     await waitFor(() => expect(fold()).toHaveTextContent(FIRST));
 

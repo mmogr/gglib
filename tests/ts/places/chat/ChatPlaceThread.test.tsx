@@ -248,9 +248,9 @@ describe('ChatPlace, the thread', () => {
       'Thought for 19 s · 1 tool call',
       fold.textContent,
     ]);
-    expect(fold).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByText('Read the plist first.')).toBeVisible();
-    expect(screen.getByText('It says KeepAlive.')).toBeVisible();
+    expect(fold).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText('Read the plist first.')).not.toBeVisible();
+    expect(screen.getByText('It says KeepAlive.')).not.toBeVisible();
   });
 
   it("between a reply's tool rounds, shows the next round's wait in the daemon's words, never an error", async () => {
@@ -271,13 +271,17 @@ describe('ChatPlace, the thread', () => {
     expect(screen.getByTestId('toasts')).toBeEmptyDOMElement();
   });
 
-  it('keeps the fold live and open while the reply thinks', async () => {
+  it('keeps the fold live and closed while the reply thinks, its thinking a press away', async () => {
     secondQuestion();
     fixture.runs = [agentRun('r1', 1, 'in_progress')];
     fixture.frames.r1 = [{ type: 'reasoning_delta', content: 'Looking at the plist.' }];
     renderLocal();
 
     const fold = await screen.findByRole('button', { name: /^Thinking…/ });
+    expect(fold).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText('Looking at the plist.')).not.toBeVisible();
+
+    fireEvent.click(fold);
     expect(fold).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText('Looking at the plist.')).toBeVisible();
   });
@@ -393,8 +397,7 @@ describe('ChatPlace, a reply\'s tool calls', () => {
     emit({ type: 'reasoning_delta', content: 'Looking at the plist.' });
 
     const fold = await screen.findByRole('button', { name: /^Thinking…/ });
-    expect(fold).toHaveAttribute('aria-expanded', 'true');
-    await user.click(fold);
+    expect(fold).toHaveAttribute('aria-expanded', 'false');
     await user.click(fold);
     expect(fold).toHaveAttribute('aria-expanded', 'true');
 
@@ -402,7 +405,7 @@ describe('ChatPlace, a reply\'s tool calls', () => {
     fixture.rows[1].push({ ...savedExchange()[1], metadata: { thinking: 'Looking at the plist.', thinkingDurationSeconds: 3 } });
     feed({ type: 'end', info: agentRun('r1', 1, 'completed') });
 
-    // Closed by default once it has arrived; open, as the person left it.
+    // Closed unless chosen, arriving and arrived; open, as the person left it.
     const done = await screen.findByRole('button', { name: 'Thought for 3 s' });
     expect(done).toHaveAttribute('aria-expanded', 'true');
   });
@@ -413,6 +416,7 @@ describe('ChatPlace, a reply\'s tool calls', () => {
     await screen.findByText('What does KeepAlive do?');
     start('c1');
     start('c2');
+    fireEvent.click(await screen.findByRole('button', { name: '2 tool calls' }));
     const calls = await screen.findByRole('list', { name: 'Tool calls' });
     const live = () => document.querySelector('[aria-live="polite"]');
     await waitFor(() => expect(live()).toBeInTheDocument());
@@ -456,6 +460,7 @@ describe('ChatPlace, a reply\'s tool calls', () => {
     await screen.findByText('What does KeepAlive do?');
     start('c1', { path: 'job.plist' });
 
+    await user.click(await screen.findByRole('button', { name: '1 tool call' }));
     const call = await screen.findByRole('button', { name: /Read File/ });
     await user.click(call);
     const detail = document.getElementById(call.getAttribute('aria-controls')!)!;
