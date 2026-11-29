@@ -1023,7 +1023,8 @@ the endpoint's log and one in the model's `thinking_wrapped_up` count on the
 dashboard. A press for a run whose model is on a paired machine is one line
 and one count on that machine's endpoint, and one of each on this machine
 too, under the name that machine has for the model, in the ledger such a
-run's loop guard trips are counted in. A run's info says beforehand whether a press can work on it at
+run's loop guard trips are counted in. A run's info says beforehand whether a
+press can work on it at
 all: `"can_wrap_up": true`, left out when false, and read as false where it
 is left out, as an older gglib leaves it out. It is fixed when the run is
 made, and does not say whether the model is thinking now. A client that
@@ -1052,9 +1053,10 @@ a reply sent without the key. `{"success": true}` says the press was taken,
 not that thinking was cut short: a reply already writing its answer takes
 it and changes nothing. Refused, and nothing sent: a body that is not a
 press (`400 invalid_request`), a model not running here (`409
-model_not_running`), a model gglib's own in-process engine serves (`409
-cannot_wrap_up`), and a server that cannot be reached or answers what is not
-JSON (`502 upstream_error`). Each is recorded as another client copies it in
+model_not_running`), and a model gglib's own in-process engine serves (`409
+cannot_wrap_up`). A server that cannot be reached, breaks off its answer or
+answers what is not JSON is `502 upstream_error`; by then the press may have
+reached it. Each is recorded as another client copies it in
 [`contracts/proxy/control.json`](../contracts/proxy/control.json).
 
 A chat the device keeps itself can use the desktop's tools and draw too.
