@@ -46,6 +46,7 @@ use async_trait::async_trait;
 use axum::http::StatusCode;
 use axum::response::IntoResponse as _;
 
+use gglib_app_services::{FarProxy, GuiError};
 use gglib_core::domain::agent::{AgentMessage, saved_history};
 use gglib_core::domain::branching;
 use gglib_core::domain::chat::ConversationSettings;
@@ -308,11 +309,18 @@ pub(super) fn late_on(
 /// lists the `wrap_up` feature (`FarProxy::said_serves`). Nothing is asked
 /// of it here, and a machine not connected is answered false.
 pub(super) async fn wraps_up(state: &AppState, far: Option<&ModelRef>) -> bool {
+    let reach = async |machine: &Machine| state.remote.far_for(machine).await;
+    wraps_up_reaching(reach, far).await
+}
+
+/// [`wraps_up`], with the paired machine reached as `reach` reaches it.
+async fn wraps_up_reaching(
+    reach: impl AsyncFnOnce(&Machine) -> Result<FarProxy, GuiError>,
+    far: Option<&ModelRef>,
+) -> bool {
     match far {
         None => true,
-        Some(far) => state
-            .remote
-            .far_for(&far.machine)
+        Some(far) => reach(&far.machine)
             .await
             .is_ok_and(|far| far.said_serves(Feature::WrapUp)),
     }
@@ -499,6 +507,9 @@ mod hub_turn_drawn_tests;
 #[cfg(test)]
 #[path = "hub_turn_endpoint_tests.rs"]
 mod hub_turn_endpoint_tests;
+#[cfg(test)]
+#[path = "hub_turn_far_wrap_up_tests.rs"]
+mod hub_turn_far_wrap_up_tests;
 #[cfg(test)]
 #[path = "hub_turn_forget_tests.rs"]
 mod hub_turn_forget_tests;
