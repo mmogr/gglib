@@ -195,6 +195,7 @@ pub(super) fn paced(
             },
             "qwen".to_owned(),
         ),
+        wrap_ups: None,
     };
     (prepared, dropped)
 }

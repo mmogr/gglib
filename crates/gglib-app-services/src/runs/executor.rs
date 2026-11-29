@@ -123,12 +123,13 @@ impl RunLog {
     /// Run `work` while serving the presses a person asks for: each one, sent
     /// through `presser` naming the reply being read, and, when it is taken,
     /// the run's mark ([`AgentEvent::ThinkingWrappedUp`]) logged, then
-    /// `logged` called. A press not taken is a debug line, and the run goes
-    /// on. Ends when `work` does, a press in flight with it.
+    /// `logged` called with the reply's completion id. A press not taken is
+    /// a debug line, and the run goes on. Ends when `work` does, a press in
+    /// flight with it.
     pub async fn pressing<T: Send>(
         &self,
         presser: &Presser,
-        logged: impl Fn() + Sync,
+        logged: impl Fn(&str) + Sync,
         work: impl Future<Output = T> + Send,
     ) -> T {
         let serve = async {
@@ -139,7 +140,7 @@ impl RunLog {
                 if let Pressed::NotTaken(why) = answer {
                     tracing::debug!(run = %self.cell.id, why, "a press to wrap up thinking was not taken");
                 } else if self.cell.append(mark()).is_ok() {
-                    logged();
+                    logged(&wanted.reply);
                 }
             }
         };

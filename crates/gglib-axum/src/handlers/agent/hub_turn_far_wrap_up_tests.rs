@@ -10,13 +10,15 @@ use gglib_core::ports::{RunScope, RunsPort as _};
 use gglib_proxy::models::{Feature, GglibInfo};
 use serde_json::json;
 
+use super::hub_turn_wrap_up_log_tests::{Captured, TAKEN};
 use super::hub_turn_wrap_up_tests::{MARK, agent, until_logged};
 use super::wraps_up_reaching;
 use crate::handlers::agent::chat_sampling::ChatSampling;
 use crate::handlers::agent::compose::{prepare_over, take_permit};
+use crate::handlers::agent::endpoint_fixture::daemon;
 use crate::handlers::agent::launch::Transcript;
 use crate::handlers::agent::remote_upstream::remote;
-use crate::handlers::agent::run_fixture::{launch, settled, state};
+use crate::handlers::agent::run_fixture::{launch, settled};
 use crate::handlers::agent::thinking_llama::{reply_id, thinking_llama};
 use crate::handlers::agent::turn_fixture::page;
 use crate::handlers::remote::fake_far::{FINGERPRINT, KEY, far, far_untold};
@@ -80,9 +82,25 @@ async fn a_far_run_can_be_wrapped_up_as_the_kept_answer_says_and_nothing_is_aske
 /// A far run's press reaches the paired machine's proxy, where its turn
 /// went, with the key that machine issued this device, naming the reply's
 /// completion id and the model by its id there; the run goes on to its
-/// answer, and its log holds the mark.
+/// answer, and its log holds the mark. The press is written and counted in
+/// this machine's ledger, under the name that machine has for the model, as
+/// a far run's guard decisions are.
 #[tokio::test]
 async fn a_far_runs_press_goes_through_the_paired_machines_door_with_its_key() {
+    let captured = Captured::default();
+    let writer = captured.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::TRACE)
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    // As in the log test: a second registered dispatcher makes callsites
+    // other threads hit first consult this one too.
+    let capture = tracing::Dispatch::new(subscriber);
+    let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
+    let _default = tracing::dispatcher::set_default(&capture);
+    tracing::callsite::rebuild_interest_cache();
+
     let far_proxy = thinking_llama().await;
     let credentials = FarCredentials {
         key: KEY.to_owned(),
@@ -96,8 +114,12 @@ async fn a_far_runs_press_goes_through_the_paired_machines_door_with_its_key() {
     let upstream = remote(&far, &far_ref(), &ChatSampling::default())
         .await
         .expect("looked up there");
-    let (_dir, state) = state().await;
-    let prepared = prepare_over(&state, page(json!({ "tool_filter": [] })), upstream, None).await;
+    let counted_as = upstream.counted_as.clone();
+    // This machine's endpoint runs, so its dashboard can be read; nothing
+    // here is sent to the server behind it.
+    let d = daemon(9, None).await;
+    let state = &d.state;
+    let prepared = prepare_over(state, page(json!({ "tool_filter": [] })), upstream, None).await;
     let transcript = Transcript {
         conversation_id: None,
         answer_saved: false,
@@ -105,23 +127,25 @@ async fn a_far_runs_press_goes_through_the_paired_machines_door_with_its_key() {
         remember_folder: None,
     };
     let created = launch(
-        &state,
+        state,
         "f1",
         LOCAL,
         transcript,
         prepared,
-        take_permit(&state).expect("a free slot"),
+        take_permit(state).expect("a free slot"),
     )
     .expect("started");
     assert!(created.info.can_wrap_up);
     far_proxy.holding().await;
-    until_logged(&state, "f1", agent("reasoning_delta")).await;
+    until_logged(state, "f1", agent("reasoning_delta")).await;
 
     state.runs.wrap_up(&LOCAL, "f1").unwrap();
-    until_logged(&state, "f1", agent(MARK)).await;
-    until_logged(&state, "f1", agent("text_delta")).await;
+    until_logged(state, "f1", agent(MARK)).await;
+    until_logged(state, "f1", agent("text_delta")).await;
     far_proxy.finish();
-    settled(&state).await;
+    settled(state).await;
+    let ledger = d.dashboard(None).await;
+    d.stop().await;
 
     let bearer = Some(format!("Bearer {KEY}"));
     let presses = far_proxy.presses();
@@ -138,4 +162,14 @@ async fn a_far_runs_press_goes_through_the_paired_machines_door_with_its_key() {
         "the turn went through the same door"
     );
     assert_eq!(chats[0].body["model"], "3");
+    assert_eq!(
+        ledger["per_model_defects"][counted_as.as_str()]["thinking_wrapped_up"].as_u64(),
+        Some(1),
+        "{ledger}"
+    );
+    let log = captured.text();
+    let taken: Vec<&str> = log.lines().filter(|line| line.contains(TAKEN)).collect();
+    assert_eq!(taken.len(), 1, "one line for the press taken:\n{log}");
+    assert!(taken[0].contains(&format!("id={}", reply_id(1))), "{log}");
+    assert!(taken[0].contains(&format!("model={counted_as}")), "{log}");
 }

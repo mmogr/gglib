@@ -134,7 +134,8 @@ with a finished message, which ends the run well with that sentence.
 
 A run on the paired machine's model is not limited from this side: that
 machine's own settings apply. It reports its own guard's decisions to this
-machine's ledger.
+machine's ledger, and each press to wrap up its thinking that machine took is
+a line in this machine's log and a count in the same ledger (`run::WrapUps`).
 
 # Which upstream
 

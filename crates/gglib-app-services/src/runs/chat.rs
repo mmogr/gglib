@@ -110,7 +110,7 @@ impl RunExecutor for ChatExecutor {
         }
         log.started();
         let reading = read_reply(response, &log, self.event_limit);
-        log.pressing(&presser, || {}, reading).await
+        log.pressing(&presser, |_| {}, reading).await
     }
 }
 

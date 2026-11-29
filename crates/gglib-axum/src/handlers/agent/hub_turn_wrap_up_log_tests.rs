@@ -23,15 +23,16 @@ const KEY: &str = "sk-KEY-SECRET";
 const LOCAL: RunScope = RunScope::Local;
 
 /// The endpoint's line for a press llama-server took.
-const TAKEN: &str = "a person wrapped up a reply's thinking";
+pub(super) const TAKEN: &str = "a person wrapped up a reply's thinking";
 /// The endpoint's line for a press it did not take.
 const NOT_TAKEN: &str = "a press to end a reply's thinking was not taken";
 
+/// What the log was written, as bytes.
 #[derive(Clone, Default)]
-struct Captured(Arc<Mutex<Vec<u8>>>);
+pub(super) struct Captured(Arc<Mutex<Vec<u8>>>);
 
 impl Captured {
-    fn text(&self) -> String {
+    pub(super) fn text(&self) -> String {
         String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
     }
 }

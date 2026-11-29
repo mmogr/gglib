@@ -1020,7 +1020,10 @@ same on both kinds of run, among a plain chat run's chunks too
 The reply the desktop saves says so on that turn's assistant row
 (`"thinkingWrappedUp": true` in its metadata), and the press is one line in
 the endpoint's log and one in the model's `thinking_wrapped_up` count on the
-dashboard. A run's info says beforehand whether a press can work on it at
+dashboard. A press for a run whose model is on a paired machine is one line
+and one count on that machine's endpoint, and one of each on this machine
+too, under the name that machine has for the model, in the ledger such a
+run's loop guard trips are counted in. A run's info says beforehand whether a press can work on it at
 all: `"can_wrap_up": true`, left out when false, and read as false where it
 is left out, as an older gglib leaves it out. It is fixed when the run is
 made, and does not say whether the model is thinking now. A client that
