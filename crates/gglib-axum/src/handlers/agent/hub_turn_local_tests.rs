@@ -93,7 +93,12 @@ async fn a_turn_on_the_paired_machines_model_never_loads_one_here() {
 
     let created = start(&state, LOCAL, "m1", turn(id, "second"), None).await;
 
-    assert!(created.unwrap().created);
+    let created = created.unwrap();
+    assert!(created.created);
+    assert!(
+        !created.info.can_wrap_up,
+        "no paired machine is connected to say it can end a reply's thinking"
+    );
     settled(&state).await;
     let run = state.runs.existing(&LOCAL, "m1").unwrap().unwrap();
     assert_eq!(
