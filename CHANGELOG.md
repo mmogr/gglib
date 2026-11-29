@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.41.0-rc.2](https://github.com/mmogr/gglib/compare/v0.41.0-rc.1...v0.41.0-rc.2) (2026-11-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* **core:** a `gglib` command from 0.41.0-rc.1 or earlier stops reading a reply from a daemon of this release while the model thinks. `gglib chat`, `gglib q` and `gglib run show <id> --follow` say "an event without its number". The run goes on and its reply is saved, and a finished run reads as before; update the command with the daemon. The cause: a run's stream gains `event: thinking`, with no `id` and the data `{"line": "…"}`, and those readers refuse a named event they do not know. This release's reader, the window and ggchat pass over one.
+
+### What gglib now does
+
+* **core:** a person can wrap up a run's thinking, and the reply says so ([#2254](https://github.com/mmogr/gglib/issues/2254)) ([ce7c3da](https://github.com/mmogr/gglib/commit/ce7c3da77a18cdc2ac855d7bba542e5b4f06be20))
+* **core:** while a model thinks, a run's stream says in one line what it is thinking, and the window shows it on the closed fold ([#2251](https://github.com/mmogr/gglib/issues/2251)) ([24baf05](https://github.com/mmogr/gglib/commit/24baf057c32c281a8967ea624324030b82428b54))
+
+
+### Internal
+
+* **contracts:** the saved rows of a reply whose thinking was wrapped up are recorded ([#2256](https://github.com/mmogr/gglib/issues/2256)) ([8ae9c4e](https://github.com/mmogr/gglib/commit/8ae9c4e3973082d7ae9b745c21fd92d0a0e0deb7))
+
 ## [0.41.0-rc.1](https://github.com/mmogr/gglib/compare/v0.40.0-rc.1...v0.41.0-rc.1) (2026-11-28)
 
 
