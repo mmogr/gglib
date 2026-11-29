@@ -5,10 +5,10 @@
 //! with the model named beside them, since this endpoint can serve two models
 //! at once. The model is resolved as a chat request names it (an id, a name,
 //! a name with a `:profile`), then looked up among the servers running now
-//! ([`ModelRuntimePort::list_running`]): never admitted and never loaded. A
-//! press for a reply that has ended has nothing to end, and a model loaded for
-//! it would be told nothing. So the press waits behind no reply and takes no
-//! place in the admission queue.
+//! ([`gglib_core::ports::ModelRuntimePort::list_running`]): never admitted and
+//! never loaded. A press for a reply that has ended has nothing to end, and a
+//! model loaded for it would be told nothing. So the press waits behind no
+//! reply and takes no place in the admission queue.
 //!
 //! llama-server is sent the id and the action alone, and its answer is handed
 //! back as it came, status and body: `{"success": true}` when the reply was
