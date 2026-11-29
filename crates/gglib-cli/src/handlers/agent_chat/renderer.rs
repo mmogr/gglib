@@ -132,6 +132,7 @@ pub(crate) fn render_event(event: &AgentEvent, verbose: bool, quiet: bool, had_t
         | AgentEvent::TurnUsage(_)
         | AgentEvent::ToolPreview { .. }
         | AgentEvent::CompletionId { .. }
+        | AgentEvent::ThinkingWrappedUp
         | AgentEvent::ToolCallWriting(_)
         | AgentEvent::ToolCallComplete { .. } => {
             // Pre-fill progress, a tool's preview frame, a reply's completion

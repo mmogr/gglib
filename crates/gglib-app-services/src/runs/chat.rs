@@ -13,7 +13,9 @@
 //! thinking line, and once a payload is logged its reasoning feeds that
 //! line. A payload with no choice (a usage total, an error) says nothing of
 //! the thinking and is not read. A payload's completion id, when it carries
-//! one, is kept as the newest ([`completion_id`]) before it is logged.
+//! one, is kept as the newest ([`completion_id`]) before it is logged. While
+//! the reply is read, a press a person asks for goes to the same proxy,
+//! naming that id and the body's model ([`RunLog::pressing`]).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,6 +31,7 @@ use serde_json::Value;
 use super::cell::LOG_LIMIT;
 use super::door::ProxyDoor;
 use super::executor::{RunExecutor, RunLog};
+use super::press::Presser;
 
 /// How long connecting to the proxy may take. The reply itself is not
 /// bounded: a run lasts as long as its reply.
@@ -83,6 +86,11 @@ impl RunExecutor for ChatExecutor {
                 "The proxy is not running. Start it with `gglib proxy`.",
             ));
         };
+        let model = body
+            .get("model")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let presser = Presser::new(door.clone(), model.to_owned());
         if let Some(fields) = body.as_object_mut() {
             fields.insert("stream".to_owned(), Value::Bool(true));
             fields.insert("return_progress".to_owned(), Value::Bool(true));
@@ -101,7 +109,8 @@ impl RunExecutor for ChatExecutor {
             return Err(refusal(response).await);
         }
         log.started();
-        read_reply(response, &log, self.event_limit).await
+        let reading = read_reply(response, &log, self.event_limit);
+        log.pressing(&presser, || {}, reading).await
     }
 }
 

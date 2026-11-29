@@ -49,3 +49,6 @@ pub fn stream(
 #[cfg(test)]
 #[path = "sse_tests.rs"]
 mod sse_tests;
+#[cfg(test)]
+#[path = "sse_wrap_up_tests.rs"]
+mod sse_wrap_up_tests;

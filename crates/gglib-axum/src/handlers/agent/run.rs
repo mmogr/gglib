@@ -118,7 +118,10 @@ pub(super) fn settle_folder(
 /// finishing leaves it in place.
 ///
 /// A reply's completion id is not logged either: it is kept as the newest
-/// (`RunLog::completion`), for a press that ends the reply's thinking.
+/// (`RunLog::completion`), for a press that ends the reply's thinking. A
+/// press a person asks for is sent while the loop runs
+/// (`RunLog::pressing`), through the door the loop's turns go through, and
+/// a taken one logs the run's mark.
 ///
 /// Each `reasoning_delta` is logged as it is, then handed to the run's
 /// thinking line (`RunLog::reasoning`), and the event that starts answer
@@ -138,6 +141,7 @@ pub(super) async fn work(
         tx,
         mut rx,
         made_by,
+        presser,
         ..
     } = prepared;
     let run = async move {
@@ -186,7 +190,12 @@ pub(super) async fn work(
             times.logged();
         }
     };
-    let (outcome, ()) = tokio::join!(run, forward);
+    // A taken press's mark is a frame like any other: its time is recorded
+    // with no await between the two, as `forward` records each.
+    let marked = || times.logged();
+    let (outcome, ()) = log
+        .pressing(&presser, marked, async { tokio::join!(run, forward) })
+        .await;
     outcome.map(|_| ()).map_err(|e| run_error(&e))
 }
 

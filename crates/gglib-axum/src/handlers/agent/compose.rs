@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use tokio::sync::{OwnedSemaphorePermit, mpsc};
 
+use gglib_app_services::Presser;
 use gglib_app_services::transcript::MadeBy;
 use gglib_core::AGENT_EVENT_CHANNEL_CAPACITY;
 use gglib_core::domain::ModelRef;
@@ -41,6 +42,9 @@ pub(crate) struct Prepared {
     /// The paired machine's model the loop drives, by its machine;
     /// otherwise none.
     pub(crate) far_model: Option<ModelRef>,
+    /// Where a press that ends the reply's thinking goes: the door the
+    /// loop's turns go through, naming the model they name.
+    pub(crate) presser: Presser,
 }
 
 /// One slot of the agent semaphore, or `None` when every slot is taken or
@@ -198,6 +202,10 @@ pub(super) async fn prepare_over(
 
     let local_model = upstream.local_model;
     let far_model = upstream.far_model.clone();
+    let presser = Presser::new(
+        upstream.door.clone(),
+        upstream.model.clone().unwrap_or_default(),
+    );
     // A far run's guard decisions go to this process's ledger (#1091),
     // under the name that machine has for the model.
     let guard = reports_its_guard(&upstream.door).then(|| AgentGuardReporter {
@@ -243,6 +251,7 @@ pub(super) async fn prepare_over(
         made_by: upstream.made_by,
         local_model,
         far_model,
+        presser,
     }
 }
 

@@ -186,6 +186,15 @@ pub(super) fn paced(
         },
         local_model: None,
         far_model: None,
+        // A scripted loop has no reply a press could reach.
+        presser: gglib_app_services::Presser::new(
+            gglib_runtime::Door {
+                root_url: "http://127.0.0.1:9".to_owned(),
+                key: None,
+                name: None,
+            },
+            "qwen".to_owned(),
+        ),
     };
     (prepared, dropped)
 }

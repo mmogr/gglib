@@ -165,6 +165,13 @@ pub enum AgentEvent {
         id: String,
     },
 
+    /// A person wrapped up the reply's thinking: a press that ended it was
+    /// taken (`POST /v1/chat/completions/control`). The model goes on from
+    /// there, to its answer or to a tool call. Logged once per stretch of
+    /// thinking it ended, as `{"type":"thinking_wrapped_up"}`, in a plain
+    /// chat run's log among its chunks as in an agent run's.
+    ThinkingWrappedUp,
+
     /// One full LLM→tool-execution cycle has completed.
     IterationComplete {
         /// The 1-based iteration index that just finished.

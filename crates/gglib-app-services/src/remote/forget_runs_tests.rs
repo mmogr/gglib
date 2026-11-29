@@ -49,6 +49,9 @@ impl RunsPort for Watched {
     fn cancel(&self, scope: &RunScope, id: &str) -> Result<RunInfo, RunsError> {
         self.inner.cancel(scope, id)
     }
+    fn wrap_up(&self, scope: &RunScope, id: &str) -> Result<RunInfo, RunsError> {
+        self.inner.wrap_up(scope, id)
+    }
     fn forget_device(&self, device: &str) -> usize {
         let held = load_device_keys(&self.keys)
             .expect("the key file reads")

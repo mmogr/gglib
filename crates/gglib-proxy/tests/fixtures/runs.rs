@@ -101,6 +101,11 @@ impl RunsPort for FakeRuns {
         Ok(info(id))
     }
 
+    fn wrap_up(&self, scope: &RunScope, id: &str) -> Result<RunInfo, RunsError> {
+        self.note("wrap_up", scope)?;
+        Ok(info(id))
+    }
+
     fn forget_device(&self, _device: &str) -> usize {
         0
     }

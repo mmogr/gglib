@@ -203,6 +203,20 @@ pub trait RunsPort: Send + Sync + std::fmt::Debug {
     /// [`RunsError::NotFound`] when the caller may not see it.
     fn cancel(&self, scope: &RunScope, id: &str) -> Result<RunInfo, RunsError>;
 
+    /// Ask a run to wrap up its thinking: while a stretch of its model's
+    /// thinking is live, the run sends one press that ends it, through the
+    /// door its turns go through, and logs its mark once the press is taken.
+    /// Asked at any other time (before thinking text has arrived, while the
+    /// answer is written, once the run has ended, or of a stretch already
+    /// pressed) nothing is sent. Not cancel: the run goes on, and a model
+    /// may still call a tool after it. Answers the run as it stands, as
+    /// [`Self::cancel`] does, and is refused as cancel is.
+    ///
+    /// # Errors
+    ///
+    /// [`RunsError::NotFound`] when the caller may not see it.
+    fn wrap_up(&self, scope: &RunScope, id: &str) -> Result<RunInfo, RunsError>;
+
     /// Cancel and drop every run of `device` at once; its open readers end.
     /// A run it started on a hub chat is the chat's and goes on, its reply
     /// saved. Returns how many runs were dropped.
