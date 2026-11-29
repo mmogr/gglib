@@ -1,7 +1,8 @@
 //! A stand-in for the daemon's door, for the tests of a turn and of the
 //! REPL: it answers a turn's `PUT` as it is told, the run's events as the
-//! frames it is given and the run's end, a cancel as done, and a chat's
-//! change as it is told, and keeps every request.
+//! frames it is given and the run's end, a cancel as done, a wrap-up with
+//! the run going on and able to be wrapped up, and a chat's change as it is
+//! told, and keeps every request.
 
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -83,6 +84,13 @@ fn reply(line: &str, answer: &Answer) -> (u16, &'static str, String) {
         let info = run(&id, RunStatus::Cancelled, None);
         return (200, "application/json", json!(info).to_string());
     }
+    if line.contains("/wrap-up") {
+        let info = RunInfo {
+            can_wrap_up: true,
+            ..run(&id, RunStatus::InProgress, None)
+        };
+        return (200, "application/json", json!(info).to_string());
+    }
     match answer {
         Answer::Changes(changed) if line.contains("/changes") => match changed {
             Ok(changed) => (200, "application/json", json!(changed).to_string()),
@@ -135,8 +143,8 @@ fn reply(line: &str, answer: &Answer) -> (u16, &'static str, String) {
 
 /// A stand-in daemon on a loopback port: `/health` as this build's daemon,
 /// its runs listed as none, a turn's `PUT` answered as `answer` says, the
-/// run's events as its frames and its end, and a cancel as done. Keeps
-/// every request.
+/// run's events as its frames and its end, a cancel as done, and a wrap-up
+/// as asked. Keeps every request.
 pub(crate) fn stand_in(answer: Answer) -> (u16, Taken) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
     let port = listener.local_addr().expect("its address").port();
