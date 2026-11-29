@@ -370,8 +370,8 @@ describe('ChatPlace, a tool\'s images', () => {
     expect(fetchAttachmentBlob).toHaveBeenCalledWith('this', DRAWN_TOO);
     // Only by id from this machine's store: nothing else is asked for.
     expect(new Set(fetchAttachmentBlob.mock.calls.map(([source, id]) => `${source}:${id}`))).toEqual(new Set([`this:${DRAWN}`, `this:${DRAWN_TOO}`]));
-    const tools = screen.getByRole('list', { name: 'Tool calls' });
-    expect(within(tools).queryByRole('img')).not.toBeInTheDocument();
+    const tools = screen.getByRole('list', { name: 'Tool calls', hidden: true });
+    expect(within(tools).queryByRole('img', { hidden: true })).not.toBeInTheDocument();
     expect(tools).not.toContainElement(strip());
   });
 
