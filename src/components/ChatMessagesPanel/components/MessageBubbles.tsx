@@ -106,7 +106,8 @@ function useReplySegments(message: SegmentLike): readonly SegmentLike[] {
 /**
  * A reply's fold, over every message of it: the reasoning of each, one row
  * per tool call of each, and each one's thinking time. Live while the one
- * being written thinks; open while any of it arrives.
+ * being written thinks; closed, but for while a running tool call says how
+ * far it has got, which is drawn in the fold alone.
  */
 const ReplyFold: React.FC<{ segments: readonly SegmentLike[]; streamingId: string | null | undefined }> = ({
   segments,
@@ -122,6 +123,8 @@ const ReplyFold: React.FC<{ segments: readonly SegmentLike[]; streamingId: strin
   if (!thinking && rows.length === 0) return null;
   const streaming = segments.find((s) => s.id === streamingId);
   const live = !!streaming && !!extractReasoningText(partsOf(streaming)) && !textOf(streaming.content);
+  // A running call's words, bar and picture so far.
+  const reporting = rows.some((row) => row.state === 'running' && (!!row.progress || !!previews.get(row.id)));
   return (
     <ThinkingBlock
       segments={segments.map((s) => ({ messageId: s.id, durationSeconds: customOf(s)?.thinkingDurationSeconds ?? null }))}
@@ -130,7 +133,7 @@ const ReplyFold: React.FC<{ segments: readonly SegmentLike[]; streamingId: strin
       line={live ? thinkingLine : null}
       wrappedUp={segments.some((s) => customOf(s)?.thinkingWrappedUp === true)}
       onWrapUp={live ? wrapUp : null}
-      defaultExpanded={!!streaming}
+      defaultExpanded={reporting}
       toolCalls={rows.length}
     >
       {rows.length > 0 && (

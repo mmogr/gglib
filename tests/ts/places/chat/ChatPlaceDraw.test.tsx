@@ -244,15 +244,17 @@ describe('ChatPlace, a render in its reply', () => {
     await user.click(drawItem());
     await ask(user, 'draw a lighthouse');
     emit(toolStart);
-    return screen.findByRole('list', { name: 'Tool calls' });
+    // In the fold, which is closed until the tool says how far it has got.
+    return screen.findByRole('list', { name: 'Tool calls', hidden: true });
   }
 
   it('says how far the tool has got, in words and a bar', async () => {
     const rows = await drawing();
-    expect(within(rows).queryByRole('progressbar')).not.toBeInTheDocument();
+    expect(within(rows).queryByRole('progressbar', { hidden: true })).not.toBeInTheDocument();
+    expect(rows).not.toBeVisible();
 
     emit({ type: 'tool_progress', tool_call_id: 'call_1', stage: 'queued', position: 2 });
-    expect(await within(rows).findByText('Queued, 2 in line')).toBeInTheDocument();
+    expect(await within(rows).findByText('Queued, 2 in line')).toBeVisible();
     expect(within(rows).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0');
 
     emit({ type: 'tool_progress', tool_call_id: 'call_1', stage: 'loading' });
@@ -273,7 +275,7 @@ describe('ChatPlace, a render in its reply', () => {
   it('shows the picture so far, the newest frame only, scaled up, and takes it away with the tool\'s result', async () => {
     const rows = await drawing();
     const frame = { name: /^Preview of the image/ };
-    expect(within(rows).queryByRole('img', frame)).not.toBeInTheDocument();
+    expect(within(rows).queryByRole('img', { ...frame, hidden: true })).not.toBeInTheDocument();
 
     preview('call_1', 3);
     const shown = await within(rows).findByRole('img', { name: 'Preview of the image being made, step 3 of 20' });
@@ -286,13 +288,15 @@ describe('ChatPlace, a render in its reply', () => {
     expect(within(rows).getAllByRole('img', frame)).toHaveLength(1);
 
     emit(toolDone);
-    await waitFor(() => expect(within(rows).queryByRole('img', frame)).not.toBeInTheDocument());
-    expect(within(rows).queryByRole('progressbar')).not.toBeInTheDocument();
+    await waitFor(() => expect(within(rows).queryByRole('img', { ...frame, hidden: true })).not.toBeInTheDocument());
+    expect(within(rows).queryByRole('progressbar', { hidden: true })).not.toBeInTheDocument();
+    // Nothing more to say of how far it has got: the fold is closed again.
+    expect(rows).not.toBeVisible();
     // A frame that comes after its tool's result is not drawn.
     preview('call_1', 20);
     emit({ type: 'text_delta', content: 'A lighthouse at dusk.' });
     await screen.findByText('A lighthouse at dusk.');
-    expect(screen.queryByRole('img', { name: /Preview of the image/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: /Preview of the image/, hidden: true })).not.toBeInTheDocument();
   });
 
   it('a reply waiting for its model says what the daemon said of it, as each frame says it', async () => {

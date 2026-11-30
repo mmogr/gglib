@@ -27,7 +27,7 @@ interface ThinkingBlockProps {
   isStreaming?: boolean;
   /** What the model is thinking, in one line, while it thinks; shown only while the fold is closed. */
   line?: string | null;
-  /** Open until the person chooses: while the reply arrives. */
+  /** Open until the person chooses: while a running tool call says how far it has got. */
   defaultExpanded?: boolean;
   /** How many tools the reply called, for the summary. */
   toolCalls?: number;
@@ -62,8 +62,9 @@ const COMPONENTS: Partial<Components> = {
  * that opens in place onto the reasoning and one row per tool call. Its
  * time is the sum of each message's: the saved row's, else the timing
  * tracker's, and while the reply thinks the live elapsed time of the one
- * thinking ("Thinking… 4.2 s"). It is open while the reply arrives and
- * closed after, unless the person has chosen. Closed while the model
+ * thinking ("Thinking… 4.2 s"). It is closed, while the reply arrives and
+ * after, and open while a running tool call says how far it has got,
+ * unless the person has chosen. Closed while the model
  * thinks, it says after the seconds what the model is thinking, in one
  * line; open, it shows the thinking itself and no line. While the model
  * thinks and the run can be wrapped up, a "Wrap up thinking" button beside
