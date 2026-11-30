@@ -35,6 +35,18 @@
     "approved": true,
     "note": "first reading, b11669"
   },
+  "auto_grammar.meta-llama-Llama-3.2-3B-Instruct.grammar": {
+    "approved": false,
+    "note": "first reading, b12359"
+  },
+  "auto_grammar.meta-llama-Llama-3.2-3B-Instruct.lazy": {
+    "approved": false,
+    "note": "first reading, b12359"
+  },
+  "auto_grammar.meta-llama-Llama-3.2-3B-Instruct.triggers_present": {
+    "approved": false,
+    "note": "first reading, b12359"
+  },
   "cache_prompt_default": {
     "approved": true,
     "note": "first reading, b11669"
@@ -357,6 +369,18 @@
   "required_grammar.ibm-granite-granite-4.0.triggers_present": {
     "approved": false,
     "note": "first reading, b11669"
+  },
+  "required_grammar.meta-llama-Llama-3.2-3B-Instruct.grammar": {
+    "approved": true,
+    "note": "first reading, b12359"
+  },
+  "required_grammar.meta-llama-Llama-3.2-3B-Instruct.lazy": {
+    "approved": false,
+    "note": "first reading, b12359"
+  },
+  "required_grammar.meta-llama-Llama-3.2-3B-Instruct.triggers_present": {
+    "approved": false,
+    "note": "first reading, b12359"
   },
   "sampler_defaults.dry_multiplier": {
     "approved": 0.0,
