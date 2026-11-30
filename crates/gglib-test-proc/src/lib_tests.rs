@@ -5,7 +5,7 @@ use super::{BUSY_RETRIES, Instruction, executable, instructions_path, once_not_b
 #[test]
 fn each_instruction_is_read_from_its_line() {
     let parsed = parse(
-        "argv /tmp/a b.txt\ncalls /tmp/c d.txt\npid /tmp/p\ntouch /tmp/t\nread\nprint out {args}\n\neprint\nsleep 30\nexit 3\n",
+        "argv /tmp/a b.txt\ncalls /tmp/c d.txt\nenv /tmp/e f.txt\npid /tmp/p\ntouch /tmp/t\nread\nprint out {args}\n\neprint\nsleep 30\nexit 3\n",
     );
 
     assert_eq!(
@@ -13,6 +13,7 @@ fn each_instruction_is_read_from_its_line() {
         Ok(vec![
             Instruction::Argv(PathBuf::from("/tmp/a b.txt")),
             Instruction::Calls(PathBuf::from("/tmp/c d.txt")),
+            Instruction::Env(PathBuf::from("/tmp/e f.txt")),
             Instruction::Pid(PathBuf::from("/tmp/p")),
             Instruction::Touch(PathBuf::from("/tmp/t")),
             Instruction::Read,
@@ -58,6 +59,7 @@ fn a_line_that_is_no_instruction_is_named() {
         ("exit 256", "line 1: \"exit 256\""),
         ("argv", "line 1: \"argv\""),
         ("calls", "line 1: \"calls\""),
+        ("env", "line 1: \"env\""),
         ("pid", "line 1: \"pid\""),
         ("touch", "line 1: \"touch\""),
         ("read all", "line 1: \"read all\""),

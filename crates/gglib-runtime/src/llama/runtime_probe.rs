@@ -37,8 +37,9 @@ use std::time::SystemTime;
 
 use gglib_core::domain::RuntimeCapabilities;
 use gglib_core::utils::process::bounded::{PROBE_WAIT, failure_of, run_bounded};
-use gglib_core::utils::process::cmd;
 use tracing::{debug, warn};
+
+use crate::engine_env::engine_cmd;
 
 /// Memoized probe results, keyed by binary path, each with the
 /// [`Fingerprint`] of the file it was taken from.
@@ -112,7 +113,7 @@ fn probe_uncached(binary: &Path) -> RuntimeCapabilities {
 
     // A failed run is worded as the engine's status words it: a missing
     // library is named as one, not as a bare exit status.
-    let output = match run_bounded(cmd(binary).arg("--version"), PROBE_WAIT) {
+    let output = match run_bounded(engine_cmd(binary).arg("--version"), PROBE_WAIT) {
         Ok(output) if output.status.success() => output,
         run => {
             let failure = failure_of(&run).map(|f| f.to_string()).unwrap_or_default();

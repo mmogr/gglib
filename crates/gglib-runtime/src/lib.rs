@@ -13,6 +13,7 @@ pub(crate) mod compose;
 pub mod engine;
 #[cfg(test)]
 mod engine_contract_tests;
+pub mod engine_env;
 mod health;
 pub(crate) mod health_monitor;
 pub(crate) mod launch_narration;
