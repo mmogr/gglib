@@ -15,9 +15,12 @@ watching. llama.cpp calls back into Rust twice: a load reports its progress
 to `on_progress`, which answers whether to go on (a panic there is carried
 past the C frames and resumed once the load returns), and a decode asks
 `abort_requested` whether to stop, reading the [`Abort`] flag the context
-holds a clone of. `Backend` keeps llama's backends up while any decoder
-exists. A call that fails is answered with what llama.cpp logged as errors
-during it, which the shim keeps per thread.
+holds a clone of. A decode fills the batch made with its context, each token
+at the position after the one before it, going on from the last the KV cache
+holds; a token the batch does not take fails the decode with nothing read.
+`Backend` keeps llama's backends up while any decoder exists. A call that
+fails is answered with what llama.cpp logged as errors during it, or the
+shim's own words where it refused the call, kept per thread.
 
 [`Abort`]: crate::Abort
 
@@ -29,6 +32,8 @@ during it, which the shim keeps per thread.
   and template, tokenizing, and a token's piece
 - `context.rs` - [`Context`]: a decode, the abort it asks, and the KV cache
   cut back to a prefix
+- `outputs.rs` - for the tests alone: which tokens of a decode llama.cpp kept
+  logits for, asked of llama.h past the shim
 - `sampler.rs` - [`Sampler`]: llama-server's chain for one generation
 
 <!-- module-docs:end -->

@@ -8,8 +8,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::{
     Model, RawContext, gglib_llama_context_free, gglib_llama_context_new, gglib_llama_decode,
-    gglib_llama_memory_keep, gglib_llama_memory_pos_min, gglib_llama_n_ctx, gglib_llama_set_abort,
-    last_error,
+    gglib_llama_memory_keep, gglib_llama_memory_pos_min, gglib_llama_n_batch, gglib_llama_n_ctx,
+    gglib_llama_set_abort, last_error,
 };
 use crate::decoder::{Abort, DecoderError, Token};
 
@@ -18,7 +18,7 @@ use crate::decoder::{Abort, DecoderError, Token};
 pub(crate) enum DecodeStop {
     /// The context's abort was raised.
     Aborted,
-    /// llama.cpp failed it, in its words.
+    /// llama.cpp failed it or the shim refused it, in the words of either.
     Failed(String),
 }
 
@@ -26,6 +26,8 @@ pub(crate) enum DecodeStop {
 pub(crate) struct Context {
     pub(super) raw: NonNull<RawContext>,
     model: Arc<Model>,
+    /// The tokens a decode reads at most, as llama.cpp made the context.
+    n_batch: u32,
     /// The abort llama.cpp asks during a decode, kept alive here.
     abort: Option<Abort>,
 }
@@ -48,9 +50,11 @@ extern "C" fn abort_requested(data: *mut c_void) -> bool {
 }
 
 impl Context {
-    /// A context of `n_ctx` tokens over `model`, reading `n_batch` tokens a
-    /// step, flash attention on, off or llama's choice (`None`), its KV
-    /// cache in the types llama.cpp names `type_k` and `type_v`.
+    /// A context of `n_ctx` tokens over `model`, reading up to `n_batch`
+    /// tokens a step, flash attention on, off or llama's choice (`None`), its
+    /// KV cache in the types llama.cpp names `type_k` and `type_v`. What
+    /// llama.cpp made of the two sizes is [`Context::n_ctx`] and
+    /// [`Context::n_batch`].
     #[expect(
         unsafe_code,
         reason = "the model is live and the names outlive the call"
@@ -82,9 +86,12 @@ impl Context {
         };
         let raw = NonNull::new(raw)
             .ok_or_else(|| DecoderError::Load(last_error("llama.cpp could not make a context")))?;
+        // SAFETY: the context was just made.
+        let n_batch = unsafe { gglib_llama_n_batch(raw.as_ptr()) };
         Ok(Self {
             raw,
             model,
+            n_batch,
             abort: None,
         })
     }
@@ -98,6 +105,12 @@ impl Context {
     pub(crate) fn n_ctx(&self) -> u32 {
         // SAFETY: the context is live.
         unsafe { gglib_llama_n_ctx(self.raw.as_ptr()) }
+    }
+
+    /// The tokens [`Context::decode`] reads at most, as llama.cpp made the
+    /// context: fewer than were asked for in a context asked to be smaller.
+    pub(crate) const fn n_batch(&self) -> u32 {
+        self.n_batch
     }
 
     /// Have every decode from here on stop, inside llama.cpp, once `abort`
@@ -114,7 +127,8 @@ impl Context {
         self.abort = Some(abort.clone());
     }
 
-    /// `tokens` read into the KV cache after what it holds.
+    /// `tokens` read into the KV cache after what it holds: no more than
+    /// [`Context::n_batch`], and at least one.
     #[expect(
         unsafe_code,
         reason = "the tokens outlive the call, which only reads them"
@@ -127,7 +141,7 @@ impl Context {
             0 => Ok(()),
             2 => Err(DecodeStop::Aborted),
             code => Err(DecodeStop::Failed(last_error(&format!(
-                "llama_decode returned {code}"
+                "llama_process returned {code}"
             )))),
         }
     }

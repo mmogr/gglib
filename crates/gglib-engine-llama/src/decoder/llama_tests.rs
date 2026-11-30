@@ -22,19 +22,19 @@ use crate::decoder::{
 use crate::engine::Engine;
 use crate::sys::{self, Context, DecodeStop, Model};
 
-const STORIES: &str = "stories260K-f32.gguf";
-const GEMMA: &str = "tinygemma3-Q8_0.gguf";
+pub(super) const STORIES: &str = "stories260K-f32.gguf";
+pub(super) const GEMMA: &str = "tinygemma3-Q8_0.gguf";
 const ONCE: &str = "Once upon a time";
 
 static TURN: Mutex<()> = Mutex::new(());
 
 /// This test's turn with llama.cpp, until the guard drops.
-fn turn() -> MutexGuard<'static, ()> {
+pub(super) fn turn() -> MutexGuard<'static, ()> {
     TURN.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// The test model `name`, or why it is missing: a failure under CI.
-fn model(name: &str) -> Option<PathBuf> {
+pub(super) fn model(name: &str) -> Option<PathBuf> {
     let dir = std::env::var_os("GGLIB_ENGINE_MODELS_DIR").map(PathBuf::from);
     let path = dir.as_ref().map(|dir| dir.join(name));
     if path.as_ref().is_some_and(|p| p.is_file()) {
@@ -59,7 +59,7 @@ fn model(name: &str) -> Option<PathBuf> {
 
 /// `n_ctx` tokens of `f16` cache. stories260K's heads are 8 wide, which a
 /// `q8_0` cache's blocks of 32 do not divide, so gglib gives it `f16` too.
-fn f16(n_ctx: u32) -> LoadParams {
+pub(super) fn f16(n_ctx: u32) -> LoadParams {
     LoadParams {
         n_ctx,
         cache_type_k: KvCacheType::F16,
@@ -68,7 +68,7 @@ fn f16(n_ctx: u32) -> LoadParams {
 }
 
 /// A decoder holding the model at `path`, and what it loaded.
-fn loaded(path: &Path, params: LoadParams) -> (LlamaDecoder, Loaded) {
+pub(super) fn loaded(path: &Path, params: LoadParams) -> (LlamaDecoder, Loaded) {
     let mut decoder = LlamaDecoder::new();
     let loaded = decoder
         .load(path, &params, &Abort::new(), &mut |_| {})
@@ -78,7 +78,7 @@ fn loaded(path: &Path, params: LoadParams) -> (LlamaDecoder, Loaded) {
 
 /// Greedy sampling of at most `n` tokens (-1: no limit), past any
 /// end-of-generation token.
-fn greedy(n: i32) -> Sampling {
+pub(super) fn greedy(n: i32) -> Sampling {
     Sampling {
         temperature: 0.0,
         n_predict: n,
@@ -103,7 +103,7 @@ fn generate(
     (steps, finished)
 }
 
-fn pieces(steps: &[Step]) -> Vec<&str> {
+pub(super) fn pieces(steps: &[Step]) -> Vec<&str> {
     steps
         .iter()
         .filter_map(|step| match step {
@@ -113,7 +113,7 @@ fn pieces(steps: &[Step]) -> Vec<&str> {
         .collect()
 }
 
-fn progress(steps: &[Step]) -> Vec<PromptProgress> {
+pub(super) fn progress(steps: &[Step]) -> Vec<PromptProgress> {
     steps
         .iter()
         .filter_map(|step| match step {

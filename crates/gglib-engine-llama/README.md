@@ -105,9 +105,9 @@ generation's abort; the decoder checks it before every step.
 `LlamaDecoder` memory-maps a model's weights and offloads every layer to the
 GPU on an iPhone, none on its simulator, and none on a Mac unless told to. It
 makes a context at the size and KV cache types the fit chose, reads a prompt
-512 tokens a step, keeping the prefix the KV cache already holds, and samples
-with llama-server's own chain at the pin, built from the request's sampling
-keys. Its abort is checked before every decode step and, on the CPU, inside
+up to 512 tokens a step, fewer in a context asked to hold fewer, keeping the
+prefix the KV cache already holds, and samples with llama-server's own chain
+at the pin, built from the request's sampling keys. Its abort is checked before every decode step and, on the CPU, inside
 llama.cpp's decode too; a load reports its progress and is stopped by its
 abort at the next report. A load or context llama.cpp refuses fails in the
 words llama.cpp logged.

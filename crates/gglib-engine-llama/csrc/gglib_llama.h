@@ -6,9 +6,10 @@
  * the llama.h of the pinned llama.framework.
  *
  * A function that can fail returns NULL or a negative number, and
- * gglib_llama_last_error() then says why in llama.cpp's own words. Handles
- * are freed with their _free function; a context must be freed before the
- * model it was made from, and a sampler before its model.
+ * gglib_llama_last_error() then says why in llama.cpp's own words, or the
+ * shim's where the shim refused the call. Handles are freed with their _free
+ * function; a context must be freed before the model it was made from, and a
+ * sampler before its model.
  */
 #ifndef GGLIB_LLAMA_H
 #define GGLIB_LLAMA_H
@@ -37,8 +38,8 @@ void gglib_llama_backend_free(void);
 bool gglib_llama_supports_gpu_offload(void);
 /* Models, contexts and samplers made and not yet freed, in this process. */
 int32_t gglib_llama_live_objects(void);
-/* The errors llama.cpp logged on this thread during its last call to a
- * function here that can fail; empty when it logged none. */
+/* The errors llama.cpp logged, or the shim noted, on this thread during its
+ * last call to a function here that can fail; empty when there were none. */
 const char *gglib_llama_last_error(void);
 
 /* The model at path, n_gpu_layers of its layers offloaded (-1: all), its
@@ -68,18 +69,24 @@ int32_t gglib_llama_tokenize(const gglib_model *model, const char *text, int32_t
 int32_t gglib_llama_token_to_piece(const gglib_model *model, int32_t token, char *buf,
                                    int32_t len, bool special);
 
-/* A context of n_ctx tokens for one sequence, reading n_batch tokens per
- * decode step, flash attention auto (-1), off (0) or on (1), and its KV
- * cache in the types llama.cpp names type_k and type_v (f16, q8_0, ...). */
+/* A context of n_ctx tokens for one sequence, reading up to n_batch tokens
+ * per decode step, flash attention auto (-1), off (0) or on (1), and its KV
+ * cache in the types llama.cpp names type_k and type_v (f16, q8_0, ...).
+ * llama.cpp may round n_ctx up and lower n_batch; the two functions after
+ * gglib_llama_context_free say what it made. */
 gglib_context *gglib_llama_context_new(gglib_model *model, uint32_t n_ctx, uint32_t n_batch,
                                        int32_t flash_attn, const char *type_k,
                                        const char *type_v);
 void gglib_llama_context_free(gglib_context *ctx);
 uint32_t gglib_llama_n_ctx(const gglib_context *ctx);
+/* The tokens one decode reads at most. */
+uint32_t gglib_llama_n_batch(const gglib_context *ctx);
 /* abort is asked during each decode, with data; NULL asks nothing. */
 void gglib_llama_set_abort(gglib_context *ctx, gglib_abort_fn abort, void *data);
-/* n_tokens tokens decoded after what the KV cache holds: 0, 2 when the
- * abort stopped it, any other value when it failed. */
+/* n_tokens tokens decoded after the last position the KV cache holds, the
+ * logits kept being the last token's: 0, 2 when the abort stopped it, any
+ * other value when it failed. No token, one outside the vocabulary, or more
+ * than gglib_llama_n_batch fails with nothing decoded. */
 int32_t gglib_llama_decode(gglib_context *ctx, const int32_t *tokens, int32_t n_tokens);
 /* The KV cache cut to its first n positions; 0 empties it, which never
  * fails. False when this cache cannot be cut there. */
