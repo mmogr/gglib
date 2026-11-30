@@ -30,20 +30,13 @@
 //!
 //! The jinja row is the one where gglib's silence is not a "no". llama-server
 //! starts with `use_jinja = true` and the server example never clears it, so an
-//! untagged model launches *with* jinja unless something outside gglib says
-//! otherwise. That is why the flag is emitted in both directions: `--jinja`
-//! states a decision gglib already agreed with, and `--no-jinja` is the only
+//! untagged model launches *with* jinja, unless a `config.ini` of llama.cpp's
+//! own turns it off. That is why the flag is emitted in both directions:
+//! `--jinja` states a decision gglib already agreed with, and `--no-jinja` is the only
 //! thing gglib can send that takes jinja away. Nothing tag-derived emits
 //! `--no-jinja` — removing tool-call templating and template kwargs from every
 //! non-agent model is not a default anyone asked for, so only an explicit
 //! override reaches it.
-//!
-//! The "outside gglib" caveat is real: llama.cpp registers `LLAMA_ARG_JINJA`
-//! as an env alias for the same option, and gglib does not sanitise the
-//! spawned process's environment. An exported `LLAMA_ARG_JINJA=0` therefore
-//! turns jinja off under the deferred arm. It cannot override the explicit
-//! arm — command-line arguments are applied after the environment — so
-//! `--no-jinja` still means what it says.
 //!
 //! Embedding mode is the one row with no override column. `--embeddings`
 //! restricts llama-server to serving embeddings, so the flag is a statement
