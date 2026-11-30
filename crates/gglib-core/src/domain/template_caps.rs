@@ -37,11 +37,12 @@ use serde::{Deserialize, Serialize};
 
 use super::ReasoningEffort;
 
-/// The nine bools of `chat_template_caps`, and the one list, as `GET /props`
+/// The nine bools of `chat_template_caps`, and the two lists, as `GET /props`
 /// reports them.
 ///
 /// Field names are byte-for-byte the wire keys measured on the pinned build
-/// (the bools on `b1-10bf611`, `reasoning_effort_levels` on `b11960`) —
+/// (the bools on `b1-10bf611`, `reasoning_effort_levels` on `b11960`,
+/// `reasoning_effort_rejected` on `b12774`) —
 /// `template_caps_tests` pins the full list against a fixture transcribed
 /// from those measurements, so an upstream rename or addition fails loudly
 /// rather than silently reading as absent.
@@ -49,8 +50,8 @@ use super::ReasoningEffort;
 /// Every field is an `Option`: `None` means the server did not report the
 /// key, which — five bool defaults being `true` upstream — licenses no
 /// conclusion in either direction. Unknown fields in the body are ignored
-/// (no `deny_unknown_fields`): a future build adding an eleventh cap must
-/// not make the ten known ones unreadable.
+/// (no `deny_unknown_fields`): a future build adding a twelfth cap must
+/// not make the eleven known ones unreadable.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TemplateCaps {
     /// Whether the template reads `tools`. Upstream default: `true`.
@@ -84,13 +85,24 @@ pub struct TemplateCaps {
     /// Whether tool-call arguments may be a JSON object rather than a
     /// string. Upstream default: `false`.
     pub supports_object_arguments: Option<bool>,
-    /// The `reasoning_effort` values, among `minimal`, `low`, `medium`,
-    /// `high`, `xhigh` and `max`, that the template renders distinctly,
-    /// lowest to highest (`caps.cpp:593-643` at `b11960`). `[]` when none
-    /// does, and whenever `supports_reasoning_effort` is `false`, because the
-    /// probe then never runs. Added on `b11960` (llama.cpp#31271); a build
-    /// before it reports no key, so `None`.
+    /// The `reasoning_effort` values, among `none`, `minimal`, `low`,
+    /// `medium`, `high`, `xhigh` and `max`, that the template renders
+    /// distinctly, lowest to highest (`caps.cpp:593-650` at `b12774`). `[]`
+    /// when none does, and whenever `supports_reasoning_effort` is `false`,
+    /// because the probe then never runs. Added on `b11960`
+    /// (llama.cpp#31271), with `none` a candidate from `b12774`
+    /// (llama.cpp#32763); a build before `b11960` reports no key, so `None`.
     pub reasoning_effort_levels: Option<Vec<String>>,
+    /// The `reasoning_effort` values, among the six levels above, that the
+    /// template raises on (`caps.cpp:630-655` at `b12774`). llama-server
+    /// answers a request that carries one with HTTP 400
+    /// (`tools/server/server-common.cpp:1655-1658`). `[]` when none raises,
+    /// and whenever `reasoning_effort_levels` is `[]`, because a template
+    /// that renders no level fails the probe for another reason. `none` is
+    /// never here: it turns thinking off. Added on `b12774`
+    /// (llama.cpp#32332); a build before it reports no key, so `None`, and
+    /// a row stored before it reads the same.
+    pub reasoning_effort_rejected: Option<Vec<String>>,
 }
 
 /// What gglib currently holds about a model's template caps.
