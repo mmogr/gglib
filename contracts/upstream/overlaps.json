@@ -69,7 +69,7 @@
       "ids": ["params:reasoning_format"],
       "phrases": ["tool call", "tool_call", "tool choice", "tool_choice", "deferred tool", "tool_reference", "grammar", "chat format", "chat_format", "dialect", "peg", "harmony", "repair"]
     },
-    "readings": ["slots_chat_format.*", "auto_grammar.*", "required_grammar.*"]
+    "readings": ["slots_chat_format.*", "auto_grammar.*", "required_grammar.*", "none_grammar.*"]
   },
   "tool-support": {
     "engine": "llama",

@@ -47,6 +47,8 @@ mod project;
 mod readings;
 #[path = "engine_contract_tier3.rs"]
 mod tier3;
+#[path = "engine_contract_tools.rs"]
+mod tools;
 
 use inproc::Upstream;
 use launch::{Inputs, engine_text};

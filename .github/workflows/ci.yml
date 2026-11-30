@@ -218,7 +218,8 @@ jobs:
             failure) ;;
             *) exit 0 ;;
           esac
-          # The check wrote the comment when a reading moved; a failure for
+          # The check wrote the comment when a reading moved or the engine
+          # refused a question; a failure for
           # another reason (a malformed entry, a stale quote) points at the job.
           {
             echo "$marker"
