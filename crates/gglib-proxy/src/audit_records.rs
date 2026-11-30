@@ -204,7 +204,9 @@ pub struct ClientFieldTally {
     /// is discarded by design.
     #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub discarded: u64,
-    /// Times it could not be read as sent.
+    /// Times it could not be read at all. A value read in another form, such
+    /// as a `reasoning_effort` of `"none"` read as a budget of 0, is not
+    /// counted.
     #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub rejected: u64,
 }
@@ -245,8 +247,15 @@ pub(crate) struct ClientFieldNameTally {
 }
 
 impl ClientFieldNameTally {
-    /// Fold one request's drops into the tally.
-    pub(crate) fn record(&self, discarded: &[String], rejected: &[FieldIssue]) {
+    /// Fold one request's drops into the tally. Of `issues`, only a
+    /// [`FieldIssue::Rejected`] is a drop: a `Normalised` value was read, in
+    /// another form, and was used.
+    pub(crate) fn record(&self, discarded: &[String], issues: &[FieldIssue]) {
+        let rejected: Vec<&str> = issues
+            .iter()
+            .filter(|issue| matches!(issue, FieldIssue::Rejected { .. }))
+            .map(FieldIssue::field)
+            .collect();
         if discarded.is_empty() && rejected.is_empty() {
             return;
         }
@@ -254,8 +263,8 @@ impl ClientFieldNameTally {
         for field in discarded {
             bump(&mut guard, field, DropKind::Discarded);
         }
-        for issue in rejected {
-            bump(&mut guard, issue.field(), DropKind::Rejected);
+        for field in rejected {
+            bump(&mut guard, field, DropKind::Rejected);
         }
     }
 

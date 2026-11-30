@@ -75,15 +75,15 @@ const MARK_UNKNOWN: char = '?';
 /// that list is unknown.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct TemplateLevels<'a> {
-    /// The levels the template lists.
-    pub(crate) listed: &'a [ReasoningEffort],
+    /// The levels the template lists, `None` when unknown.
+    pub(crate) listed: Option<&'a [ReasoningEffort]>,
     /// The levels the template rejects.
     pub(crate) rejected: &'a [ReasoningEffort],
 }
 
 /// The table as text: its heading, a row per parameter between two rules,
 /// and the caveats. `levels` is the effort levels the model's template lists
-/// and rejects, `None` when the list is unknown.
+/// and rejects, `None` when both lists are unknown.
 #[must_use]
 pub(crate) fn explanation_text(
     name: &str,
@@ -123,9 +123,9 @@ pub(crate) fn explanation_text(
 /// `every_provenance_row_is_rendered` and the assertion below say that a row
 /// without a value column is a fault, with no register of approved omissions.
 ///
-/// `levels`, when the template's list is known, hangs a note under the
-/// `reasoning_effort` row naming the levels it lists, and saying when the
-/// resolved level is one it rejects.
+/// `levels` hangs a note under the `reasoning_effort` row naming the levels
+/// the template lists, when that list is known, and saying when the resolved
+/// level is one it rejects.
 #[must_use]
 pub(crate) fn explanation_lines(
     explanation: &SamplingExplanationDto,
@@ -183,7 +183,7 @@ pub(crate) fn explanation_lines(
             .map(|n| format!("{:NOTE_INDENT$}{n}", ""));
         let listed = levels
             .filter(|_| field == "reasoning_effort")
-            .map(|levels| levels_note(levels, resolved.reasoning_effort))
+            .and_then(|levels| levels_note(levels, resolved.reasoning_effort))
             .map(|n| format!("{:NOTE_INDENT$}{n}", ""));
         std::iter::once(row).chain(note).chain(listed)
     })
@@ -255,21 +255,27 @@ fn trim_f32_artifact(value: f64) -> f64 {
 /// and the resolved level when the list leaves it out or the template rejects
 /// it. Either way it is sent as resolved: a level the list only leaves out
 /// can still work, and llama-server answers a rejected one with an error.
-fn levels_note(levels: TemplateLevels<'_>, resolved: Option<ReasoningEffort>) -> String {
+/// `None` when the levels listed are unknown and the resolved level is not
+/// one the template rejects.
+fn levels_note(levels: TemplateLevels<'_>, resolved: Option<ReasoningEffort>) -> Option<String> {
     let TemplateLevels { listed, rejected } = levels;
+    let rejected = resolved.filter(|level| rejected.contains(level));
+    let Some(listed) = listed else {
+        return rejected.map(|level| format!("{MARK_INFO} the template rejects {level}"));
+    };
     let lists = if listed.is_empty() {
         "the template lists no level".to_owned()
     } else {
         let names: Vec<&str> = listed.iter().map(|level| level.as_str()).collect();
         format!("the template lists {}", names.join(", "))
     };
-    match resolved {
-        Some(level) if rejected.contains(&level) => {
-            format!("{MARK_INFO} {lists}, and rejects {level}")
+    Some(match (rejected, resolved) {
+        (Some(level), _) => format!("{MARK_INFO} {lists}, and rejects {level}"),
+        (None, Some(level)) if !listed.contains(&level) => {
+            format!("{MARK_INFO} {lists}, and not {level}")
         }
-        Some(level) if !listed.contains(&level) => format!("{MARK_INFO} {lists}, and not {level}"),
         _ => format!("{MARK_INFO} {lists}"),
-    }
+    })
 }
 
 /// Footnotes for the rungs this command cannot see.

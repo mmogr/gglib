@@ -81,9 +81,12 @@ function blankLabel(inherited: ReasoningEffortFieldProps['inherited']): string {
   return inherited.level ? `${inherited.level} (inherited)` : 'Inherited';
 }
 
-/** The note under a level the template's list leaves out, or rejects. */
-function unlistedNote(value: ReasoningEffort, listed: readonly ReasoningEffortLevel[], rejected: boolean): string {
-  const lists = listed.length > 0 ? ` (it lists ${listed.join(', ')})` : ' (it lists none)';
+/**
+ * The note under a level the template's list leaves out, or rejects. `listed`
+ * is `undefined` when the list is unknown, and then names no levels.
+ */
+function unlistedNote(value: ReasoningEffort, listed: readonly ReasoningEffortLevel[] | undefined, rejected: boolean): string {
+  const lists = listed === undefined ? '' : listed.length > 0 ? ` (it lists ${listed.join(', ')})` : ' (it lists none)';
   if (rejected) return `This model's template rejects ${value}${lists}. The engine refuses requests with it.`;
   return `This model's template does not list ${value}${lists}. The level is kept and still sent.`;
 }
@@ -208,7 +211,7 @@ export const ReasoningEffortField: FC<ReasoningEffortFieldProps> = ({
       {noted && (
         <span className="flex items-start gap-xs text-xs text-text-muted">
           <Icon icon={Info} size={13} className="mt-[2px] shrink-0" />
-          <span id={noteId}>{unlistedNote(inEffect, offered, refused)}</span>
+          <span id={noteId}>{unlistedNote(inEffect, levels === undefined ? undefined : offered, refused)}</span>
         </span>
       )}
     </div>

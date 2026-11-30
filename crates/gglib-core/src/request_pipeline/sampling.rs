@@ -475,9 +475,9 @@ pub fn resolve_sampling(
 
     // Runs before the fold, so any key the ladder does resolve is re-inserted
     // below with gglib's own value. Narrow on purpose: the gate's drops, the
-    // budget alias gglib never emits, and a refused `reasoning_effort` — every
-    // other unreadable value is left for llama-server to answer, as it always
-    // was.
+    // budget alias gglib never emits, and a `reasoning_effort` that was refused
+    // or is a `"none"` read as a budget of 0 — every other unreadable value is
+    // left for llama-server to answer.
     erase_unadopted_client_keys(body, &discarded, &issues);
 
     let model_is_reasoning = crate::domain::capability_tags::is_reasoning(&ctx.tags);

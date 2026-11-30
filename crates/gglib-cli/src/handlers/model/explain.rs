@@ -54,12 +54,11 @@ pub(crate) async fn execute(
 /// and rejects as this library recorded them.
 fn sampling_text(model: &Model, sampling: &SamplingExplanationDto) -> String {
     let listed = reasoning_effort_levels(&model.template_caps);
-    let rejected = reasoning_effort_rejected(&model.template_caps).unwrap_or_default();
-    let levels = listed
-        .as_deref()
-        .map(|listed| explain_display::TemplateLevels {
-            listed,
-            rejected: &rejected,
+    let rejected = reasoning_effort_rejected(&model.template_caps);
+    let levels =
+        (listed.is_some() || rejected.is_some()).then(|| explain_display::TemplateLevels {
+            listed: listed.as_deref(),
+            rejected: rejected.as_deref().unwrap_or_default(),
         });
     explain_display::explanation_text(&model.name, model.id, sampling, levels)
 }

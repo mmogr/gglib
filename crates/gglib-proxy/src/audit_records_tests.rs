@@ -95,6 +95,27 @@ fn rejected(field: &'static str) -> FieldIssue {
     }
 }
 
+/// A `Normalised` issue names a value that was read and used (a client's
+/// `"none"` as a budget of 0), so it adds no name; a `Rejected` one does.
+#[test]
+fn a_normalised_value_is_no_drop() {
+    let tally = ClientFieldNameTally::default();
+    let none = FieldIssue::Normalised {
+        field: "reasoning_effort",
+        from: "\"none\"".to_string(),
+        to: "a reasoning budget of 0, thinking off",
+    };
+
+    tally.record(&[], std::slice::from_ref(&none));
+    assert!(tally.snapshot().fields.is_empty(), "{:?}", tally.snapshot());
+
+    tally.record(&[], &[none, rejected("reasoning_effort")]);
+    let snap = tally.snapshot();
+    assert_eq!(snap.fields.len(), 1, "{snap:?}");
+    assert_eq!(snap.fields[0].field, "reasoning_effort");
+    assert_eq!(snap.fields[0].rejected, 1);
+}
+
 /// **The point of the whole record.** The count said four fields were dropped;
 /// only the names can say which, and "why did my `reasoning_effort` do nothing?"
 /// is answerable from one and not the other.

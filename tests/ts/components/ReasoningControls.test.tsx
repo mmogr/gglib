@@ -179,6 +179,14 @@ describe("the effort control and the template's own list", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it('names no list when only the rejected list is known', () => {
+    renderForm({ reasoningEffort: 'yes', reasoningEffortRejected: ['minimal', 'max'] }, { reasoningEffort: 'max' });
+
+    const control = screen.getByLabelText('Reasoning Effort');
+    expect(control).toHaveAccessibleDescription(/This model's template rejects max\. The engine refuses requests with it\./);
+    expect(control).not.toHaveAccessibleDescription(/it lists/i);
+  });
+
   it('keeps the unlisted note for a saved level the template only leaves out', () => {
     renderForm(QWEN_REJECTING, { reasoningEffort: 'high' });
 

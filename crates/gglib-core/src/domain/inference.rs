@@ -653,7 +653,9 @@ pub enum FieldIssue {
     ///   finding 7c). gglib's refusal has to bite here because no other
     ///   system's will.
     /// - Every other field, including [`REASONING_BUDGET_TOKENS_KEY`], is
-    ///   **forwarded as sent**. These readers reject what llama-server rejects,
+    ///   **forwarded as sent**, unless the ladder resolves a value for it (a
+    ///   another rung's, or the budget of `0` a client's `"none"` gives), which
+    ///   is written over it. These readers reject what llama-server rejects,
     ///   so the client gets upstream's own 400 naming the field and its range —
     ///   a better answer than a silent substitution, and it keeps gglib exactly
     ///   as strict as upstream rather than stricter.

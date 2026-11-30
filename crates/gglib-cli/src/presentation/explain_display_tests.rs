@@ -630,7 +630,13 @@ fn rejecting_line(
     rejected: &[ReasoningEffort],
 ) -> Option<String> {
     note_for(
-        &explanation_lines(resolved, Some(TemplateLevels { listed, rejected })),
+        &explanation_lines(
+            resolved,
+            Some(TemplateLevels {
+                listed: Some(listed),
+                rejected,
+            }),
+        ),
         "reasoning_effort",
     )
 }
@@ -683,6 +689,33 @@ fn an_unset_effort_still_shows_the_list() {
     );
 }
 
+/// A rejected list known beside an unknown levels list: a rejected level is
+/// called rejected, with no list named; any other level earns no note.
+#[test]
+fn a_rejected_level_is_named_when_the_levels_are_unknown() {
+    use ReasoningEffort::{Max, Minimal};
+
+    let unknown = |resolved: &SamplingExplanationDto| {
+        note_for(
+            &explanation_lines(
+                resolved,
+                Some(TemplateLevels {
+                    listed: None,
+                    rejected: &[Minimal, Max],
+                }),
+            ),
+            "reasoning_effort",
+        )
+    };
+    let mut maxed = reasoning();
+    maxed.resolved.reasoning_effort = Some(Max);
+    assert_eq!(
+        unknown(&maxed).as_deref(),
+        Some("\u{b7} the template rejects max")
+    );
+    assert_eq!(unknown(&reasoning()), None);
+}
+
 /// The longest levels note fits the rule, and is the one extra line: five
 /// levels listed and the sixth rejected.
 #[test]
@@ -690,7 +723,7 @@ fn the_levels_note_fits_the_table_width() {
     let mut resolved = reasoning();
     resolved.resolved.reasoning_effort = Some(ReasoningEffort::Minimal);
     let levels = TemplateLevels {
-        listed: &ReasoningEffort::ALL[1..],
+        listed: Some(&ReasoningEffort::ALL[1..]),
         rejected: &ReasoningEffort::ALL[..1],
     };
     let lines = explanation_lines(&resolved, Some(levels));

@@ -30,7 +30,8 @@ const ENABLE_THINKING_KEY: &str = "enable_thinking";
 /// Whether `body` asks for no thinking: its reasoning budget is `0`.
 ///
 /// The budget is `reasoning_budget_tokens`, else `thinking_budget_tokens`,
-/// the two names llama-server reads (`tools/server/server-common.cpp:1441-1442`).
+/// the two names llama-server reads (`tools/server/server-common.cpp:1674-1675`
+/// at `b12774`).
 /// A field that is null or not a number reads as absent, as llama-server's
 /// `json_value` reads it (`tools/server/server-common.h:43-55`). Only an
 /// integer is a budget here: a float or a boolean, which llama-server casts

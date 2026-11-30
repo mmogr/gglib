@@ -55,6 +55,18 @@ fn a_listed_level_earns_no_note() {
     );
 }
 
+/// A rejected list known beside an unknown levels list: a rejected level
+/// still earns the rejected note, which names no list.
+#[test]
+fn a_rejected_level_is_noted_when_the_levels_are_unknown() {
+    let note = unlisted_effort_note(Max, None, Some(QWEN_REJECTS), "is sent").expect("a note");
+    assert!(
+        note.contains("rejects the reasoning-effort level max"),
+        "{note}"
+    );
+    assert!(!note.contains("lists"), "{note}");
+}
+
 /// An unknown list never earns a note.
 #[test]
 fn an_unknown_list_earns_no_note() {
