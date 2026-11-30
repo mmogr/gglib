@@ -3,11 +3,11 @@
 //! This module handles building the llama-server command and
 //! capturing stdout/stderr output.
 
+use crate::engine_env::{engine_cmd, say_removed};
 use crate::llama::{LlamaServerError, resolve_llama_server};
 use crate::process::{OutputTail, spawn_stream_reader};
 use gglib_core::debug_switches;
 use gglib_core::ports::{JinjaMode, ServerConfig};
-use gglib_core::utils::process::cmd;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use tokio::process::Child;
@@ -159,6 +159,7 @@ pub(crate) fn build_and_spawn(
             .collect::<Vec<_>>()
             .join(" ")
     );
+    say_removed(&cmd);
 
     // Convert to async command and attach piped stdio for log streaming.
     let mut cmd = tokio::process::Command::from(cmd);
@@ -185,7 +186,7 @@ pub(crate) fn build_command(
     config: &ServerConfig,
     port: u16,
 ) -> std::process::Command {
-    let mut cmd = cmd(validated_path);
+    let mut cmd = engine_cmd(validated_path);
     // Said once per spawn, not per plan: a plan reads the same token list.
     if config.cache_reuse.is_some() && cache_reuse_disabled_via_env() {
         info!("cache-reuse suppressed via GGLIB_DISABLE_CACHE_REUSE");

@@ -260,6 +260,10 @@ cmd.env("CXXFLAGS", merged);
 
 The same principle applies to `CFLAGS`, `LDFLAGS`, `CMAKE_ARGS`, and any other flag-aggregating variables. One `.env()` call per variable.
 
+### An engine's program
+
+llama-server takes options from its environment, so a program out of an engine's folder is run with `gglib_runtime::engine_env::engine_cmd`, never with `cmd` or `async_cmd`. `engine_env_sites_tests.rs` lists every other line that starts a program, with what it starts, and fails on a line that is not listed. It cannot see an engine's path handed to a function that is listed; its head names the functions that would take one. A helper for a system tool takes the tool's name as `&'static str`, so that a path found at run time does not compile.
+
 ### Capturing output
 
 Subprocesses that produce output must always be spawned with `Stdio::piped()`. Never use `.status()` or `.output()` on a long-running subprocess that would print to the terminal — those methods either inherit the TTY or block until exit, neither of which is compatible with the streaming event model.

@@ -8,12 +8,12 @@
 use std::path::Path;
 
 use gglib_core::paths::SD_INSTALL_COMMAND;
-use gglib_core::utils::process::cmd;
 use tokio::process::Child;
 use tracing::info;
 
 use super::args::sd_server_args;
 use super::config::SdServerConfig;
+use crate::engine_env::{engine_cmd, say_removed};
 
 /// Start `sd-server` at `sd_server_path` for `config`, listening on `port`.
 ///
@@ -33,7 +33,7 @@ pub(crate) fn build_and_spawn_sd(
         );
     }
 
-    let mut command = cmd(sd_server_path);
+    let mut command = engine_cmd(sd_server_path);
     command.args(sd_server_args(config, port));
 
     info!(
@@ -45,6 +45,7 @@ pub(crate) fn build_and_spawn_sd(
             .collect::<Vec<_>>()
             .join(" ")
     );
+    say_removed(&command);
 
     let mut command = tokio::process::Command::from(command);
     command

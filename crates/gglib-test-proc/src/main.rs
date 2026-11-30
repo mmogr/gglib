@@ -64,6 +64,7 @@ fn follow(
     match instruction {
         Instruction::Argv(path) => write_argv(path, args)?,
         Instruction::Calls(path) => add_call(path, joined)?,
+        Instruction::Env(path) => write_env(path)?,
         Instruction::Pid(path) => write_whole(path, &format!("{}\n", std::process::id()))?,
         Instruction::Touch(path) => write_whole(path, "")?,
         Instruction::Read => {
@@ -85,9 +86,24 @@ fn follow(
 
 /// Writes each argument and a newline to `path`, whole.
 fn write_argv(path: &Path, args: &[String]) -> std::io::Result<()> {
+    write_lines(path, args)
+}
+
+/// Writes the name of each environment variable and a newline to `path`,
+/// sorted, whole.
+fn write_env(path: &Path) -> std::io::Result<()> {
+    let mut names: Vec<String> = std::env::vars_os()
+        .map(|(name, _)| name.to_string_lossy().into_owned())
+        .collect();
+    names.sort_unstable();
+    write_lines(path, &names)
+}
+
+/// Writes each of `lines` and a newline to `path`, whole.
+fn write_lines(path: &Path, lines: &[String]) -> std::io::Result<()> {
     let mut text = String::new();
-    for arg in args {
-        text.push_str(arg);
+    for line in lines {
+        text.push_str(line);
         text.push('\n');
     }
     write_whole(path, &text)

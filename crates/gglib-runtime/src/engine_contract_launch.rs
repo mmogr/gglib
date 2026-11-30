@@ -9,13 +9,14 @@
 //! the in-process engine's (`engine_contract_inproc.rs`).
 
 use std::path::{Path, PathBuf};
-use std::process::{Child, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use gglib_core::cache_config::KvCacheType;
 use serde_json::Value;
 
 use crate::command::build_command;
+use crate::engine_env::engine_cmd;
 use crate::server_config::{ServerConfigOptions, build_server_config};
 
 /// What an engine printed, as a recording keeps it: the binary's `path`,
@@ -90,7 +91,7 @@ impl Inputs {
     /// [`engine_text`] keeps them.
     pub(super) fn run(&self, binary: &Path, arg: &str) -> (String, String) {
         let out = self
-            .clean(gglib_core::utils::process::cmd(binary))
+            .clean(engine_cmd(binary))
             .arg(arg)
             .output()
             .unwrap_or_else(|e| panic!("{} {arg}: {e}", binary.display()));
@@ -100,20 +101,44 @@ impl Inputs {
         (text(&out.stdout), text(&out.stderr))
     }
 
-    /// The environment every engine process gets: no `LLAMA_ARG_*` from the
-    /// caller, an empty `XDG_CONFIG_HOME` so no user `config.ini` applies, and
-    /// a fixed media marker.
-    fn clean(&self, mut cmd: std::process::Command) -> std::process::Command {
-        for (key, _) in std::env::vars_os() {
-            if key.to_string_lossy().starts_with("LLAMA_ARG_") {
-                cmd.env_remove(key);
-            }
-        }
+    /// The environment every engine process gets besides what [`engine_cmd`]
+    /// leaves it: an empty `XDG_CONFIG_HOME` so no user `config.ini` applies,
+    /// and a fixed media marker. `engine_cmd` takes the caller's marker out,
+    /// so this one is set on the command it made.
+    fn clean(&self, mut cmd: Command) -> Command {
         let config = self.scratch_path("xdg");
         std::fs::create_dir_all(&config).expect("make the empty config folder");
         cmd.env("XDG_CONFIG_HOME", config)
-            .env("LLAMA_MEDIA_MARKER", MEDIA_MARKER)
-            .env_remove("LLAMA_SERVER_SLOTS_DEBUG");
+            .env("LLAMA_MEDIA_MARKER", MEDIA_MARKER);
+        cmd
+    }
+
+    /// llama-server as gglib would start it for `launch` on `port`, with what
+    /// the recorder adds. `LLAMA_SERVER_SLOTS_DEBUG` is set on the command
+    /// [`build_command`] made, which takes the caller's out.
+    fn llama_command(&self, launch: &Launch<'_>, port: u16) -> Command {
+        // gglib's default q8_0 cache needs a head size divisible by 32;
+        // stories260K's is 8, so it gets f16, through gglib's own option.
+        let cache = (launch.model == STORIES).then_some(KvCacheType::F16);
+        let options = ServerConfigOptions {
+            context_size: Some(CONTEXT),
+            cache_type_k: cache,
+            cache_type_v: cache,
+            ..ServerConfigOptions::default()
+        };
+        let model = self.models.join(launch.model);
+        let projector = launch.projector.map(|file| self.models.join(file));
+        let tags: Vec<String> = launch.tags.iter().map(|&t| t.to_owned()).collect();
+        let config = build_server_config(1, "contract".to_owned(), model, 0, &tags, options)
+            .with_mmproj(projector);
+        let mut cmd = self.clean(build_command(&self.llama_server, &config, port));
+        if let Some(template) = launch.template {
+            let path = self.models.join(format!("templates/{template}.jinja"));
+            cmd.arg("--chat-template-file").arg(path);
+        }
+        if launch.slots_debug {
+            cmd.env("LLAMA_SERVER_SLOTS_DEBUG", "1");
+        }
         cmd
     }
 }
@@ -184,29 +209,8 @@ impl Server {
 
     /// Start llama-server as gglib would, and wait until `/health` is ok.
     pub(super) async fn start(inputs: &Inputs, launch: &Launch<'_>, n: usize) -> Self {
-        // gglib's default q8_0 cache needs a head size divisible by 32;
-        // stories260K's is 8, so it gets f16, through gglib's own option.
-        let cache = (launch.model == STORIES).then_some(KvCacheType::F16);
-        let options = ServerConfigOptions {
-            context_size: Some(CONTEXT),
-            cache_type_k: cache,
-            cache_type_v: cache,
-            ..ServerConfigOptions::default()
-        };
-        let model = inputs.models.join(launch.model);
-        let projector = launch.projector.map(|file| inputs.models.join(file));
-        let tags: Vec<String> = launch.tags.iter().map(|&t| t.to_owned()).collect();
-        let config = build_server_config(1, "contract".to_owned(), model, 0, &tags, options)
-            .with_mmproj(projector);
         let port = free_port();
-        let mut cmd = inputs.clean(build_command(&inputs.llama_server, &config, port));
-        if let Some(template) = launch.template {
-            let path = inputs.models.join(format!("templates/{template}.jinja"));
-            cmd.arg("--chat-template-file").arg(path);
-        }
-        if launch.slots_debug {
-            cmd.env("LLAMA_SERVER_SLOTS_DEBUG", "1");
-        }
+        let mut cmd = inputs.llama_command(launch, port);
         let log = inputs.scratch_path(&format!("llama-server-{n}.log"));
         let file = std::fs::File::create(&log).expect("create the server log");
         cmd.stdout(Stdio::null())
@@ -315,3 +319,7 @@ impl Server {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "engine_contract_launch_tests.rs"]
+mod engine_contract_launch_tests;

@@ -60,6 +60,7 @@ This crate is in the **Infrastructure Layer** — it manages external processes 
 
 **Module Descriptions:**
 - **`command.rs`** — Command builder for llama processes
+- **`engine_env.rs`** — The one constructor of an engine's command, for the launches, the version probes, `llama-bench` and the contract recorder: an engine is not given the variables of gglib's own environment it would take an option from, and a launch logs their names
 - **`health_monitor.rs`** — Continuous health monitoring for processes
 - **`health.rs`** — The loopback HTTP client the health checks in `process/` use
 - **`compose.rs`** — Agent loop composition root (wires LLM adapter + tool executors)
@@ -157,14 +158,12 @@ let config = build_server_config(
 
 The jinja row is the one where gglib's silence is not a "no". llama-server
 initialises `use_jinja = true` and the server example never clears it, so a
-launch that emits no flag runs *with* jinja. That is why the flag is emitted in
+launch that emits no flag runs *with* jinja, unless a `config.ini` of
+llama.cpp's own turns it off. That is why the flag is emitted in
 both directions: `--no-jinja` is the only thing gglib can send that turns jinja
 off, and nothing tag-derived reaches it — taking tool-call templating and
 template kwargs away from every non-agent model is a choice only the user gets
-to make. One caveat: llama.cpp also reads `LLAMA_ARG_JINJA` from the
-environment, which gglib does not sanitise, so an exported `LLAMA_ARG_JINJA=0`
-turns jinja off on a deferred launch. It cannot beat `--no-jinja`, since
-arguments are applied after the environment.
+to make.
 
 ### Context size resolution
 

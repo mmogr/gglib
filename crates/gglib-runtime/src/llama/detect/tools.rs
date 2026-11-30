@@ -14,6 +14,10 @@
 //! read stdout pattern in every call-site is error-prone and violates
 //! DRY. The helpers here provide a small, typed API on top of
 //! [`gglib_core::utils::process::cmd`].
+//!
+//! A tool is named in the source: each helper takes a `&'static str`, so a
+//! path computed at run time, an engine's, cannot be handed to one. An engine
+//! is run with [`engine_cmd`](crate::engine_env::engine_cmd).
 
 use gglib_core::utils::process::bounded::{PROBE_WAIT, run_bounded};
 use gglib_core::utils::process::cmd;
@@ -27,7 +31,7 @@ use gglib_core::utils::process::cmd;
 /// Returns `false` if the command cannot be found, exits with a non-zero
 /// status, or is still running after [`PROBE_WAIT`] (it is then killed). The
 /// helpers below have the same limit.
-pub(crate) fn command_succeeds(program: &str, args: &[&str]) -> bool {
+pub(crate) fn command_succeeds(program: &'static str, args: &[&str]) -> bool {
     run_bounded(cmd(program).args(args), PROBE_WAIT).is_ok_and(|o| o.status.success())
 }
 
@@ -36,8 +40,13 @@ pub(crate) fn command_succeeds(program: &str, args: &[&str]) -> bool {
 /// Returns `None` if the command cannot be found, exits with a non-zero
 /// status, or produces non-UTF-8 output.
 #[cfg(any(target_os = "linux", target_os = "windows"))]
-pub(crate) fn command_stdout(program: &str, args: &[&str]) -> Option<String> {
-    let output = run_bounded(cmd(program).args(args), PROBE_WAIT).ok()?;
+pub(crate) fn command_stdout(program: &'static str, args: &[&str]) -> Option<String> {
+    stdout_of(run_bounded(cmd(program).args(args), PROBE_WAIT).ok()?)
+}
+
+/// What a run that succeeded wrote on stdout, trimmed, if it is UTF-8.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub(super) fn stdout_of(output: std::process::Output) -> Option<String> {
     if !output.status.success() {
         return None;
     }
@@ -49,7 +58,7 @@ pub(crate) fn command_stdout(program: &str, args: &[&str]) -> Option<String> {
 ///
 /// A thin wrapper around [`command_succeeds`] using `--version` as a
 /// probe argument.
-pub(crate) fn command_exists(program: &str) -> bool {
+pub(crate) fn command_exists(program: &'static str) -> bool {
     command_succeeds(program, &["--version"])
 }
 
@@ -86,7 +95,7 @@ pub(crate) fn parse_version_tuple(version_str: &str) -> Option<(u32, u32)> {
 ///
 /// Read from stdout, or from stderr when stdout is empty: some tools write
 /// their banner there.
-pub(crate) fn version_line(program: &str) -> Option<String> {
+pub(crate) fn version_line(program: &'static str) -> Option<String> {
     first_line(&run_bounded(cmd(program).arg("--version"), PROBE_WAIT).ok()?)
 }
 
@@ -109,7 +118,7 @@ fn first_line(output: &std::process::Output) -> Option<String> {
 /// One whitespace-separated word of [`version_line`], counted from zero:
 /// word 1 of `cargo 1.75.0 (1d8b05cdd 2023-11-20)`, word 2 of
 /// `git version 2.43.0`.
-pub(crate) fn version_word(program: &str, index: usize) -> Option<String> {
+pub(crate) fn version_word(program: &'static str, index: usize) -> Option<String> {
     word(&version_line(program)?, index)
 }
 
@@ -118,7 +127,7 @@ fn word(line: &str, index: usize) -> Option<String> {
 }
 
 /// The version `gcc` or `g++` reports, whichever compiler answers to the name.
-pub(crate) fn compiler_version(program: &str) -> Option<String> {
+pub(crate) fn compiler_version(program: &'static str) -> Option<String> {
     compiler_version_in(&version_line(program)?)
 }
 
