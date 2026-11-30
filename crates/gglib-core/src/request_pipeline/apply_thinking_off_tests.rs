@@ -69,6 +69,28 @@ fn a_budget_of_zero_from_any_rung_or_spelling_tells_the_template_too() {
     }
 }
 
+/// A client's `reasoning_effort: "none"` alone is thinking off: it leaves the
+/// pipeline as a budget of `0` and `enable_thinking: false`, with no
+/// `reasoning_effort`, trusted or not.
+#[test]
+fn a_clients_none_alone_leaves_as_thinking_off() {
+    let trusted = SamplingLayers {
+        trust_client_sampling: true,
+        ..SamplingLayers::default()
+    };
+    for layers in [&SamplingLayers::default(), &trusted] {
+        let sent = shaped_with(asking(&json!({"reasoning_effort": "none"})), layers);
+
+        assert_eq!(sent["reasoning_budget_tokens"], 0, "{sent}");
+        assert_eq!(
+            sent["chat_template_kwargs"],
+            json!({"enable_thinking": false}),
+            "{sent}"
+        );
+        assert!(sent.get("reasoning_effort").is_none(), "{sent}");
+    }
+}
+
 /// The client's other kwargs are kept; its own `enable_thinking: true` gives
 /// way to its budget of `0`, as the in-process engine renders that request.
 #[test]

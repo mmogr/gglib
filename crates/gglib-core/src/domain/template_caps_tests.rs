@@ -193,6 +193,64 @@ fn a_row_stored_without_the_rejected_list_reads_it_as_unknown() {
     assert_eq!(caps.supports_reasoning_effort, Some(true));
 }
 
+/// Caps with the two effort lists as `/props` reports them.
+fn effort_lists(levels: &[&str], rejected: Option<&[&str]>) -> TemplateCaps {
+    let words = |list: &[&str]| list.iter().map(|&w| w.to_owned()).collect();
+    TemplateCaps {
+        supports_reasoning_effort: Some(true),
+        reasoning_effort_levels: Some(words(levels)),
+        reasoning_effort_rejected: rejected.map(words),
+        ..TemplateCaps::default()
+    }
+}
+
+/// gpt-oss-20b's list at `b12774` starts with `none`, which is no level of
+/// gglib's, so the levels read leave it out.
+#[test]
+fn a_listed_none_is_left_out_of_the_levels() {
+    use ReasoningEffort::{High, Low, Max, Medium, Minimal, XHigh};
+    let caps = effort_lists(
+        &["none", "minimal", "low", "medium", "high", "xhigh", "max"],
+        Some(&[]),
+    );
+
+    assert_eq!(
+        reasoning_effort_levels(&Some(caps)),
+        Some(vec![Minimal, Low, Medium, High, XHigh, Max])
+    );
+}
+
+/// Qwen3.8 27B's template rejects `minimal` and `max`: the rejected list reads
+/// as those two, in its order.
+#[test]
+fn the_rejected_levels_read_as_gglibs_levels() {
+    let caps = effort_lists(&["low", "medium", "xhigh"], Some(&["minimal", "max"]));
+
+    assert_eq!(
+        reasoning_effort_rejected(&Some(caps)),
+        Some(vec![ReasoningEffort::Minimal, ReasoningEffort::Max])
+    );
+    assert_eq!(
+        reasoning_effort_rejected(&Some(effort_lists(&[], Some(&[])))),
+        Some(Vec::new())
+    );
+}
+
+/// No caps, or caps without the key, are unknown, and a word that is no level
+/// is left out.
+#[test]
+fn an_unrecorded_rejected_list_is_unknown() {
+    assert_eq!(reasoning_effort_rejected(&None), None);
+    assert_eq!(
+        reasoning_effort_rejected(&Some(effort_lists(&["low"], None))),
+        None
+    );
+    assert_eq!(
+        reasoning_effort_rejected(&Some(effort_lists(&["low"], Some(&["banana", "max"])))),
+        Some(vec![ReasoningEffort::Max])
+    );
+}
+
 /// The caps round-trip through the JSON the model row stores.
 #[test]
 fn caps_round_trip_through_serde() {

@@ -149,8 +149,9 @@ pub enum ModelCommand {
         ///
         /// Applies only to models whose chat template declares that it reads
         /// the variable; on any other model it is still sent and the template
-        /// ignores it. There is no `none` — pass `--reasoning-budget-tokens 0` to
-        /// stop thinking.
+        /// ignores it. A level the template rejects is stored, and llama-server
+        /// answers a request that carries it with an error. There is no `none`
+        /// — pass `--reasoning-budget-tokens 0` to stop thinking.
         #[arg(long = "reasoning-effort", value_parser = crate::reasoning_args::parse_effort)]
         reasoning_effort: Option<gglib_core::domain::ReasoningEffort>,
         /// Set the default thinking-token ceiling; -1 defers to the launch

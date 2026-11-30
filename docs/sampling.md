@@ -120,10 +120,12 @@ prompt; a template that never reads the variable ignores it in perfect silence
 — HTTP 200, prompt byte-identical, no warning
 ([ADR 0007](adr/0007-ask-the-server-for-template-capabilities.md) finding 3,
 measured on `10bf611`, which the pin reached at `b11429`; `b10327` dropped
-every level but `"none"`). llama.cpp validates nothing here: there is
-no allowlist, and `reasoning_effort: "banana"` renders as a line in the user's
-own prompt reading `Reasoning: banana`. gglib is therefore the only party
-checking, and it accepts the six levels above and nothing else.
+every level but `"none"`). llama.cpp refuses only a level the template
+itself rejects (HTTP 400, from the template's `reasoning_effort_rejected`
+list): there is no allowlist, and `reasoning_effort: "banana"` renders as a
+line in the user's own prompt reading `Reasoning: banana`. gglib is therefore
+the only party checking every word, and it accepts the six levels above and
+nothing else.
 
 **`reasoning_budget_tokens` is a budget.** It says what this request *is* — a
 turn that may spend at most *n* tokens thinking — which is the category
@@ -212,7 +214,12 @@ lists as llama-server reported them, and no key when that is unknown. A
 per-model control offers only the listed levels (all six when unknown),
 `gglib model explain` prints the list, and `--reasoning-effort` notes a level
 outside it and still stores or sends it: a level the list leaves out can
-still work, so nothing refuses or edits it.
+still work, so nothing refuses or edits it. The detail also carries
+`reasoningEffortRejected`, the levels the template rejects, which llama-server
+answers with HTTP 400 (on Qwen3.8 27B, `minimal` and `max`; `high` is
+unlisted and works). For a level on that list `--reasoning-effort`,
+`gglib model explain` and the window's control say the template rejects it,
+and the level is still stored or sent as given.
 
 The GUI is the client that does exactly that. Its effort control is *hidden*
 only on a measured `no`, and replaced there by a sentence saying the
@@ -233,28 +240,34 @@ the condition in the caption instead.
 template support is not a question that applies to it — which is why the
 starter profiles below set both halves.
 
-### There is no `none`, and the absence is the decision
+### There is no `none` level
 
-llama-server accepts `reasoning_effort: "none"` and treats it specially: it
-**erases** the kwarg rather than passing it on. On `gpt-oss` the template's own
-`{%- set reasoning_effort = "medium" %}` fallback then fills the hole, so
-`"none"` yields **medium** thinking — confirmed live against the pinned binary,
-not inferred (ADR 0007 finding 4). Offering it as a level would ship a control
-whose most obvious value does the opposite of what it reads as.
-
-So gglib refuses it, and the refusal points somewhere useful:
+llama-server reads `reasoning_effort: "none"` as thinking off, and passes the
+kwarg to the template only when the template's `reasoning_effort_levels` lists
+`none` (gpt-oss's does, and its prompt then reads `Reasoning: none`); otherwise
+it erases it, and a template that reads no `enable_thinking` keeps its own
+default (ADR 0007 finding 4 and its amendment). gglib's thinking off is the
+budget instead, so `none` is no level any gglib control offers, and the flag
+refuses it and points at the budget:
 
 ```console
 $ gglib proxy --reasoning-effort none
 error: invalid value 'none' for '--reasoning-effort <REASONING_EFFORT>':
-  'none' is not a level — upstream erases the setting and the template's own
-  default fires instead (medium, on gpt-oss). To stop thinking, pass
-  `--reasoning-budget-tokens 0`. Levels: minimal, low, medium, high, xhigh, max
+  'none' is not a level. To stop thinking, pass `--reasoning-budget-tokens 0`.
+  Levels: minimal, low, medium, high, xhigh, max
 ```
 
 **"Stop thinking" is `--reasoning-budget-tokens 0`** — sampler-enforced,
 range-validated upstream, and true on every model rather than on the ones whose
-template happens to cooperate.
+template happens to cooperate. A request whose budget resolves to `0` is also
+sent `enable_thinking: false`, and no `"none"`.
+
+A client that sends `reasoning_effort: "none"` (the OpenAI way to ask for no
+thinking), in any case, has it read as a budget of `0` in its own layer, over
+any budget it sent beside it. The key is removed and the budget sent in its
+place, whether or not the client is trusted, since a budget is
+client-authoritative; the operator's own command-line budget still outranks
+it.
 
 ### Neither is observable afterwards
 
@@ -561,9 +574,11 @@ The list lives in one place, `CLIENT_AUTHORITATIVE_KEYS` in
 `request_pipeline::sampling`, and `gglib model explain` prints it.
 
 Its twin `reasoning_effort` is *not* a budget and is gated like any other taste:
-its level vocabulary is per-template folklore and llama.cpp validates it not at
-all — `"banana"` renders into the prompt verbatim — which makes it precisely the
-field an untrusted client must not reach the model with. See
+its level vocabulary is per-template folklore and llama.cpp refuses only a
+level the template rejects — `"banana"` renders into the prompt verbatim — which
+makes it precisely the field an untrusted client must not reach the model with.
+A client's `"none"` is the exception: it is read as a budget of `0`, so it
+survives an untrusted request as that budget. See
 [ADR 0007](adr/0007-ask-the-server-for-template-capabilities.md).
 
 A client value gglib **could not read** is dropped from the layer whether or not
@@ -574,8 +589,8 @@ client more than a silent substitution would.
 
 `reasoning_effort` is the only field whose *refusal* deletes the client's key,
 and the reason is measured rather than
-stylistic: llama.cpp does not validate it, so a refused value left in the
-body is not answered with a 400 — it is rendered into the prompt. There gglib's
+stylistic: llama.cpp does not check a word that is no level, so a refused value
+left in the body is not answered with a 400 — it is rendered into the prompt. There gglib's
 refusal has to be the only refusal there is, so the key is deleted. A refused
 `reasoning_budget_tokens` is *not* deleted: llama.cpp answers that one itself
 (`-2` → HTTP 400 naming the range), and gglib stays no stricter than upstream.

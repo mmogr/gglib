@@ -1,7 +1,8 @@
 //! What a chat request asks of its template beyond the messages, read the
 //! way llama-server reads it (`oaicompat_chat_params_parse`,
-//! `tools/server/server-common.cpp:1395-1428`), and the one mapping that is
-//! gglib's own: a reasoning budget of zero renders with thinking off.
+//! `tools/server/server-common.cpp:1625-1661` at `b12774`), and the one
+//! mapping that is gglib's own: a reasoning budget of zero renders with
+//! thinking off.
 
 use std::collections::BTreeMap;
 
@@ -17,11 +18,11 @@ use super::RenderError;
 /// [`ChatKwargs::default`] is what llama-server holds for a request that
 /// asks nothing, as gglib launches it (neither `--reasoning` nor
 /// `--[no-]reasoning-preserve`): the kwarg `preserve_reasoning: true`
-/// (`common/arg.cpp:964-966`) and thinking on.
+/// (`common/arg.cpp:981-984` at `b12774`) and thinking on.
 ///
 /// With no `enable_thinking` in the request llama-server takes whether its
 /// own analysis of the template finds a reasoning block
-/// (`tools/server/server-context.cpp:1612-1613`), an analysis gglib does
+/// (`tools/server/server-context.cpp:1727-1728` at `b12774`), an analysis gglib does
 /// not reproduce, so `true` stands in. Of the templates llama.cpp bundles
 /// at the pin that read the flag and that minijinja compiles, that gives
 /// llama-server's prompt for all but Apertus-8B-Instruct, whose flag
@@ -50,13 +51,19 @@ impl ChatKwargs {
     /// `chat_template_kwargs` are laid over the defaults, and a boolean
     /// `enable_thinking` among them sets the flag; a string one is refused,
     /// as llama-server refuses it. `reasoning_effort: "none"` turns thinking
-    /// off, and another effort becomes the `reasoning_effort` kwarg.
+    /// off and is no kwarg, and another effort becomes the `reasoning_effort`
+    /// kwarg. llama-server turns thinking off for `"none"` too, and also hands
+    /// it to a template whose `reasoning_effort_levels` lists `none`
+    /// (`tools/server/server-common.cpp:1646-1653` at `b12774`). This engine
+    /// has no list of a template's levels, and some templates raise on
+    /// `none`, so it never hands `none` on. A request through the request
+    /// pipeline carries no `"none"`: the pipeline reads it as a budget of `0`.
     ///
     /// Then gglib's own rule: a `reasoning_budget_tokens` (or
     /// `thinking_budget_tokens`) of 0 renders with thinking off, over
     /// anything else the request says. llama-server alone keeps the thinking
     /// prompt and ends the thinking at its sampler
-    /// (`tools/server/server-common.cpp:1439-1454`); gglib's in-process
+    /// (`tools/server/server-common.cpp:1672-1687` at `b12774`); gglib's in-process
     /// engine has no such sampler, so the budget is honoured here. Which
     /// budget is `0` is the request pipeline's
     /// [`budget_turns_thinking_off`], whose stage sends llama-server

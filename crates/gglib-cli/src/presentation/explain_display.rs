@@ -69,15 +69,27 @@ const MARK_INFO: char = '\u{b7}';
 /// Marks a note gglib cannot draw a conclusion from.
 const MARK_UNKNOWN: char = '?';
 
+/// The effort levels a model's template lists and rejects, as recorded
+/// (`gglib_core::domain::reasoning_effort_levels` and
+/// `gglib_core::domain::reasoning_effort_rejected`). `rejected` is empty when
+/// that list is unknown.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct TemplateLevels<'a> {
+    /// The levels the template lists.
+    pub(crate) listed: &'a [ReasoningEffort],
+    /// The levels the template rejects.
+    pub(crate) rejected: &'a [ReasoningEffort],
+}
+
 /// The table as text: its heading, a row per parameter between two rules,
 /// and the caveats. `levels` is the effort levels the model's template lists
-/// (`gglib_core::domain::reasoning_effort_levels`), `None` when unknown.
+/// and rejects, `None` when the list is unknown.
 #[must_use]
 pub(crate) fn explanation_text(
     name: &str,
     id: i64,
     explanation: &SamplingExplanationDto,
-    levels: Option<&[ReasoningEffort]>,
+    levels: Option<TemplateLevels<'_>>,
 ) -> String {
     let rule = "-".repeat(SEP_WIDTH);
     let profile = explanation.profile.as_ref();
@@ -112,11 +124,12 @@ pub(crate) fn explanation_text(
 /// without a value column is a fault, with no register of approved omissions.
 ///
 /// `levels`, when the template's list is known, hangs a note under the
-/// `reasoning_effort` row naming the levels it lists.
+/// `reasoning_effort` row naming the levels it lists, and saying when the
+/// resolved level is one it rejects.
 #[must_use]
 pub(crate) fn explanation_lines(
     explanation: &SamplingExplanationDto,
-    levels: Option<&[ReasoningEffort]>,
+    levels: Option<TemplateLevels<'_>>,
 ) -> Vec<String> {
     let resolved = &explanation.resolved;
     let values = [
@@ -170,7 +183,7 @@ pub(crate) fn explanation_lines(
             .map(|n| format!("{:NOTE_INDENT$}{n}", ""));
         let listed = levels
             .filter(|_| field == "reasoning_effort")
-            .map(|listed| levels_note(listed, resolved.reasoning_effort))
+            .map(|levels| levels_note(levels, resolved.reasoning_effort))
             .map(|n| format!("{:NOTE_INDENT$}{n}", ""));
         std::iter::once(row).chain(note).chain(listed)
     })
@@ -239,10 +252,11 @@ fn trim_f32_artifact(value: f64) -> f64 {
 }
 
 /// The levels the model's template lists, for the note under the effort row,
-/// and the resolved level when the list leaves it out. Information, not a
-/// fault: a level the list leaves out can still work, and it is sent as
-/// resolved.
-fn levels_note(listed: &[ReasoningEffort], resolved: Option<ReasoningEffort>) -> String {
+/// and the resolved level when the list leaves it out or the template rejects
+/// it. Either way it is sent as resolved: a level the list only leaves out
+/// can still work, and llama-server answers a rejected one with an error.
+fn levels_note(levels: TemplateLevels<'_>, resolved: Option<ReasoningEffort>) -> String {
+    let TemplateLevels { listed, rejected } = levels;
     let lists = if listed.is_empty() {
         "the template lists no level".to_owned()
     } else {
@@ -250,6 +264,9 @@ fn levels_note(listed: &[ReasoningEffort], resolved: Option<ReasoningEffort>) ->
         format!("the template lists {}", names.join(", "))
     };
     match resolved {
+        Some(level) if rejected.contains(&level) => {
+            format!("{MARK_INFO} {lists}, and rejects {level}")
+        }
         Some(level) if !listed.contains(&level) => format!("{MARK_INFO} {lists}, and not {level}"),
         _ => format!("{MARK_INFO} {lists}"),
     }

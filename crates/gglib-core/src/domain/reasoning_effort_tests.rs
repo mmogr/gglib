@@ -51,10 +51,9 @@ fn a_level_that_is_not_a_level_is_not_read_as_one() {
     assert_eq!(ReasoningEffort::from_wire("x_high"), None);
 }
 
-/// ADR 0007 decision 4. `"none"` is a value llama-server accepts and gglib
-/// refuses, because on `gpt-oss` it delivers *medium* thinking — the template's
-/// own fallback fires once the kwarg is erased. It must never become a
-/// variant, and it must never be read as one either.
+/// ADR 0007 decision 4. `"none"` is no level: a client's is read as a budget
+/// of `0`, and the flag refuses it. It must never become a variant, and it
+/// must never be read as one either.
 #[test]
 fn none_is_not_a_level() {
     assert_eq!(ReasoningEffort::from_wire("none"), None);

@@ -422,6 +422,34 @@ describe('the Load with options sheet', () => {
     expect(bodies()).toEqual([['/api/servers/start', { id: 9, mlock: false }]]);
   });
 
+  it('says a saved level in effect that the template rejects is refused by the engine', async () => {
+    const stored = resolvedConfig({ reasoningEffort: 'max' });
+    explain.answer = launchExplanation(
+      samplingExplanation({
+        resolved: stored,
+        sources: [{ param: 'reasoningEffort', kind: 'layer', layer: 'modelUserSet', label: 'per-model defaults (user-set)' }],
+      }),
+      chatPlan(),
+    );
+    transport.getModelDetail.mockResolvedValue({
+      id: 9,
+      tags: [],
+      reasoningEffortSupport: 'yes',
+      reasoningEffortLevels: ['low', 'medium', 'xhigh'],
+      reasoningEffortRejected: ['minimal', 'max'],
+    });
+    renderInspector(guiModel({ ...GEMMA, inferenceDefaults: stored }));
+    await waitFor(() => expect(transport.getModelDetail).toHaveBeenCalled());
+    const { dialog } = await openSheet();
+
+    const effort = within(dialog).getByLabelText('Reasoning Effort');
+    await waitFor(() => expect(effort).toHaveDisplayValue('max (inherited)'));
+    await waitFor(() =>
+      expect(effort).toHaveAccessibleDescription(/rejects max \(it lists low, medium, xhigh\)\. The engine refuses requests with it\./i),
+    );
+    expect(effort).not.toHaveAccessibleDescription(/still sent/i);
+  });
+
   it('shows a listed level in effect with no note, and the template default when nothing below names one', async () => {
     explain.answer = launchExplanation(
       samplingExplanation({

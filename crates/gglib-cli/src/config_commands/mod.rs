@@ -212,7 +212,8 @@ pub enum ProfileCommand {
         /// Reasoning effort: minimal, low, medium, high, xhigh, max.
         ///
         /// Applies only to models whose chat template declares that it reads
-        /// the variable. There is no `none` — set
+        /// the variable; llama-server answers a level the template rejects
+        /// with an error. There is no `none` — set
         /// `--reasoning-budget-tokens 0` to stop thinking.
         #[arg(long, value_parser = crate::reasoning_args::parse_effort)]
         reasoning_effort: Option<gglib_core::domain::ReasoningEffort>,

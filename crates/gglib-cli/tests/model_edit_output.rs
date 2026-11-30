@@ -262,6 +262,39 @@ fn an_update_to_a_level_the_template_does_not_list_notes_it_and_stores_it() {
     );
 }
 
+/// Qwen3.8's template at `b12774` rejects `max`: the note says so, and the
+/// level is stored all the same.
+#[test]
+fn an_update_to_a_level_the_template_rejects_notes_it_and_stores_it() {
+    let root = tempfile::tempdir().expect("temp data dir");
+    library(root.path());
+    listing(root.path(), &["low", "medium", "xhigh"]);
+    data_dir::update_model(&library::data_root(root.path()), 1, |model| {
+        if let Some(caps) = model.template_caps.as_mut() {
+            caps.reasoning_effort_rejected = Some(vec!["minimal".into(), "max".into()]);
+        }
+    });
+
+    let updated = run(
+        root.path(),
+        &["model", "update", "1", "--reasoning-effort", "max", "--yes"],
+        "",
+    );
+
+    assert!(updated.status.success(), "{updated:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&updated.stderr),
+        "Note: this model's template rejects the reasoning-effort level max. \
+         llama-server answers a request that carries it with an error (HTTP 400). \
+         The level is stored all the same.\n"
+    );
+    let stored = model_one(root.path()).inference_defaults;
+    assert_eq!(
+        stored.and_then(|d| d.reasoning_effort),
+        Some(ReasoningEffort::Max)
+    );
+}
+
 #[test]
 fn a_dry_run_notes_the_level_and_stores_nothing() {
     let root = tempfile::tempdir().expect("temp data dir");

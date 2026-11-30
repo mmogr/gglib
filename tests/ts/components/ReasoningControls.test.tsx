@@ -165,6 +165,27 @@ describe("the effort control and the template's own list", () => {
     expect(screen.getByLabelText('Reasoning Effort')).toHaveValue('max');
     expect(screen.queryByText(/does not list/i)).not.toBeInTheDocument();
   });
+
+  /** Qwen3.8 at b12774: its template also rejects `minimal` and `max`. */
+  const QWEN_REJECTING: FormCapabilities = { ...QWEN, reasoningEffortRejected: ['minimal', 'max'] };
+
+  it('says a saved level the template rejects is refused by the engine, and keeps it', () => {
+    const onChange = renderForm(QWEN_REJECTING, { reasoningEffort: 'max' });
+
+    const control = screen.getByLabelText('Reasoning Effort');
+    expect(control).toHaveValue('max');
+    expect(control).toHaveAccessibleDescription(/rejects max \(it lists low, medium, xhigh\)\. The engine refuses requests with it\./i);
+    expect(control).not.toHaveAccessibleDescription(/still sent/i);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('keeps the unlisted note for a saved level the template only leaves out', () => {
+    renderForm(QWEN_REJECTING, { reasoningEffort: 'high' });
+
+    const control = screen.getByLabelText('Reasoning Effort');
+    expect(control).toHaveAccessibleDescription(/does not list high \(it lists low, medium, xhigh\)\. The level is kept and still sent\./i);
+    expect(control).not.toHaveAccessibleDescription(/refuses/i);
+  });
 });
 
 describe('the effort level in effect below the layer a form edits', () => {
@@ -208,6 +229,19 @@ describe('the effort level in effect below the layer a form edits', () => {
     const control = screen.getByLabelText('Reasoning Effort');
     expect(screen.getAllByRole('option').map((option) => (option as HTMLOptionElement).value)).toEqual(['', 'low', 'medium', 'xhigh']);
     expect(control).toHaveAccessibleDescription(/does not list high \(it lists low, medium, xhigh\)/i);
+  });
+
+  it('says an inherited level the template rejects is refused by the engine', () => {
+    render(
+      <SamplingForm
+        value={{}}
+        onChange={vi.fn()}
+        fallback={below('request')}
+        capabilities={{ reasoningEffort: 'yes', reasoningEffortLevels: ['low', 'medium', 'xhigh'], reasoningEffortRejected: ['high'] }}
+      />,
+    );
+
+    expect(screen.getByLabelText('Reasoning Effort')).toHaveAccessibleDescription(/rejects high .*The engine refuses requests with it\./i);
   });
 
   it('drops the caption once this layer names a level of its own', () => {

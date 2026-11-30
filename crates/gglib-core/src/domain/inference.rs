@@ -277,15 +277,17 @@ pub struct InferenceConfig {
     ///
     /// # The wire, measured
     ///
-    /// Against the pinned build ([ADR 0007] finding 7c):
+    /// Against the pinned build ([ADR 0007] finding 7c and its 2026-11-30
+    /// amendment):
     ///
     /// | sent | llama-server | why it matters here |
     /// |---|---|---|
     /// | `"high"` | 200, kwarg set | the ordinary case |
-    /// | `"banana"` | 200, **rendered into the prompt verbatim** | nothing upstream validates this field |
+    /// | a level in the template's `reasoning_effort_rejected` | 400, naming the levels the template lists | `minimal` and `max` on Qwen3.8 |
+    /// | `"banana"` | 200, **rendered into the prompt verbatim** | a word that is no level is not checked |
     /// | `42` | 200, kwarg dropped, template default applies | a wrong type degrades silently |
     /// | `""` | 200, ignored | already means "no opinion" |
-    /// | `"none"` | 200, kwarg **erased** | on `gpt-oss` the template's own `medium` fallback then fires |
+    /// | `"none"` | 200, thinking off; the kwarg reaches only a template that lists `none` | gglib reads it as a budget of `0` |
     ///
     /// # An enum makes gglib stricter than upstream, deliberately
     ///
@@ -299,10 +301,11 @@ pub struct InferenceConfig {
     /// have worked. That premise is false for exactly this field. ADR 0007
     /// finding 7c measured the asymmetry: upstream **governs the budget** —
     /// `reasoning_budget_tokens: -2` is a clean HTTP 400 naming the range —
-    /// and **does not govern effort at all**. There is no allowlist, no type
-    /// check, and no check that the loaded template reads the variable. Where
-    /// upstream has no opinion, gglib's governance is not the *stricter* of
-    /// two; it is the only one there is.
+    /// and refuses an effort only when the template's own probe saw it raise.
+    /// There is no allowlist, no type check, and no check that the loaded
+    /// template reads the variable. For every word the probe did not try,
+    /// gglib's governance is not the *stricter* of two; it is the only one
+    /// there is.
     ///
     /// And the failure mode is not a rejected-but-valid value. `"banana"` does
     /// not fail, it renders: the user's own prompt gains a line reading
@@ -318,11 +321,22 @@ pub struct InferenceConfig {
     /// only what upstream would have rejected too, so a forwarded reject came
     /// back as an HTTP 400 and the damage was visible. This field is not —
     /// no recipe gglib resolves names it (`no_recipe_names_a_reasoning_control`)
-    /// and upstream validates nothing — so a rejection that stopped at the layer
-    /// would be a report with no effect, and `"banana"` would reach the
-    /// prompt with gglib's own `client_fields_rejected` recording that it had
-    /// been stopped. See the body cleanup in `request_pipeline::sampling`, and
+    /// and upstream renders a word that is no level — so a rejection that
+    /// stopped at the layer would be a report with no effect, and `"banana"`
+    /// would reach the prompt with gglib's own `client_fields_rejected`
+    /// recording that it had been stopped. See the body cleanup in
+    /// `request_pipeline::sampling`, and
     /// `a_rejected_effort_level_never_reaches_the_wire` for the pin.
+    ///
+    /// # `"none"` is thinking off, and no level
+    ///
+    /// A client's `"none"`, in any case, is read as
+    /// [`reasoning_budget_tokens`](Self::reasoning_budget_tokens) `0` in the
+    /// client layer, over any budget the same request names, and this field
+    /// stays `None`. The client's key is removed from the body, and the budget
+    /// the ladder resolves is sent instead: `0`, with `enable_thinking: false`
+    /// beside it, unless the operator's command line names another, as it
+    /// outranks any client budget.
     ///
     /// The narrower rule the doctrine actually encodes still holds and is
     /// obeyed by this field's twin: see
@@ -375,8 +389,8 @@ pub struct InferenceConfig {
     ///
     /// - `-1` — defer to the launch-time `--reasoning-budget` default.
     /// - `0` — valid, and the honest spelling of "stop thinking immediately".
-    ///   It is what gglib offers instead of `reasoning_effort: "none"`, which
-    ///   yields *medium* thinking on `gpt-oss` (ADR 0007 decision 4).
+    ///   It is what gglib offers for thinking off, and what a client's
+    ///   `reasoning_effort: "none"` is read as (ADR 0007 decision 4).
     ///
     /// A value gglib refuses (below `-1`) is dropped from the layer and
     /// **left in the forwarded body**, unlike its twin: upstream's own 400
@@ -600,10 +614,12 @@ fn camel_to_snake(s: &str) -> String {
 /// client's own spelling should still be forwarded, and the answer is *usually
 /// yes*: llama-server rejects what these readers reject, so a forwarded bad
 /// value earns the client an honest HTTP 400 from the system that owns the
-/// field. One field escapes that rule — [`REASONING_EFFORT_KEY`], which
-/// upstream does not validate at all — and it is the only one
-/// `request_pipeline::sampling` erases on the strength of an issue. See
-/// [`Rejected`](Self::Rejected) and that module's `erase_unadopted_client_keys`.
+/// field. One field escapes that rule — [`REASONING_EFFORT_KEY`], whose
+/// unknown words upstream renders into the prompt — and it is the only one
+/// `request_pipeline::sampling` erases from the body when this reader does not
+/// adopt it: when it is refused, and when it is `"none"`. See [`Rejected`](Self::Rejected),
+/// [`Normalised`](Self::Normalised) and that module's
+/// `erase_unadopted_client_keys`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FieldIssue {
     /// Recognised, but not in the form this field takes. A documented
@@ -613,7 +629,9 @@ pub enum FieldIssue {
     /// substitute is a value (`top_k: 5.0` → `5`) the resolved patch overwrites
     /// it; where it is "no opinion" (`max_tokens: -1`, `seed: -1`) the ladder
     /// emits nothing and the client's sentinel rides through to llama-server,
-    /// which reads it as the same absence this type does.
+    /// which reads it as the same absence this type does. The one exception is
+    /// `reasoning_effort: "none"`, read as a budget of `0`: its key is
+    /// removed, because the substitute is another field.
     Normalised {
         /// Wire key, as the client spelled it.
         field: &'static str,
@@ -629,10 +647,11 @@ pub enum FieldIssue {
     /// own text is also removed from the forwarded body is one field's
     /// exception, not the rule:
     ///
-    /// - [`REASONING_EFFORT_KEY`] is **deleted**. Upstream validates it not at
-    ///   all, so a refused-but-forwarded `"banana"` is not answered with a 400
-    ///   — it is rendered into the user's prompt (ADR 0007 finding 7c). gglib's
-    ///   refusal has to bite here because no other system's will.
+    /// - [`REASONING_EFFORT_KEY`] is **deleted**. Upstream refuses only a level
+    ///   the template rejects, so a refused-but-forwarded `"banana"` is not
+    ///   answered with a 400 — it is rendered into the user's prompt (ADR 0007
+    ///   finding 7c). gglib's refusal has to bite here because no other
+    ///   system's will.
     /// - Every other field, including [`REASONING_BUDGET_TOKENS_KEY`], is
     ///   **forwarded as sent**. These readers reject what llama-server rejects,
     ///   so the client gets upstream's own 400 naming the field and its range —
@@ -866,8 +885,9 @@ fn read_seed(
 ///
 /// Named rather than spelled twice because the body cleanup in
 /// `request_pipeline::sampling` deletes this exact key when the reader refuses
-/// a level, and a typo there would be a silent no-op — nothing else in the
-/// system would notice a `reasoning_effort` that was never removed.
+/// a level or reads `"none"`, and a typo there would be a silent no-op —
+/// nothing else in the system would notice a `reasoning_effort` that was never
+/// removed.
 pub(crate) const REASONING_EFFORT_KEY: &str = "reasoning_effort";
 
 /// Wire key for [`InferenceConfig::reasoning_budget_tokens`], and the only
@@ -891,33 +911,58 @@ pub(crate) const REASONING_BUDGET_TOKENS_KEY: &str = "reasoning_budget_tokens";
 /// parse order, not gglib's ladder, would decide the budget.
 pub(crate) const THINKING_BUDGET_TOKENS_KEY: &str = "thinking_budget_tokens";
 
+/// Whether a client's `reasoning_effort` value is `"none"`, in any case: the
+/// `OpenAI` way to ask for no thinking.
+///
+/// One predicate for the reader, which takes it as a budget of `0`, and for
+/// the body cleanup in `request_pipeline::sampling`, which removes the
+/// client's key so it never reaches llama-server. llama-server matches only
+/// the exact `"none"` (`tools/server/server-common.cpp:1646` at `b12774`) and
+/// hands any other spelling to the template as a level, so the case-blind
+/// match keeps a `"NONE"` out of the prompt as well.
+pub(crate) fn effort_turns_thinking_off(value: &serde_json::Value) -> bool {
+    value
+        .as_str()
+        .is_some_and(|s| s.eq_ignore_ascii_case("none"))
+}
+
+/// What a client's `reasoning_effort` asked for.
+enum ClientEffort {
+    /// A level of gglib's.
+    Level(ReasoningEffort),
+    /// `"none"`: thinking off, read as a budget of `0`.
+    ThinkingOff,
+    /// Nothing usable: absent, `null`, `""`, or refused.
+    Unsaid,
+}
+
 /// Read the `reasoning_effort` field.
 ///
 /// The one reader in this module that is stricter than llama-server, and the
-/// only one that has to be: upstream validates this field not at all, so an
-/// unrecognised level is not caught anywhere downstream — it is *rendered into
-/// the prompt*. See [`InferenceConfig::reasoning_effort`] for the argument.
+/// only one that has to be: llama-server refuses only a level the template
+/// rejects, so another word is not caught anywhere downstream — it is
+/// *rendered into the prompt*. See [`InferenceConfig::reasoning_effort`] for
+/// the argument.
 ///
 /// - a level, in any case → that level
 /// - `""` → [`Normalised`](FieldIssue::Normalised) to no opinion; llama-server
 ///   ignores an empty string, so it already means "unset", and reporting it
 ///   keeps a client that sends `""` on every request visible.
-/// - `"none"` → [`Rejected`](FieldIssue::Rejected) with a pointer at the field
-///   that actually stops thinking. Not silently mapped to anything: it is the
-///   one wrong value a client is *likely* to send on purpose, and mapping it
-///   would guess at an intent (`0` budget? the template default?) that only
-///   the client knows.
-/// - anything else, including a non-string → `Rejected`.
+/// - `"none"`, in any case → [`ClientEffort::ThinkingOff`], reported as
+///   `Normalised` to a reasoning budget of `0`. llama-server turns thinking
+///   off for `"none"` whatever the budget says
+///   (`tools/server/server-common.cpp:1646-1653` at `b12774`), and gglib
+///   turns it off with the budget its own surfaces send for Thinking off.
+/// - anything else, including a non-string → [`Rejected`](FieldIssue::Rejected).
 fn read_reasoning_effort(
     obj: &serde_json::Map<String, serde_json::Value>,
     issues: &mut Vec<FieldIssue>,
-) -> Option<ReasoningEffort> {
+) -> ClientEffort {
     const FIELD: &str = REASONING_EFFORT_KEY;
 
-    let v = obj.get(FIELD)?;
-    if v.is_null() {
-        return None;
-    }
+    let Some(v) = obj.get(FIELD).filter(|v| !v.is_null()) else {
+        return ClientEffort::Unsaid;
+    };
     let Some(s) = v.as_str() else {
         issues.push(FieldIssue::Rejected {
             field: FIELD,
@@ -927,7 +972,7 @@ fn read_reasoning_effort(
             // only the type would leave a client thinking any string works.
             expected: "one of: minimal, low, medium, high, xhigh, max",
         });
-        return None;
+        return ClientEffort::Unsaid;
     };
     if s.is_empty() {
         issues.push(FieldIssue::Normalised {
@@ -935,24 +980,25 @@ fn read_reasoning_effort(
             from: "\"\"".to_string(),
             to: "no reasoning-effort preference",
         });
-        return None;
+        return ClientEffort::Unsaid;
     }
     if let Some(level) = ReasoningEffort::from_wire(s) {
-        return Some(level);
+        return ClientEffort::Level(level);
+    }
+    if effort_turns_thinking_off(v) {
+        issues.push(FieldIssue::Normalised {
+            field: FIELD,
+            from: brief(v),
+            to: "a reasoning budget of 0, thinking off",
+        });
+        return ClientEffort::ThinkingOff;
     }
     issues.push(FieldIssue::Rejected {
         field: FIELD,
         value: brief(v),
-        expected: if s.eq_ignore_ascii_case("none") {
-            // ADR 0007 finding 4: `\"none\"` erases the kwarg, and on gpt-oss
-            // the template's own fallback then yields *medium* thinking.
-            "one of: minimal, low, medium, high, xhigh, max \
-             (\"none\" is not off — use reasoning_budget_tokens: 0)"
-        } else {
-            "one of: minimal, low, medium, high, xhigh, max"
-        },
+        expected: "one of: minimal, low, medium, high, xhigh, max",
     });
-    None
+    ClientEffort::Unsaid
 }
 
 /// Read the `reasoning_budget_tokens` field, under either name upstream
@@ -963,7 +1009,8 @@ fn read_reasoning_effort(
 /// "stop thinking immediately". llama-server answers `-2` with an HTTP 400
 /// naming that range, so rejecting below `-1` here reproduces upstream's own
 /// verdict rather than adding a gglib opinion — the difference from
-/// [`read_reasoning_effort`], which has no upstream verdict to reproduce.
+/// [`read_reasoning_effort`], which has no upstream verdict to reproduce for
+/// a word that is no level.
 ///
 /// # The alias is read, and the canonical key wins
 ///
@@ -1493,8 +1540,8 @@ impl InferenceConfig {
     /// # One field departs from it, and says so
     ///
     /// [`reasoning_effort`](Self::reasoning_effort) is read against a closed
-    /// enum, which llama-server is not: it validates that field not at all and
-    /// renders `"banana"` into the prompt. The departure is argued on the
+    /// enum, which llama-server is not: it refuses only a level the template
+    /// rejects and renders `"banana"` into the prompt. The departure is argued on the
     /// field itself rather than here, because the argument is about that
     /// field's measured wire behaviour and not about coercion in general —
     /// its twin [`reasoning_budget_tokens`](Self::reasoning_budget_tokens)
@@ -1510,6 +1557,15 @@ impl InferenceConfig {
             return (Self::default(), Vec::new());
         };
         let mut issues = Vec::new();
+
+        let effort = read_reasoning_effort(obj, &mut issues);
+        let budget = read_reasoning_budget_tokens(obj, &mut issues);
+        // `"none"` wins over the client's own budget, as it does upstream.
+        let (reasoning_effort, reasoning_budget_tokens) = match effort {
+            ClientEffort::Level(level) => (Some(level), budget),
+            ClientEffort::ThinkingOff => (None, Some(0)),
+            ClientEffort::Unsaid => (None, budget),
+        };
 
         let cfg = Self {
             temperature: read_f32(obj, "temperature", &mut issues),
@@ -1528,8 +1584,8 @@ impl InferenceConfig {
             seed: read_seed(obj, &mut issues),
             dry_allowed_length: read_i32(obj, "dry_allowed_length", &mut issues),
             dry_penalty_last_n: read_i32(obj, "dry_penalty_last_n", &mut issues),
-            reasoning_effort: read_reasoning_effort(obj, &mut issues),
-            reasoning_budget_tokens: read_reasoning_budget_tokens(obj, &mut issues),
+            reasoning_effort,
+            reasoning_budget_tokens,
         };
 
         (cfg, issues)

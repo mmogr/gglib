@@ -254,15 +254,17 @@ seed: number | null,
  *
  * # The wire, measured
  *
- * Against the pinned build ([ADR 0007] finding 7c):
+ * Against the pinned build ([ADR 0007] finding 7c and its 2026-11-30
+ * amendment):
  *
  * | sent | llama-server | why it matters here |
  * |---|---|---|
  * | `"high"` | 200, kwarg set | the ordinary case |
- * | `"banana"` | 200, **rendered into the prompt verbatim** | nothing upstream validates this field |
+ * | a level in the template's `reasoning_effort_rejected` | 400, naming the levels the template lists | `minimal` and `max` on Qwen3.8 |
+ * | `"banana"` | 200, **rendered into the prompt verbatim** | a word that is no level is not checked |
  * | `42` | 200, kwarg dropped, template default applies | a wrong type degrades silently |
  * | `""` | 200, ignored | already means "no opinion" |
- * | `"none"` | 200, kwarg **erased** | on `gpt-oss` the template's own `medium` fallback then fires |
+ * | `"none"` | 200, thinking off; the kwarg reaches only a template that lists `none` | gglib reads it as a budget of `0` |
  *
  * # An enum makes gglib stricter than upstream, deliberately
  *
@@ -276,10 +278,11 @@ seed: number | null,
  * have worked. That premise is false for exactly this field. ADR 0007
  * finding 7c measured the asymmetry: upstream **governs the budget** —
  * `reasoning_budget_tokens: -2` is a clean HTTP 400 naming the range —
- * and **does not govern effort at all**. There is no allowlist, no type
- * check, and no check that the loaded template reads the variable. Where
- * upstream has no opinion, gglib's governance is not the *stricter* of
- * two; it is the only one there is.
+ * and refuses an effort only when the template's own probe saw it raise.
+ * There is no allowlist, no type check, and no check that the loaded
+ * template reads the variable. For every word the probe did not try,
+ * gglib's governance is not the *stricter* of two; it is the only one
+ * there is.
  *
  * And the failure mode is not a rejected-but-valid value. `"banana"` does
  * not fail, it renders: the user's own prompt gains a line reading
@@ -295,11 +298,22 @@ seed: number | null,
  * only what upstream would have rejected too, so a forwarded reject came
  * back as an HTTP 400 and the damage was visible. This field is not —
  * no recipe gglib resolves names it (`no_recipe_names_a_reasoning_control`)
- * and upstream validates nothing — so a rejection that stopped at the layer
- * would be a report with no effect, and `"banana"` would reach the
- * prompt with gglib's own `client_fields_rejected` recording that it had
- * been stopped. See the body cleanup in `request_pipeline::sampling`, and
+ * and upstream renders a word that is no level — so a rejection that
+ * stopped at the layer would be a report with no effect, and `"banana"`
+ * would reach the prompt with gglib's own `client_fields_rejected`
+ * recording that it had been stopped. See the body cleanup in
+ * `request_pipeline::sampling`, and
  * `a_rejected_effort_level_never_reaches_the_wire` for the pin.
+ *
+ * # `"none"` is thinking off, and no level
+ *
+ * A client's `"none"`, in any case, is read as
+ * [`reasoning_budget_tokens`](Self::reasoning_budget_tokens) `0` in the
+ * client layer, over any budget the same request names, and this field
+ * stays `None`. The client's key is removed from the body, and the budget
+ * the ladder resolves is sent instead: `0`, with `enable_thinking: false`
+ * beside it, unless the operator's command line names another, as it
+ * outranks any client budget.
  *
  * The narrower rule the doctrine actually encodes still holds and is
  * obeyed by this field's twin: see
@@ -353,8 +367,8 @@ reasoningEffort: ReasoningEffort | null,
  *
  * - `-1` — defer to the launch-time `--reasoning-budget` default.
  * - `0` — valid, and the honest spelling of "stop thinking immediately".
- *   It is what gglib offers instead of `reasoning_effort: "none"`, which
- *   yields *medium* thinking on `gpt-oss` (ADR 0007 decision 4).
+ *   It is what gglib offers for thinking off, and what a client's
+ *   `reasoning_effort: "none"` is read as (ADR 0007 decision 4).
  *
  * A value gglib refuses (below `-1`) is dropped from the layer and
  * **left in the forwarded body**, unlike its twin: upstream's own 400

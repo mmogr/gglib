@@ -59,6 +59,8 @@ export interface FormCapabilities {
   reasoningEffort: TemplateSupport;
   /** The effort levels the model's template lists; absent when unknown. */
   reasoningEffortLevels?: readonly ReasoningEffort[];
+  /** The effort levels the model's template rejects; absent when unknown. */
+  reasoningEffortRejected?: readonly ReasoningEffort[];
 }
 
 /**
@@ -233,6 +235,7 @@ export const SamplingForm: FC<SamplingFormProps> = ({
       disabled={disabled}
       support={capabilities?.reasoningEffort}
       levels={capabilities?.reasoningEffortLevels}
+      rejected={capabilities?.reasoningEffortRejected}
       inherited={effortInherited ? { ...effortInherited, caption: quiet ? null : effortInherited.caption } : undefined}
     />
   );

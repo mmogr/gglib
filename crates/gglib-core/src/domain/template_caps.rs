@@ -193,18 +193,39 @@ pub fn reasoning_effort_support(caps: &Option<TemplateCaps>) -> Support {
 /// here), or caps from a server that did not report the key. That is
 /// unknown, and a surface offers every level on it (ADR 0007 decision 3).
 /// `Some(vec![])` is a recorded answer: no level renders distinctly. A word
-/// in the list that is no [`ReasoningEffort`] is left out, since no control
-/// can send it. Nothing edits a request on this: surfaces read it to offer
-/// levels and to note one the template does not list.
+/// in the list that is no [`ReasoningEffort`], `none` among them, is left
+/// out, since no control can send it. Nothing edits a request on this:
+/// surfaces read it to offer levels and to note one the template does not
+/// list.
 #[must_use]
 pub fn reasoning_effort_levels(caps: &Option<TemplateCaps>) -> Option<Vec<ReasoningEffort>> {
-    let listed = caps.as_ref()?.reasoning_effort_levels.as_ref()?;
-    Some(
-        listed
-            .iter()
-            .filter_map(|word| ReasoningEffort::from_wire(word))
-            .collect(),
-    )
+    Some(gglib_levels(
+        caps.as_ref()?.reasoning_effort_levels.as_deref()?,
+    ))
+}
+
+/// The effort levels a model's template rejects, from its recorded caps, as
+/// gglib's levels in the template's order: those llama-server answers with
+/// HTTP 400.
+///
+/// `None` when no list was recorded: no caps, or caps from a server that did
+/// not report the key. That is unknown, and no surface notes a level as
+/// rejected on it. A word that is no [`ReasoningEffort`] is left out. Nothing
+/// refuses or edits a request on this: surfaces read it to note that a level
+/// set is one the engine will refuse.
+#[must_use]
+pub fn reasoning_effort_rejected(caps: &Option<TemplateCaps>) -> Option<Vec<ReasoningEffort>> {
+    Some(gglib_levels(
+        caps.as_ref()?.reasoning_effort_rejected.as_deref()?,
+    ))
+}
+
+/// The words of a recorded list that are gglib's levels, in the list's order.
+fn gglib_levels(words: &[String]) -> Vec<ReasoningEffort> {
+    words
+        .iter()
+        .filter_map(|word| ReasoningEffort::from_wire(word))
+        .collect()
 }
 
 /// Whether a model's template renders earlier assistant turns' reasoning back
