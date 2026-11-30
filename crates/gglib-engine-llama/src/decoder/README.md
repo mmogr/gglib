@@ -66,8 +66,8 @@ of reported steps, tokenizing a character to a token, and keeps a
   shim
 - `llama_batch_tests.rs` - the decoder's batches on the same models: a prompt
   cut into them, the one row of logits each keeps, a prefix cut back and read
-  on (tinygemma3's at its sliding window), one aborted, and one llama.cpp does
-  not take
+  on (tinygemma3's at a sliding window made short), one aborted, and one
+  llama.cpp does not take
 - `llama_context_tests.rs` - a context asked to hold less than a batch: what
   it reads a step, and a prompt read whole there by the decoder and by a chat
   whose `num_ctx` asked for it

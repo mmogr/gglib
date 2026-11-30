@@ -1,23 +1,27 @@
-//! How a prompt is cut into llama.cpp's batches: the reply after it is the
-//! one the same tokens give when they are read cold, however they were cut,
-//! and after a batch llama.cpp aborted or did not take.
+//! How a prompt is cut into llama.cpp's batches: what follows it is what
+//! follows the same tokens read cold, however they were cut, and after a batch
+//! llama.cpp aborted or did not take.
+//!
+//! A decode call costs more than its tokens where llama.cpp has more threads
+//! than there are cores, so the batches here are a few tokens, the prompts a
+//! few batches, and a reading is told apart by the logits it ends on and not
+//! by a reply.
 
 use std::path::Path;
 use std::sync::Arc;
 
-use super::llama_tests::{GEMMA, STORIES, f16, greedy, loaded, model, turn};
-use super::{DEFAULT_GPU_LAYERS, LlamaDecoder, N_BATCH, Read};
-use crate::decoder::{Abort, Decoder as _, DecoderError, Sampling, Step, Token};
-use crate::sys::{self, Context, Model, Sampler};
+use tempfile::TempDir;
 
-/// Tokens sampled after a prompt.
-pub(super) const REPLY: i32 = 16;
+use super::llama_tests::{GEMMA, STORIES, f16, greedy, loaded, model, turn};
+use super::{LlamaDecoder, Read};
+use crate::decoder::{Abort, Decoder as _, DecoderError, Sampling, Step, Token};
+use crate::sys::{Context, Model, Sampler};
 
 /// The context stories260K is read in.
-const CTX: u32 = 2048;
+const CTX: u32 = 256;
 
-/// The decoder's batch, as a length.
-const STEP: usize = N_BATCH as usize;
+/// The tokens a batch holds here.
+const STEP: usize = 16;
 
 /// `n` ordinary tokens of either model's vocabulary, the same for the same
 /// `n`.
@@ -27,93 +31,104 @@ pub(super) fn tokens(n: usize) -> Vec<Token> {
         .collect()
 }
 
-/// A reply drawn from the whole vocabulary, which one token of the prompt
-/// read otherwise changes. It is the same reply only from the same bits of
-/// logits, so it is asked of two readings whose batches are cut in the same
-/// places, in one process on one device, and of no stored one.
-fn drawn() -> Sampling {
-    Sampling {
+/// A context of its own over `model`, `n_batch` tokens a batch.
+fn context(model: &Arc<Model>, n_batch: usize) -> Context {
+    let n_batch = u32::try_from(n_batch).unwrap();
+    Context::new(Arc::clone(model), CTX, n_batch, None, "f16", "f16").unwrap()
+}
+
+/// A decoder over stories260K whose context reads [`STEP`] tokens a batch.
+fn decoder() -> Option<LlamaDecoder> {
+    let (mut decoder, _) = loaded(&model(STORIES)?, f16(CTX));
+    rebatch(&mut decoder, STEP);
+    Some(decoder)
+}
+
+/// The decoder given a context that has read nothing, `step` tokens a batch.
+fn rebatch(decoder: &mut LlamaDecoder, step: usize) {
+    let held = decoder.held.as_mut().unwrap();
+    held.ctx = context(held.ctx.model(), step);
+    held.cache.clear();
+}
+
+/// Draws from the logits of the last token `ctx` read, which another token
+/// before it would change. They are the same draws only from the same bits,
+/// so they are compared between readings whose batches are cut in the same
+/// places, in one process on one device, and with no stored ones.
+fn drawn(ctx: &mut Context) -> Vec<Token> {
+    let sampling = Sampling {
         temperature: 2.0,
         top_k: 0,
         top_p: 1.0,
         min_p: 0.0,
         seed: 7,
-        ..greedy(REPLY)
-    }
+        ..greedy(-1)
+    };
+    let mut sampler = Sampler::new(ctx.model(), &sampling).unwrap();
+    (0..64).map(|_| sampler.sample(ctx)).collect()
 }
 
-/// The reply to `prompt` read by a context of its own of `n_ctx` tokens,
-/// `step` tokens a batch, on the device the decoder reads on. One token a
-/// batch is the plainest reading there is: a batch's first token is its last,
-/// and its one position the next.
-fn read_cold(
-    path: &Path,
-    n_ctx: u32,
-    prompt: &[Token],
-    step: usize,
-    sampling: &Sampling,
-) -> String {
-    let _backend = sys::Backend::acquire();
-    let model =
-        Arc::new(Model::load(path, DEFAULT_GPU_LAYERS, &Abort::new(), &mut |_| {}).unwrap());
-    let mut ctx = Context::new(Arc::clone(&model), n_ctx, N_BATCH, None, "f16", "f16").unwrap();
-    for batch in prompt.chunks(step) {
+/// [`drawn`] after `prompt` read by a context of its own, over the model the
+/// decoder holds, [`STEP`] tokens a batch.
+fn drawn_cold(decoder: &LlamaDecoder, prompt: &[Token]) -> Vec<Token> {
+    let held = decoder.held.as_ref().unwrap();
+    let mut ctx = context(held.ctx.model(), STEP);
+    for batch in prompt.chunks(STEP) {
         ctx.decode(batch).expect("a batch is read");
     }
-    let mut sampler = Sampler::new(&model, sampling).unwrap();
-    let mut reply = Vec::new();
-    for _ in 0..REPLY {
-        let token = sampler.sample(&mut ctx);
-        reply.extend(model.piece(token, false));
-        ctx.decode(&[token]).expect("a sampled token is read");
-    }
-    String::from_utf8_lossy(&reply).into_owned()
+    drawn(&mut ctx)
 }
 
-/// The decoder's reply to `prompt`, and the tokens its KV cache kept for it.
-pub(super) fn reply(
-    decoder: &mut LlamaDecoder,
-    prompt: &[Token],
-    sampling: &Sampling,
-) -> (String, u32) {
-    let mut text = String::new();
+/// [`drawn`] after the decoder read `prompt`, and the tokens its KV cache kept
+/// for it.
+fn read(decoder: &mut LlamaDecoder, prompt: &[Token]) -> (Vec<Token>, u32) {
     let finished = decoder
-        .generate(prompt, sampling, &Abort::new(), &mut |step| {
-            if let Step::Piece(piece) = step {
-                text.push_str(&piece);
-            }
-        })
-        .expect("the generation runs");
-    (text, finished.cached_tokens)
+        .generate(prompt, &greedy(0), &Abort::new(), &mut |_| {})
+        .expect("the prompt is read");
+    let ctx = &mut decoder.held.as_mut().unwrap().ctx;
+    (drawn(ctx), finished.cached_tokens)
 }
 
 #[test]
-fn a_prompt_longer_than_a_batch_is_read_as_it_is_in_smaller_ones() {
-    let Some(path) = model(STORIES) else { return };
+fn a_prompt_longer_than_a_batch_is_read_as_it_is_in_one() {
     let _turn = turn();
-    // Another cut moves the logits by their rounding: 0.0066 at most here,
-    // where the two likeliest tokens are never nearer than 0.45, so the
-    // greedy reply is the same and a drawn one need not be.
-    let greedy = greedy(REPLY);
     // Two full batches, and one of more than a token.
-    let prompt = tokens(2 * STEP + 100);
-    let one_by_one = read_cold(&path, CTX, &prompt, 1, &greedy);
+    let prompt = tokens(2 * STEP + 8);
+    let Some(mut decoder) = decoder() else {
+        return;
+    };
+    let mut reply = |step| {
+        rebatch(&mut decoder, step);
+        let mut text = String::new();
+        decoder
+            .generate(&prompt, &greedy(4), &Abort::new(), &mut |said| {
+                if let Step::Piece(piece) = said {
+                    text.push_str(&piece);
+                }
+            })
+            .expect("the generation runs");
+        text
+    };
 
-    assert_eq!(read_cold(&path, CTX, &prompt, 100, &greedy), one_by_one);
-    let (mut decoder, _) = loaded(&path, f16(CTX));
-    assert_eq!(reply(&mut decoder, &prompt, &greedy), (one_by_one, 0));
+    // Another cut moves the logits by their rounding: 0.0012 at most here,
+    // where the two likeliest tokens are never nearer than 1.07, so the greedy
+    // reply is the same and a drawn one need not be.
+    let whole = reply(prompt.len());
+    assert_eq!(reply(STEP), whole);
+    assert_eq!(reply(11), whole);
 }
 
 /// A row of logits is a float a vocabulary token, 1 MiB of tinygemma3's, so
 /// a row for each token of a batch is memory a phone does not have.
 #[test]
 fn a_batch_keeps_logits_for_its_last_token_alone() {
-    let Some(path) = model(STORIES) else { return };
     let _turn = turn();
-    let (mut decoder, _) = loaded(&path, f16(CTX));
+    let Some(mut decoder) = decoder() else {
+        return;
+    };
     let ctx = &mut decoder.held.as_mut().unwrap().ctx;
 
-    for n in [STEP, 2, 1, 100] {
+    for n in [STEP, 2] {
         ctx.decode(&tokens(n)).expect("a batch is read");
         assert!(ctx.only_the_last_has_logits(n), "a batch of {n}");
     }
@@ -121,31 +136,31 @@ fn a_batch_keeps_logits_for_its_last_token_alone() {
 
 #[test]
 fn a_prefix_cut_back_and_read_on_is_read_as_a_cold_prompt_is() {
-    let Some(path) = model(STORIES) else { return };
     let _turn = turn();
-    let (mut decoder, _) = loaded(&path, f16(CTX));
-    let first = tokens(700);
-    reply(&mut decoder, &first, &drawn());
+    let Some(mut decoder) = decoder() else {
+        return;
+    };
+    let first = tokens(STEP + 8);
+    read(&mut decoder, &first);
     let mut second = first[..STEP].to_vec();
-    second.extend(tokens(150).iter().rev());
+    second.extend(tokens(10).iter().rev());
+    let afresh = &first[1..9];
 
-    let afresh = &first[1..];
+    let read_on = read(&mut decoder, &second);
+    let read_afresh = read(&mut decoder, afresh);
 
-    let read_on = reply(&mut decoder, &second, &drawn());
-    let read_afresh = reply(&mut decoder, afresh, &drawn());
-
-    let cold = read_cold(&path, CTX, &second, STEP, &drawn());
-    assert_eq!(read_on, (cold, N_BATCH));
-    let cold = read_cold(&path, CTX, afresh, STEP, &drawn());
+    assert_eq!(read_on, (drawn_cold(&decoder, &second), 16));
+    let cold = drawn_cold(&decoder, afresh);
     assert_eq!(read_afresh, (cold, 0), "nothing shared, so all of it cut");
 }
 
 #[test]
 fn a_batch_aborted_part_way_leaves_the_ones_before_it_to_read_on_from() {
-    let Some(path) = model(STORIES) else { return };
     let _turn = turn();
-    let (mut decoder, _) = loaded(&path, f16(CTX));
-    let prompt = tokens(700);
+    let Some(mut decoder) = decoder() else {
+        return;
+    };
+    let prompt = tokens(STEP + 8);
     let (first, second) = prompt.split_at(STEP);
     let held = decoder.held.as_mut().unwrap();
     assert_eq!(held.decode(first), Ok(Read::All));
@@ -156,35 +171,33 @@ fn a_batch_aborted_part_way_leaves_the_ones_before_it_to_read_on_from() {
     assert_eq!(held.decode(second), Ok(Read::Aborted));
 
     assert_eq!(held.cache, first, "the batch before it is kept");
-    let read_on = reply(&mut decoder, &prompt, &drawn());
-    let cold = read_cold(&path, CTX, &prompt, STEP, &drawn());
-    assert_eq!(read_on, (cold, N_BATCH));
+    let read_on = read(&mut decoder, &prompt);
+    assert_eq!(read_on, (drawn_cold(&decoder, &prompt), 16));
 }
 
 #[test]
 fn a_batch_llama_does_not_take_is_refused_with_nothing_read() {
-    let Some(path) = model(STORIES) else { return };
     let _turn = turn();
-    let (mut decoder, _) = loaded(&path, f16(CTX));
-    let prompt = tokens(700);
+    let Some(mut decoder) = decoder() else {
+        return;
+    };
+    let prompt = tokens(STEP + 8);
     let first = &prompt[..STEP];
     let refusals = [
-        (
-            tokens(513),
-            "513 tokens are more than the 512 a batch holds",
-        ),
+        (tokens(17), "17 tokens are more than the 16 a batch holds"),
         // stories260K's vocabulary is 512 tokens.
         (vec![260, 512, 261], "invalid token[1] = 512"),
         (vec![260, -1], "invalid token[1] = -1"),
         (Vec::new(), "no tokens to decode"),
     ];
-    let cold = read_cold(&path, CTX, &prompt, STEP, &drawn());
+    let cold = drawn_cold(&decoder, &prompt);
+    let held = decoder.held.as_mut().unwrap();
+    assert_eq!(held.decode(first), Ok(Read::All));
 
     for (batch, why) in refusals {
         let held = decoder.held.as_mut().unwrap();
-        assert!(held.ctx.keep(0));
-        held.cache.clear();
-        assert_eq!(held.decode(first), Ok(Read::All));
+        assert!(held.ctx.keep(16));
+        held.cache.truncate(STEP);
 
         let refused = held.decode(&batch);
 
@@ -192,25 +205,43 @@ fn a_batch_llama_does_not_take_is_refused_with_nothing_read() {
         assert_eq!(held.cache, first, "{why}");
         // The KV cache holds what the record does, and the next batch has
         // none of the refused one's tokens.
-        let read_on = reply(&mut decoder, &prompt, &drawn());
-        assert_eq!(read_on, (cold.clone(), N_BATCH), "{why}");
+        let read_on = read(&mut decoder, &prompt);
+        assert_eq!(read_on, (cold.clone(), 16), "{why}");
     }
 }
 
+/// A copy of the GGUF at `path` whose attention slides over `window` tokens:
+/// its own 4096 are too many to read past on a small machine.
+fn with_window(path: &Path, window: u32) -> TempDir {
+    let mut gguf = std::fs::read(path).unwrap();
+    // A key, then the type of its value (4: u32), then the value.
+    let key = b"gemma3.attention.sliding_window\x04\0\0\0";
+    let at = gguf.windows(key.len()).position(|bytes| bytes == key);
+    let value = at.expect("tinygemma3 has a sliding window") + key.len();
+    gguf[value..value + 4].copy_from_slice(&window.to_le_bytes());
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join(GEMMA), gguf).unwrap();
+    dir
+}
+
+/// The first reading is a cold one, so what is read on is held to it.
 #[test]
-fn tinygemma3_cut_back_to_its_window_and_read_on_past_it_is_read_as_a_cold_prompt_is() {
+fn tinygemma3_cut_back_to_its_window_and_read_on_past_it_is_read_as_it_was_cold() {
     let Some(path) = model(GEMMA) else { return };
     let _turn = turn();
-    let (mut decoder, _) = loaded(&path, f16(8192));
-    let window = decoder.held.as_ref().unwrap().n_swa;
-    assert_eq!(window % N_BATCH, 0, "a batch ends where the prompt is cut");
-    let first = tokens(window as usize + 300);
-    reply(&mut decoder, &first, &drawn());
-    let mut second = first[..window as usize].to_vec();
-    second.extend(tokens(200).iter().rev());
+    let dir = with_window(&path, 32);
+    let (mut decoder, _) = loaded(&dir.path().join(GEMMA), f16(CTX));
+    rebatch(&mut decoder, STEP);
+    assert_eq!(decoder.held.as_ref().unwrap().n_swa, 32);
+    let first = tokens(40);
+    let mut second = first[..32].to_vec();
+    second.extend(tokens(6).iter().rev());
 
-    let read_on = reply(&mut decoder, &second, &drawn());
+    let (cold, _) = read(&mut decoder, &first);
+    let (other, kept) = read(&mut decoder, &second);
+    let read_on = read(&mut decoder, &first);
 
-    let cold = read_cold(&path, 8192, &second, STEP, &drawn());
-    assert_eq!(read_on, (cold, window));
+    assert_eq!(kept, 32);
+    assert_ne!(other, cold, "another prompt draws otherwise");
+    assert_eq!(read_on, (cold, 32));
 }

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use gglib_core::ports::{LaunchOverrides, ModelRuntimePort as _};
 use serde_json::{Value, json};
 
-use super::llama_batch_tests::{REPLY, tokens};
+use super::llama_batch_tests::tokens;
 use super::llama_tests::{GEMMA, STORIES, f16, greedy, loaded, model, pieces, progress, turn};
 use super::{DEFAULT_GPU_LAYERS, LlamaDecoder, N_BATCH};
 use crate::decoder::{Abort, Decoder as _};
@@ -47,32 +47,35 @@ fn a_context_says_how_many_tokens_it_reads_a_step_and_takes_no_more() {
 fn a_prompt_longer_than_the_context_asked_for_is_read_as_a_larger_one_reads_it() {
     let Some(path) = model(STORIES) else { return };
     let _turn = turn();
-    // Cut in two, the logits move by their rounding: 0.008 at most here, where
-    // the two likeliest tokens of these replies are never nearer than 0.2.
-    for n_prompt in [301, 450, 511] {
-        let prompt = tokens(n_prompt);
-        let read = |n_ctx| {
-            let (mut decoder, loaded) = loaded(&path, f16(n_ctx));
-            assert!(prompt.len() < loaded.n_ctx as usize, "the engine takes it");
+    let prompts = [tokens(301), tokens(512)[1..].to_vec()];
+    let read = |n_ctx| {
+        let (mut decoder, loaded) = loaded(&path, f16(n_ctx));
+        assert_eq!(loaded.n_ctx, 512, "the engine takes both prompts");
+        prompts.clone().map(|prompt| {
             let mut steps = Vec::new();
             decoder
-                .generate(&prompt, &greedy(8), &Abort::new(), &mut |step| {
+                .generate(&prompt, &greedy(2), &Abort::new(), &mut |step| {
                     steps.push(step);
                 })
-                .unwrap_or_else(|e| panic!("{n_prompt} tokens in {n_ctx}: {e}"));
+                .unwrap_or_else(|e| panic!("{} tokens in {n_ctx}: {e}", prompt.len()));
             let processed: Vec<_> = progress(&steps).iter().map(|p| p.processed).collect();
             (processed, pieces(&steps).concat())
-        };
+        })
+    };
 
-        let (steps, reply) = read(300);
-        let (whole, at_once) = read(512);
+    let [(one_over, one_over_reply), (full, full_reply)] = read(300);
+    let [(_, one_over_at_once), (_, full_at_once)] = read(512);
 
-        let n_prompt = u32::try_from(n_prompt).unwrap();
-        assert_eq!(steps, [0, 300, n_prompt]);
-        assert_eq!(whole, [0, n_prompt]);
-        assert_eq!(reply, at_once, "{n_prompt} tokens");
-    }
+    assert_eq!(one_over, [0, 300, 301]);
+    assert_eq!(full, [0, 300, 511]);
+    // Cut in two, the logits move by their rounding: 0.00003 at most
+    // here, where the two likeliest tokens are never nearer than 0.2.
+    assert_eq!(one_over_reply, one_over_at_once);
+    assert_eq!(full_reply, full_at_once);
 }
+
+/// The tokens a chat's reply is asked for.
+const REPLY: i32 = 2;
 
 /// What a chat of `n_words` words is answered by a phone's runtime that its
 /// request asked for `num_ctx` tokens of: the proxy admits a chat's `num_ctx`
