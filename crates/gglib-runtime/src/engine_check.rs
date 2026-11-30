@@ -15,6 +15,7 @@ use std::process::Output;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::engine_env::engine_cmd;
 use crate::process::said_line;
 
 use gglib_core::domain::RuntimeKind;
@@ -24,7 +25,6 @@ use gglib_core::paths::{
 use gglib_core::utils::process::bounded::{
     Ended, Failure, PROBE_WAIT, failure_kind, failure_of, run_bounded,
 };
-use gglib_core::utils::process::cmd;
 
 /// Why an engine's server binary does not work, worded with what to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -233,7 +233,9 @@ fn check_binary(
     if !path.is_file() {
         return Err(not_working(Failure::NotExecutable, None));
     }
-    let run = once_not_busy(BUSY_WAIT, || run_bounded(cmd(path).arg("--version"), wait));
+    let run = once_not_busy(BUSY_WAIT, || {
+        run_bounded(engine_cmd(path).arg("--version"), wait)
+    });
     if let Some(failure) = failure_of(&run) {
         let said = run.ok().and_then(|output| first_line(&output.stderr));
         return Err(not_working(failure, said));

@@ -28,7 +28,8 @@ benchmark/
   compare_reply.rs — one model's reply, which gglib_core::sse::DataFrames
                cuts into its chunks: the answer, its totals, and how long
                a thinking model reasoned (its reasoning is not kept)
-  perf.rs    — llama-bench process spawning + VRAM drain logic
+  perf.rs    — llama-bench process spawning + VRAM drain logic; run with
+               gglib_runtime::engine_env::engine_cmd, as every engine is
   mapper.rs  — raw serde_json::Value → domain type transforms
   guard.rs   — BenchmarkTaskGuard (DropCancels pattern for HTTP layer)
   agentic.rs — the raw-vs-gglib agentic eval, and its optional proxy pair

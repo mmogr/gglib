@@ -5,9 +5,11 @@
 //! with `/slots` debug on, rendering one fixed chat with thinking on and off,
 //! the first of them also for the endpoints gglib reads; stories260K again
 //! with debug off, for the `cache_prompt` pair and the `/slots` gglib's
-//! poller sees; and tinygemma3 without its projector, streaming a reply at
+//! poller sees; tinygemma3 without its projector, streaming a reply at
 //! temperature 0 and, on llama-server, asked with a tool on its own template,
-//! which calls none, then with it (`engine_contract_gemma.rs`). The in-process
+//! which calls none, then with it (`engine_contract_gemma.rs`); and, on
+//! llama-server, stories260K under each template that holds a date, asked
+//! with a tool and nothing else (`engine_contract_tools.rs`). The in-process
 //! engine is asked the same, less what it refuses or does not serve: tools,
 //! `/slots` (a 501, read as such), a projector, and `--help`.
 
@@ -17,6 +19,7 @@ use super::gemma;
 use super::inproc::Upstream;
 use super::launch::{CONTEXT, Inputs, Launch, STORIES, Server};
 use super::project::{Criterion, Engine, Recording, as_f32, help_default, redact_stream};
+use super::tools;
 use crate::pinned_engines_tests::help_options;
 
 /// The templates without a date in them, tried on stories260K.
@@ -27,12 +30,6 @@ pub(super) const RENDERS: [(&str, bool); 2] = [("thinking", true), ("no-thinking
 /// Where every question is asked.
 pub(super) const CHAT: &str = "/v1/chat/completions";
 
-static CONSTRAIN: Criterion = Criterion {
-    adr: "0002",
-    quote: "upstream constrains dialect tool calls under both `tool_choice: \"required\"` and `\"auto\"`, with arguments conforming to the tool's own JSON Schema rather than merely being well-formed JSON",
-    how_read: "stories260K under the template, one tool, tool_choice as named; /slots with LLAMA_SERVER_SLOTS_DEBUG=1 once idle: grammar non-empty, grammar_lazy, grammar_triggers non-empty",
-    if_moved: "the decision on constrain.rs is re-taken",
-};
 static SAMPLER: Criterion = Criterion {
     adr: "0003",
     quote: "If a pin bump moves an upstream default that gglib now defers to, the readback flags the divergence and this decision is re-taken for that parameter.",
@@ -52,11 +49,13 @@ static CACHE_PROMPT: Criterion = Criterion {
     if_moved: "decision 1 is reversed: gglib sends cache_prompt itself",
 };
 
-/// A one-line question, with the weather tool under `choice` if there is one.
+/// A one-line question, with the weather tool under `choice` if there is one,
+/// and `ignore_eos` if there is none: a tool brings a grammar, which ends on
+/// the tokens `ignore_eos` bans.
 pub(super) fn question(choice: Option<&str>) -> Value {
     let mut body = json!({
         "messages": [{"role": "user", "content": "What is the weather in Paris?"}],
-        "max_tokens": 4, "ignore_eos": true,
+        "max_tokens": 4,
         "temperature": 0,
         "seed": 1,
     });
@@ -67,6 +66,8 @@ pub(super) fn question(choice: Option<&str>) -> Value {
             "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]},
         }}]);
         body["tool_choice"] = json!(choice);
+    } else {
+        body["ignore_eos"] = json!(true);
     }
     body
 }
@@ -164,13 +165,9 @@ async fn read_template(server: &Server, template: &str, r: &mut Recording) {
     r.shape_of("chat completion", &answer);
     // The in-process engine refuses a tool with a 400, and has no `/slots`.
     if r.engine == Engine::LlamaServer {
-        read_tools(server, template, r).await;
+        tools::read_tools(server, template, r).await;
         let without = answer["usage"]["prompt_tokens"].as_u64().expect(&body);
-        let with_tools = prompt_tokens(server.post(CHAT, &question(Some("none"))).await);
-        r.plain(
-            format!("tools_rendered_under_none.{template}"),
-            with_tools > without,
-        );
+        tools::read_rendered_under_none(server, template, without, r).await;
     }
     for (variant, thinking) in RENDERS {
         let (status, body) = server.post("/apply-template", &fixed_chat(thinking)).await;
@@ -180,39 +177,6 @@ async fn read_template(server: &Server, template: &str, r: &mut Recording) {
             format!("apply-template.{template}.{variant}.txt"),
             prompt.unwrap_or_else(|| panic!("no prompt: {body}")),
         );
-    }
-}
-
-/// What llama-server does with a tool under each choice, as `/slots` shows
-/// the task it last ran.
-async fn read_tools(server: &Server, template: &str, r: &mut Recording) {
-    for choice in ["auto", "required", "none"] {
-        let (status, body) = server.post(CHAT, &question(Some(choice))).await;
-        if status == 200 {
-            r.shape_of("chat completion", &json_of(&body));
-        }
-        let (slots, _) = server.idle_slots().await;
-        let params = &slots[0]["params"];
-        let grammar = params["grammar"].as_str().is_some_and(|g| !g.is_empty());
-        let lazy = params["grammar_lazy"] == json!(true);
-        let triggers = params["grammar_triggers"]
-            .as_array()
-            .is_some_and(|t| !t.is_empty());
-        let name = format!("{choice}_grammar.{template}");
-        if choice == "none" {
-            r.plain(format!("{name}.grammar"), grammar);
-            continue;
-        }
-        r.named(format!("{name}.grammar"), grammar, &CONSTRAIN);
-        r.named(format!("{name}.lazy"), lazy, &CONSTRAIN);
-        r.named(format!("{name}.triggers_present"), triggers, &CONSTRAIN);
-        if choice == "auto" {
-            r.shape_of("/slots (debug)", &slots);
-            r.plain(
-                format!("slots_chat_format.{template}"),
-                params["chat_format"].clone(),
-            );
-        }
     }
 }
 
@@ -325,5 +289,9 @@ pub(super) async fn record(upstream: Upstream<'_>) -> Recording {
     read_slots(&server, &mut r).await;
     drop(server);
     gemma::read(upstream, &mut r).await;
+    for (n, template) in tools::templates_asked(r.engine).iter().enumerate() {
+        let server = upstream.start(&stories(template, true), 6 + n).await;
+        tools::read_grammars(&server, template, &mut r).await;
+    }
     r
 }

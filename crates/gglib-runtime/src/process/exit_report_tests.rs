@@ -60,6 +60,15 @@ impl Write for Captured {
     }
 }
 
+/// The warnings in `log`, but for a launch's line about the variables the
+/// server was not given: that one is about what this test's own shell
+/// exports.
+fn warnings(log: &str) -> Vec<&str> {
+    log.lines()
+        .filter(|line| line.contains(" WARN ") && !line.contains("gglib_runtime::engine_env:"))
+        .collect()
+}
+
 /// Everything logged on this thread while it lives. The tests run on
 /// tokio's current-thread runtime, so the tasks that write the reports run
 /// on this thread too.
@@ -281,7 +290,7 @@ async fn a_server_stopped_on_request_is_logged_as_asked_to() {
         "{log}"
     );
     assert!(said[0].contains(" INFO "), "{log}");
-    assert!(!log.contains(" WARN "), "{log}");
+    assert_eq!(warnings(&log), [""; 0], "{log}");
 }
 
 /// A server that exited by itself before anything noticed, and is then
@@ -357,7 +366,7 @@ async fn a_shutdown_is_not_logged_as_a_failure() {
         said[0].contains("llama-server for qwen stopped, as gglib is shutting down"),
         "{log}"
     );
-    assert!(!log.contains(" WARN "), "{log}");
+    assert_eq!(warnings(&log), [""; 0], "{log}");
 }
 
 /// A server that exits by itself with 0, as llama-server does once it has
@@ -391,7 +400,7 @@ async fn a_server_that_exits_with_0_is_reported_at_info_with_its_lines() {
     let line_start = log[..at].rfind('\n').map_or(0, |i| i + 1);
     assert!(log[line_start..at].contains(" INFO "), "{log}");
     assert_eq!(log.matches("llama-server for qwen").count(), 1, "{log}");
-    assert!(!log.contains(" WARN "), "{log}");
+    assert_eq!(warnings(&log), [""; 0], "{log}");
 }
 
 /// A 0, a Ctrl-C, a closed terminal and a request to stop are stops; any

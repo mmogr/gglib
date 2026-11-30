@@ -7,6 +7,7 @@
 
 #include <math.h>
 #include <stdatomic.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,7 +21,11 @@ struct gglib_model {
 
 struct gglib_context {
     struct llama_context *ctx;
+    /* What a decode reads its tokens from, emptied and filled by each. */
+    struct llama_batch_ext *batch;
 };
+/* src/sys/outputs.rs, built for the tests alone, reads ctx from here. */
+_Static_assert(offsetof(struct gglib_context, ctx) == 0, "ctx is a gglib_context's first field");
 
 struct gglib_sampler {
     struct llama_sampler *chain;
@@ -186,13 +191,22 @@ gglib_context *gglib_llama_context_new(gglib_model *model, uint32_t n_ctx, uint3
     if (made == NULL) {
         return NULL;
     }
+    struct llama_batch_ext *batch = llama_batch_ext_init(made);
+    /* llama.h promises no batch, though the `new` inside never gives NULL. */
+    if (batch == NULL) {
+        llama_free(made);
+        note_error("llama.cpp could not make a batch", false);
+        return NULL;
+    }
     gglib_context *ctx = malloc(sizeof *ctx);
     if (ctx == NULL) {
+        llama_batch_ext_free(batch);
         llama_free(made);
         note_error("out of memory", false);
         return NULL;
     }
     ctx->ctx = made;
+    ctx->batch = batch;
     atomic_fetch_add(&live_objects, 1);
     return ctx;
 }
@@ -201,6 +215,7 @@ void gglib_llama_context_free(gglib_context *ctx) {
     if (ctx == NULL) {
         return;
     }
+    llama_batch_ext_free(ctx->batch);
     llama_free(ctx->ctx);
     free(ctx);
     atomic_fetch_sub(&live_objects, 1);
@@ -208,15 +223,46 @@ void gglib_llama_context_free(gglib_context *ctx) {
 
 uint32_t gglib_llama_n_ctx(const gglib_context *ctx) { return llama_n_ctx(ctx->ctx); }
 
+uint32_t gglib_llama_n_batch(const gglib_context *ctx) { return llama_n_batch(ctx->ctx); }
+
 void gglib_llama_set_abort(gglib_context *ctx, gglib_abort_fn abort, void *data) {
     llama_set_abort_callback(ctx->ctx, abort, data);
 }
 
+/* llama_process's own code for a batch it does not take. */
+enum { INVALID_BATCH = -1 };
+
+/* Notes why llama.cpp's batch did not take tokens[i], which llama.cpp does
+ * not log: the batch is full at its i tokens, where added is -1, or the token
+ * is not one of the vocabulary's. */
+static int32_t token_refused(int32_t i, int32_t n_tokens, llama_token token, int32_t added) {
+    char why[96];
+    if (added == -1) {
+        snprintf(why, sizeof why, "%d tokens are more than the %d a batch holds", n_tokens, i);
+    } else {
+        snprintf(why, sizeof why, "invalid token[%d] = %d", i, token);
+    }
+    note_error(why, false);
+    return INVALID_BATCH;
+}
+
 int32_t gglib_llama_decode(gglib_context *ctx, const int32_t *tokens, int32_t n_tokens) {
     forget_error();
-    /* llama_batch_get_one only reads the tokens. */
-    struct llama_batch batch = llama_batch_get_one((llama_token *)tokens, n_tokens);
-    return llama_decode(ctx->ctx, batch);
+    if (n_tokens <= 0) {
+        note_error("no tokens to decode", false);
+        return INVALID_BATCH;
+    }
+    llama_batch_ext_clear(ctx->batch);
+    const llama_pos start = llama_memory_seq_pos_max(llama_get_memory(ctx->ctx), 0) + 1;
+    for (int32_t i = 0; i < n_tokens; i++) {
+        const llama_pos pos = start + i;
+        const int32_t at = llama_batch_ext_add_token(ctx->batch, 0, tokens[i]);
+        if (at < 0 || !llama_batch_ext_set_pos(ctx->batch, at, &pos) ||
+            !llama_batch_ext_set_output_logits(ctx->batch, at, i == n_tokens - 1)) {
+            return token_refused(i, n_tokens, tokens[i], at);
+        }
+    }
+    return llama_process(ctx->ctx, LLAMA_PROCESS_TYPE_DECODE, ctx->batch);
 }
 
 bool gglib_llama_memory_keep(gglib_context *ctx, int32_t n) {

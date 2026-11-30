@@ -12,7 +12,7 @@ mod lifecycle_tests;
 #[path = "load_tests.rs"]
 mod load_tests;
 #[cfg(test)]
-mod test_support;
+pub(crate) mod test_support;
 
 use std::fmt;
 use std::io;

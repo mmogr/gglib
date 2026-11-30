@@ -13,7 +13,11 @@
 #
 # This fails when:
 #   - a reading differs from its approval, or has none;
-#   - an approval names no ADR reading;
+#   - the engine refused a tool question: `<choice>_grammar.<template>.status`,
+#     where <choice> is `auto`, `required` or `none` and no ADR names it, is
+#     not the number 200. The readings the question could not take are not
+#     missing on their own account: an approval of one says nothing more;
+#   - any other approval names no ADR reading;
 #   - an approval is not exactly `approved` and `note`, or its note is not one
 #     of: `deleting <stage> (#<issue>)`, `keeping, because <reason>`,
 #     `probe changed in this PR`, `first reading, <tag>`;
@@ -28,8 +32,9 @@
 # CI runs it as the `ADR criterion moved` job, and `make pre-commit` through
 # `make adr-readings`. With `ADR_COMMENT_FILE` set it also writes, to that
 # file, the comment the job leaves on a pull request: each reading that
-# moved, its ADR's criterion, and the `/approve` lines to choose from; the
-# file is empty when no reading moved. A self-test runs first: it plants one
+# moved, its ADR's criterion, and the `/approve` lines to choose from, and
+# each tool question the engine refused; the file is empty when there is
+# neither. A self-test runs first: it plants one
 # of each fault in a scratch pair and stops unless each is reported, in the
 # annotations and in the comment.
 #
@@ -72,7 +77,8 @@ check() {
 
   # Readings against approvals, and approvals against readings: one row per
   # reading that moved, has no approval, or has an approval and no reading
-  # (`moved`, `missing`, `ghost`), then the key, its ADR, the criterion, what
+  # (`moved`, `missing`, `ghost`), or is the status of a tool question the
+  # engine refused (`refused`), then the key, its ADR, the criterion, what
   # approvals.json says, what this tree reads, and for two lists what came
   # and went. A list is never printed whole: it is its length.
   local rows
@@ -89,6 +95,12 @@ check() {
       # An empty field is written as `-`: `read` with a tab IFS would fold
       # two tabs into one and shift the fields after it.
       def field: (. // "" | tostring | if . == "" then "-" else . end);
+      # What a tool question reads, its status among it, is named for the
+      # question: `<choice>_grammar.<template>`, the key less its last part.
+      def asked: sub("\\.[^.]+$"; "");
+      [ to_entries[] | select(.key | test("^(auto|required|none)_grammar\\..+\\.status$"))
+        | select(.value.adr == null and .value.value != 200) ] as $refused
+    | ( $refused[] | ["refused", .key, "", "", "", "", (.value.value | brief), ""] ),
       ( $named | to_entries[] | .key as $k | .value as $o
         | if ($a | has($k) | not) then
             ["missing", $k, $o.adr, $o.criterion, $o.if_moved, "", ($o.value | brief), ""]
@@ -96,6 +108,7 @@ check() {
             ["moved", $k, $o.adr, $o.criterion, $o.if_moved, ($a[$k].approved | brief), ($o.value | brief), delta($a[$k].approved; $o.value)]
           else empty end ),
       ( $a | keys[] | . as $k | select($named | has($k) | not)
+        | select(any($refused[]; (.key | asked) == ($k | asked)) | not)
         | ["ghost", $k, "", "", "", "", "", ""] )
     | map(field) | @tsv' "$observed")" || return 1
   local kind key if_moved said now delta said_lines=() approve_lines=() v
@@ -106,6 +119,10 @@ check() {
     done
     failures=$((failures + 1))
     case $kind in
+      refused)
+        v="is $now: the engine refused the recorder's question. Fix what the recorder sends and record again. Leave the approvals of the readings it could not take."
+        said_lines+=("\`$key\` $v")
+        echo "::error title=the engine refused a tool question::$key $v" ;;
       moved)
         said_lines+=("\`$key\` has moved: $file says $said, this branch reads $now$delta.")
         said_lines+=("ADR $adr: \"$criterion\" → $if_moved.")
@@ -124,21 +141,23 @@ check() {
   done <<<"$rows"
 
   # The same, as the comment the pull request gets: what moved, why it
-  # matters, the lines to paste.
+  # matters, the lines to paste if there are any.
   if [ -n "${ADR_COMMENT_FILE-}" ]; then
     : > "$ADR_COMMENT_FILE"
-    if [ "${#approve_lines[@]}" -gt 0 ]; then
+    if [ "${#said_lines[@]}" -gt 0 ]; then
       {
         echo '### ADR criterion moved'
         echo
         printf '%s\n\n' "${said_lines[@]}"
-        echo 'Decide, then comment one of these per reading, filling in the brackets:'
-        echo
-        echo '```'
-        printf '%s\n' "${approve_lines[@]}"
-        echo '```'
-        echo
-        echo "The bot writes \`$file\` on this branch and CI runs again."
+        if [ "${#approve_lines[@]}" -gt 0 ]; then
+          echo 'Decide, then comment one of these per reading, filling in the brackets:'
+          echo
+          echo '```'
+          printf '%s\n' "${approve_lines[@]}"
+          echo '```'
+          echo
+          echo "The bot writes \`$file\` on this branch and CI runs again."
+        fi
       } > "$ADR_COMMENT_FILE"
     fi
   fi
@@ -185,6 +204,123 @@ check() {
     echo "$failures ADR reading problem(s) in $LLAMA."
     return 1
   fi
+}
+
+# ── Self-test: tool questions the engine refused ────────────────────────────
+
+# reports <dir> <name> <errors>: the check of <dir>'s pair fails, prints that
+# many errors, counts them, and writes the comment on stdin, byte for byte.
+reports() {
+  local dir=$1 name=$2 errors=$3 out want status=0
+  want="$(cat)"
+  if out="$(ADR_COMMENT_FILE="$dir/comment.md" check "$dir/observed.json" "$dir/approvals.json" "$dir/adr")"; then
+    echo "❌ self-test: $name passed"
+    status=1
+  fi
+  if [ "$(grep -c '^::error' <<<"$out")" -ne "$errors" ] \
+    || ! grep -qxF "$errors ADR reading problem(s) in $LLAMA." <<<"$out"; then
+    echo "❌ self-test: $name does not report and count $errors error(s):"
+    printf '%s\n' "$out" | sed 's/^/     /'
+    status=1
+  fi
+  if [ "$(cat "$dir/comment.md")" != "$want" ]; then
+    echo "❌ self-test: the comment for $name is not as expected:"
+    diff <(printf '%s\n' "$want") "$dir/comment.md" | sed 's/^/     /'
+    status=1
+  fi
+  printf '%s\n' "$out" >"$dir/out.txt"
+  return "$status"
+}
+
+selftest_refused() {
+  local dir=$1/refused status=0
+  mkdir "$dir"
+  cp -R "$1/adr" "$dir/adr"
+
+  # One refused question and nothing else, which no approval names.
+  echo '{"none_grammar.Qwen-Qwen3.5-4B.status": {"value": 400}}' >"$dir/observed.json"
+  echo '{}' >"$dir/approvals.json"
+  reports "$dir" 'a refused question alone' 1 <<'COMMENT' || status=1
+### ADR criterion moved
+
+`none_grammar.Qwen-Qwen3.5-4B.status` is `400`: the engine refused the recorder's question. Fix what the recorder sends and record again. Leave the approvals of the readings it could not take.
+COMMENT
+  if ! grep -qF "::error title=the engine refused a tool question::none_grammar.Qwen-Qwen3.5-4B.status is \`400\`: " "$dir/out.txt"; then
+    echo "❌ self-test: no annotation for a refused question"
+    status=1
+  fi
+
+  # Only a plain status of a tool question, and not 200, says so, and only
+  # what its own question could not take is left out. An ADR-named status is
+  # a reading like any other, over_context is 400 by design, and a question
+  # answered 200 has nothing to excuse a missing reading.
+  jq -n '
+    def r($v): {value: $v, adr: "0099", criterion: "A criterion that is still quoted.", if_moved: "m"};
+    { "auto_grammar.Qwen-Qwen3.5-4B.status": {value: 400},
+      "required_grammar.Qwen-Qwen3.5-4B.status": {value: 200},
+      "auto_grammar.Qwen-Qwen3.status": {value: 200},
+      "none_grammar.t.status": {value: false},
+      "required_grammar.t.status": {value: "200"},
+      "auto_grammar.named.status": r(400),
+      "other_grammar.t.status": {value: 400},
+      "over_context.status": {value: 400},
+      "toolless.tinygemma3.auto.status": r(400) }' >"$dir/observed.json"
+  jq -n '
+    reduce ("auto_grammar.Qwen-Qwen3.5-4B.grammar", "auto_grammar.Qwen-Qwen3.5-4B.triggers_present",
+        "required_grammar.Qwen-Qwen3.5-4B.grammar", "auto_grammar.Qwen-Qwen3.grammar",
+        "auto_grammar.Qwen-Qwen3.5-4B-long.grammar",
+        "auto_grammar.named.status", "auto_grammar.named.grammar",
+        "toolless.tinygemma3.auto.status", "toolless.tinygemma3.auto.tool_calls") as $k
+      ({}; .[$k] = {approved: 200, note: "first reading, b1"})
+    | ."auto_grammar.named.status".approved = 400' >"$dir/approvals.json"
+  reports "$dir" 'a tree of refused questions and others' 9 <<'COMMENT' || status=1
+### ADR criterion moved
+
+`auto_grammar.Qwen-Qwen3.5-4B.status` is `400`: the engine refused the recorder's question. Fix what the recorder sends and record again. Leave the approvals of the readings it could not take.
+
+`none_grammar.t.status` is `false`: the engine refused the recorder's question. Fix what the recorder sends and record again. Leave the approvals of the readings it could not take.
+
+`required_grammar.t.status` is `"200"`: the engine refused the recorder's question. Fix what the recorder sends and record again. Leave the approvals of the readings it could not take.
+
+`toolless.tinygemma3.auto.status` has moved: contracts/upstream/llama/approvals.json says `200`, this branch reads `400`.
+
+ADR 0099: "A criterion that is still quoted." → m.
+
+contracts/upstream/llama/approvals.json approves `auto_grammar.Qwen-Qwen3.5-4B-long.grammar`, which this branch no longer records as an ADR reading.
+
+contracts/upstream/llama/approvals.json approves `auto_grammar.Qwen-Qwen3.grammar`, which this branch no longer records as an ADR reading.
+
+contracts/upstream/llama/approvals.json approves `auto_grammar.named.grammar`, which this branch no longer records as an ADR reading.
+
+contracts/upstream/llama/approvals.json approves `required_grammar.Qwen-Qwen3.5-4B.grammar`, which this branch no longer records as an ADR reading.
+
+contracts/upstream/llama/approvals.json approves `toolless.tinygemma3.auto.tool_calls`, which this branch no longer records as an ADR reading.
+
+Decide, then comment one of these per reading, filling in the brackets:
+
+```
+/approve toolless.tinygemma3.auto.status keeping, because <reason>
+/approve toolless.tinygemma3.auto.status deleting <stage> (#<issue>)
+/approve toolless.tinygemma3.auto.status probe changed in this PR
+/approve auto_grammar.Qwen-Qwen3.5-4B-long.grammar remove
+/approve auto_grammar.Qwen-Qwen3.grammar remove
+/approve auto_grammar.named.grammar remove
+/approve required_grammar.Qwen-Qwen3.5-4B.grammar remove
+/approve toolless.tinygemma3.auto.tool_calls remove
+```
+
+The bot writes `contracts/upstream/llama/approvals.json` on this branch and CI runs again.
+COMMENT
+
+  # Nothing refused and nothing moved: the check passes and says nothing.
+  echo '{"over_context.status": {"value": 400}, "auto_grammar.t.status": {"value": 200}}' >"$dir/observed.json"
+  echo '{}' >"$dir/approvals.json"
+  if ! ADR_COMMENT_FILE="$dir/comment.md" check "$dir/observed.json" "$dir/approvals.json" "$dir/adr" >"$dir/out.txt" \
+    || [ -s "$dir/comment.md" ] || [ -s "$dir/out.txt" ]; then
+    echo "❌ self-test: a tree with nothing refused was reported"
+    status=1
+  fi
+  return "$status"
 }
 
 # ── Self-test: one of each fault, each of which must be reported ────────────
@@ -253,6 +389,8 @@ selftest() {
     status=1
   fi
 
+  selftest_refused "$dir" || status=1
+
   # Files that are not one JSON object: each must stop the check on its own.
   mkdir "$dir/broken"
   cp "$dir/observed.json" "$dir/broken/observed.json"
@@ -283,7 +421,7 @@ selftest || { echo "check_adr_readings.sh: the self-test failed, so a clean run 
 check "$ROOT_DIR/$LLAMA/observed.json" "$ROOT_DIR/$LLAMA/approvals.json" "$ROOT_DIR/docs/adr" || exit 1
 
 count="$(jq '[.[] | select(.adr != null)] | length' "$ROOT_DIR/$LLAMA/observed.json")"
-echo "Self-test passed: each of 12 planted faults was reported."
+echo "Self-test passed: each of 22 planted faults was reported."
 echo "All $count ADR readings in $LLAMA/observed.json match their approvals, and every quote is in its ADR."
 echo "Taken by hand, not here:"
 printf '  %s\n' "${MANUAL_ONLY[@]}"

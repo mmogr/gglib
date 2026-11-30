@@ -14,12 +14,12 @@
 //!
 //! # Process Spawning
 //!
-//! `tokio::process::Command` is used to spawn `llama-bench` with `Stdio::piped()`
-//! on both stdout and stderr.  The exit code is checked **before** attempting
-//! to parse stdout: a non-zero exit produces a `ModelFailed` event (with the
-//! stderr contents as the error message) and the model is skipped.  This
-//! prevents confusing "invalid JSON" errors when `llama-bench` writes an error
-//! message to stdout.
+//! `llama-bench` is run as every engine program is, through
+//! [`engine_cmd`], and spawned with `Stdio::piped()` on both stdout and
+//! stderr.  The exit code is checked **before** attempting to parse stdout: a
+//! non-zero exit produces a `ModelFailed` event (with the stderr contents as
+//! the error message) and the model is skipped.  This prevents confusing
+//! "invalid JSON" errors when `llama-bench` writes an error message to stdout.
 //!
 //! # Cancellation
 //!
@@ -30,9 +30,11 @@
 //!
 //! [`ModelRuntimePort`]: gglib_core::ports::ModelRuntimePort
 
+use std::path::Path;
+use std::process::{Command, Output, Stdio};
+
 use anyhow::{Context as _, Result};
 use chrono::Utc;
-use gglib_core::utils::process::async_cmd;
 use tokio::sync::mpsc::Sender;
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
@@ -41,6 +43,8 @@ use gglib_core::domain::benchmark::{
     BenchmarkEvent, BenchmarkModelResult, BenchmarkRunType, ModelPerfResult, PerfConfig,
 };
 use gglib_core::paths::{LLAMA_INSTALL_COMMAND, llama_bench_path};
+
+use gglib_runtime::engine_env::{engine_cmd, say_removed};
 
 use super::BenchmarkDeps;
 use super::mapper::{PerfBenchOutput, parse_perf_output};
@@ -156,20 +160,12 @@ pub(crate) async fn run_perf(
     Ok(())
 }
 
-/// Spawn `llama-bench` for one model, capture output, and build a result.
-async fn run_single_perf(
-    _deps: &BenchmarkDeps,
-    model_id: i64,
-    model: &gglib_core::domain::Model,
-    config: &PerfConfig,
-    run_id: i64,
-    bench_path: &std::path::Path,
-) -> Result<ModelPerfResult> {
-    use std::process::Stdio;
-
-    let output = async_cmd(bench_path)
+/// The `llama-bench` invocation that measures the model at `model`.
+fn bench_command(bench_path: &Path, model: &Path, config: &PerfConfig) -> Command {
+    let mut command = engine_cmd(bench_path);
+    command
         .arg("-m")
-        .arg(model.file_path.as_os_str())
+        .arg(model)
         .arg("-p")
         .arg(config.pp_tokens.to_string())
         .arg("-n")
@@ -177,12 +173,32 @@ async fn run_single_perf(
         .arg("-r")
         .arg(config.repetitions.to_string())
         .arg("-o")
-        .arg("json")
+        .arg("json");
+    command
+}
+
+/// Run `llama-bench` on the model at `model`, to its end.
+async fn run_bench(bench_path: &Path, model: &Path, config: &PerfConfig) -> Result<Output> {
+    let command = bench_command(bench_path, model, config);
+    say_removed(&command);
+    tokio::process::Command::from(command)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .output()
         .await
-        .context("failed to spawn llama-bench")?;
+        .context("failed to spawn llama-bench")
+}
+
+/// Spawn `llama-bench` for one model, capture output, and build a result.
+async fn run_single_perf(
+    _deps: &BenchmarkDeps,
+    model_id: i64,
+    model: &gglib_core::domain::Model,
+    config: &PerfConfig,
+    run_id: i64,
+    bench_path: &Path,
+) -> Result<ModelPerfResult> {
+    let output = run_bench(bench_path, &model.file_path, config).await?;
 
     // Check exit code first — do NOT attempt to parse stdout on failure.
     if !output.status.success() {
@@ -229,3 +245,7 @@ async fn run_single_perf(
         created_at: Utc::now(),
     })
 }
+
+#[cfg(test)]
+#[path = "perf_tests.rs"]
+mod perf_tests;

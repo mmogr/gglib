@@ -32,9 +32,9 @@ linked llama.framework (the `llama` feature, on an Apple target, with
 `GGLIB_LLAMA_XCFRAMEWORK` set); [`linked_llama_decoder`] hands it out, boxed,
 where it exists and `None` where it does not, for a crate that cannot tell
 which at compile time, and a boxed decoder is a decoder. It reaches llama.cpp
-through `crate::sys`
-and holds no unsafe code itself. It reads a prompt 512 tokens a step after
-the prefix the KV cache keeps (all of it, when the cache cannot be cut or a
+through `crate::sys` and holds no unsafe code itself. It reads a prompt a
+context's batch a step (512 tokens, or the context asked for when that is
+fewer) after the prefix the KV cache keeps (all of it, when the cache cannot be cut or a
 sliding window no longer holds what precedes the cut), builds llama-server's
 sampler chain for each generation and tells it the prompt first, decodes a
 sampled token only when the next is wanted, and hands a token's bytes out as
@@ -64,6 +64,13 @@ of reported steps, tokenizing a character to a token, and keeps a
   an abort mid-reply and inside llama.cpp, a load stopped from its progress
   leaving no handle, a context refused, and a real reply streamed by the
   shim
+- `llama_batch_tests.rs` - the decoder's batches on the same models: a prompt
+  cut into them, the one row of logits each keeps, a prefix cut back and read
+  on (tinygemma3's at a sliding window made short), one aborted, and one
+  llama.cpp does not take
+- `llama_context_tests.rs` - a context asked to hold less than a batch: what
+  it reads a step, and a prompt read whole there by the decoder and by a chat
+  whose `num_ctx` asked for it
 - `utf8.rs` - a token's bytes turned into text as its characters complete
 
 <!-- module-docs:end -->
