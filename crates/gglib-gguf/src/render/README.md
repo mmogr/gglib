@@ -59,6 +59,6 @@ wherever it comes from.
 - `tojson.rs` - `tojson` as Python's `json.dumps`
 - `tests.rs` - the inputs, one at a time
 - `parity_tests.rs` - the recorded renders, byte for byte
-- `testdata/` - the three pinned templates, at the pin
+- `testdata/` - the three dateless templates the recorder renders, at the pin
 
 <!-- module-docs:end -->

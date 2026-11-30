@@ -432,6 +432,9 @@ enforce: ## Run the architecture enforcement checks
 	@# row names a path or an ADR the tree no longer has, or a Tier A
 	@# compensation stage has no row.
 	@./scripts/check_overlaps.sh
+	@# What an engine pin pull request's body says of the readings that moved
+	@# and the questions the engine refused, on planted trees.
+	@./scripts/engine_pin_body.sh self-test
 
 # The ADR readings in contracts/upstream against their approvals. Not
 # in `enforce`: CI runs it as a job of its own, `ADR criterion moved`, so one
