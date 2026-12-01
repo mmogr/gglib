@@ -47,17 +47,19 @@ fn launch_jinja(options: &ServeOptions) -> Option<bool> {
 }
 
 /// The banner line for a `--reasoning-effort` level in `stated`, the
-/// sampling flags as typed, that `model`'s template does not list, or `None`
-/// when no level was stated, the list holds it, or the list is unknown. The
-/// level is sent as given.
+/// sampling flags as typed, that `model`'s template rejects or does not list,
+/// or `None` when no level was stated, the list holds it, or the lists are
+/// unknown. The level is sent as given.
 fn unlisted_effort_line(
     stated: &gglib_core::domain::InferenceConfig,
     model: &gglib_core::Model,
 ) -> Option<String> {
     let listed = gglib_core::domain::reasoning_effort_levels(&model.template_caps);
+    let rejected = gglib_core::domain::reasoning_effort_rejected(&model.template_caps);
     let note = crate::reasoning_args::unlisted_effort_note(
         stated.reasoning_effort?,
         listed.as_deref(),
+        rejected.as_deref(),
         "is sent",
     )?;
     Some(format!("  {note}"))

@@ -227,7 +227,7 @@ fn a_kept_line_holds_no_terminal_control() {
     }
 }
 
-/// llama.cpp coloured by `LLAMA_ARG_LOG_COLORS=on`: once the colours are
+/// llama.cpp coloured by `log-colors = on` in its `config.ini`: once the colours are
 /// gone its level marks are read, and the cause is found as uncoloured.
 #[test]
 fn a_coloured_line_keeps_its_level_mark() {

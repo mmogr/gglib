@@ -1,7 +1,7 @@
 # ADR 0007 — Ask the server for template capabilities
 
 - **Status:** Accepted; decision 3 superseded (amended 2026-11-12, 2026-11-14,
-  2026-11-16, 2026-11-28)
+  2026-11-16, 2026-11-28, 2026-11-30)
 - **Date:** 2026-08-17
 - **Depends on:** [ADR 0001](0001-runtime-capability-tiers.md),
   [ADR 0002](0002-defer-tool-call-constraint-to-llama-cpp.md),
@@ -163,6 +163,16 @@ Consequence, taken as a decision below: `"none"` is not offered as a level.
 sampler-enforced (`common/reasoning-budget.{h,cpp}`) and range-validated
 upstream (finding 7) rather than template-dependent.
 
+> **Amended 2026-11-30 — at `b12774` `"none"` reaches a template that lists
+> it.** `"none"` still sets `enable_thinking = false`. The kwarg is handed to
+> the template when its `reasoning_effort_levels` lists `none`, and erased
+> otherwise (`tools/server/server-common.cpp:1646-1653` at `171527522`).
+> gpt-oss-20b's template, as unsloth's file carries it, lists `none`, and its
+> prompt reads `Reasoning: none` for a request that sends it
+> ([log-0007](log-0007.md)). On a template that does not list `none` and
+> reads no `enable_thinking`, the erasure still leaves the template's own
+> default.
+
 ### 5. A build-number gate fails closed on the machine in front of it
 
 The obvious in-house shape — a `RuntimeFlags::REASONING_EFFORT` bit behind a
@@ -241,6 +251,17 @@ which is the sharpest argument that effort is the one gglib must govern.
 Confirmed live, not merely read: `"none"` renders `Reasoning: medium` on
 gpt-oss (finding 4's retraction), and on a template that ignores effort the
 value vanishes with no warning and no status change.
+
+> **Amended 2026-11-30 — at `b12774` a rejected level is answered 400.**
+> `/props` reports `chat_template_caps.reasoning_effort_rejected`, the levels
+> the template raises on, and llama-server answers a request carrying one with
+> HTTP 400 naming the levels the template lists
+> (`tools/server/server-common.cpp:1654-1658` at `171527522`). On Qwen3.8 27B
+> that is `minimal` and `max`, answered 500 at `b12359`; `high` is unlisted and
+> taken. A word that is no candidate level is still handed to the template and
+> rendered: `"banana"` is not refused, and the recorder's `effort_validated`
+> reads `false`. gglib reads the list, notes a level on it, and refuses or
+> edits nothing on it ([log-0007](log-0007.md)).
 
 ## Decision
 
@@ -343,6 +364,18 @@ the predicate that would make it honest is unobservable. "Stop thinking" is
 > `thinking_off_by_budget_alone` and `thinking_off_as_gglib_sends_it`; a pin
 > at which the first reads true on a model that thinks by default reopens
 > whether the kwarg is needed.
+
+> **Amended 2026-11-30 — a client's `"none"` is read as a budget of 0.** A
+> client's `reasoning_effort: "none"`, in any case, is read as
+> `reasoning_budget_tokens: 0` in the client's layer, over any budget the same
+> request names, and its key is removed from the body, so it is sent as
+> thinking off is: the budget of 0 and `enable_thinking: false`, unless the
+> operator's command-line budget, which outranks any client's, names another. `"none"` is
+> still no level gglib offers, and `--reasoning-effort none` is still refused
+> with a pointer at `--reasoning-budget-tokens 0`. Thinking off sends no
+> `"none"`: on gpt-oss-20b at `b12774`, ten prompts with and ten without it
+> gave 0 thinking tokens and no reasoning in the text in both arms, a tie
+> under the rule written before the run ([log-0007](log-0007.md)).
 
 **5. Both fields become modelled, on opposite sides of the trust gate.**
 `reasoning_effort` is **taste**: it joins the sampling hierarchy and is

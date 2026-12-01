@@ -345,6 +345,29 @@ fn a_level_the_template_does_not_list_is_noted_and_still_sent() {
     );
 }
 
+/// `--reasoning-effort max` on Qwen3.8 at `b12774`, whose template rejects
+/// `minimal` and `max`: the note says the level is rejected, and it is still
+/// sent.
+#[test]
+fn a_level_the_template_rejects_is_noted_as_rejected_and_still_sent() {
+    let mut qwen = listing(Some(&["low", "medium", "xhigh"]));
+    if let Some(caps) = qwen.template_caps.as_mut() {
+        caps.reasoning_effort_rejected = Some(vec!["minimal".into(), "max".into()]);
+    }
+
+    let (sent, line) = effort_line(&["--reasoning-effort", "max"], &qwen);
+
+    assert_eq!(sent.as_deref(), Some("max"));
+    assert_eq!(
+        line.as_deref(),
+        Some(
+            "  Note: this model's template rejects the reasoning-effort level max. \
+             llama-server answers a request that carries it with an error (HTTP 400). \
+             The level is sent all the same."
+        )
+    );
+}
+
 /// A listed level, any level while the list is unknown, and sampling that
 /// states no level earn no note.
 #[test]

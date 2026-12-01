@@ -48,6 +48,36 @@ fn the_program_follows_its_instructions_in_order() {
     );
 }
 
+/// `env` holds the name of every variable the program was given, and no
+/// value.
+#[test]
+fn an_env_line_writes_the_names_and_no_value() {
+    let dir = tempfile::tempdir().unwrap();
+    let names = dir.path().join("names.txt");
+    let program = install(
+        dir.path(),
+        "llama-server",
+        &format!("env {}\n", names.display()),
+    );
+
+    let ran = Command::new(&program)
+        .env("GGLIB_TEST_PROC_B", "a value nobody writes")
+        .env("GGLIB_TEST_PROC_A", "")
+        .env_remove("CARGO")
+        .output()
+        .unwrap();
+    assert!(ran.status.success(), "{ran:?}");
+
+    let text = std::fs::read_to_string(&names).unwrap();
+    let ours: Vec<&str> = text
+        .lines()
+        .filter(|name| name.starts_with("GGLIB_TEST_PROC_"))
+        .collect();
+    assert_eq!(ours, ["GGLIB_TEST_PROC_A", "GGLIB_TEST_PROC_B"]);
+    assert!(!text.lines().any(|name| name == "CARGO"), "{text}");
+    assert!(!text.contains("a value nobody writes"));
+}
+
 /// `argv` holds the last call; `calls` holds every one, in order, and each
 /// program writes its own file.
 #[test]

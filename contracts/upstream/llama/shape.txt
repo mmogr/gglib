@@ -5,6 +5,7 @@
 /props	chat_template	string
 /props	chat_template_caps	object
 /props	chat_template_caps.reasoning_effort_levels	array
+/props	chat_template_caps.reasoning_effort_rejected	array
 /props	chat_template_caps.supports_object_arguments	bool
 /props	chat_template_caps.supports_parallel_tool_calls	bool
 /props	chat_template_caps.supports_preserve_reasoning	bool
@@ -76,6 +77,7 @@
 /props	model_path	string
 /props	total_slots	number
 /props	ui	bool
+/props	ui_agent	bool
 /props	ui_settings	object
 /slots	[]	object
 /slots	[].id	number
@@ -174,9 +176,6 @@
 /slots (debug)	[].params.grammar_triggers[].value	string
 /slots (debug)	[].params.ignore_eos	bool
 /slots (debug)	[].params.logit_bias	array
-/slots (debug)	[].params.logit_bias[]	object
-/slots (debug)	[].params.logit_bias[].bias	null
-/slots (debug)	[].params.logit_bias[].token	number
 /slots (debug)	[].params.lora	array
 /slots (debug)	[].params.max_tokens	number
 /slots (debug)	[].params.min_keep	number

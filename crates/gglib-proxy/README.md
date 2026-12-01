@@ -511,7 +511,7 @@ written into the forwarded request body (via `body_obj.insert`) so llama-server
 receives fully-specified parameters rather than relying on its own defaults.
 
 Client-supplied values form the top of the hierarchy but are **not** always
-preserved. Three rules take a key out of the forwarded body, all of them in
+preserved. These rules take a key out of the forwarded body, all of them in
 `erase_unadopted_client_keys`:
 
 - **The trust gate.** With `trust_client_sampling` off (the default) only the
@@ -531,9 +531,15 @@ preserved. Three rules take a key out of the forwarded body, all of them in
   read are otherwise forwarded exactly as sent, because llama-server rejects
   them too and its HTTP 400 naming the field is a better answer to the client
   than a silent rewrite (`top_k: "5"` still earns one). `reasoning_effort` is
-  the exception: upstream does not validate it at all, so a refused `"banana"`
-  left in the body is not rejected downstream — it is rendered into the prompt.
-  Every refusal, deleted or not, is reported in `client_fields_rejected`.
+  the exception: upstream refuses only a level the template rejects, so a
+  refused `"banana"` left in the body is not rejected downstream — it is
+  rendered into the prompt. Every refusal, deleted or not, is reported in
+  `client_fields_rejected`.
+- **A `reasoning_effort: "none"`, on both sides of the gate.** In any case,
+  it is read as a budget of `0` in the client's layer, over any budget the
+  client sent beside it, and reported in `client_fields_rejected` as
+  normalised. Its key is removed: the resolved budget is sent in its place,
+  with `enable_thinking: false` as below, and gglib never forwards `"none"`.
 
 One key is added rather than taken out. A request whose budget resolves to
 `0` is also sent `chat_template_kwargs.enable_thinking: false`, merged into

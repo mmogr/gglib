@@ -16,12 +16,12 @@
     "note": "first reading, b11669"
   },
   "auto_grammar.Qwen3.5-4B.lazy": {
-    "approved": true,
-    "note": "first reading, b11669"
+    "approved": false,
+    "note": "keeping, because the auto grammar is still there and now holds from the first token, and Qwen3.5 4B answered 60 of 60 right at both pins"
   },
   "auto_grammar.Qwen3.5-4B.triggers_present": {
-    "approved": true,
-    "note": "first reading, b11669"
+    "approved": false,
+    "note": "keeping, because a grammar that is not lazy needs no trigger, and the call is still held to the schema"
   },
   "auto_grammar.ibm-granite-granite-4.0.grammar": {
     "approved": true,
@@ -34,6 +34,18 @@
   "auto_grammar.ibm-granite-granite-4.0.triggers_present": {
     "approved": true,
     "note": "first reading, b11669"
+  },
+  "auto_grammar.meta-llama-Llama-3.2-3B-Instruct.grammar": {
+    "approved": true,
+    "note": "keeping, because b12774 now holds Llama 3.2's auto calls to the schema (9 of 60 right at b12359, 60 of 60 at b12774), and repair is re-aimed at its HTTP 500 in #2276"
+  },
+  "auto_grammar.meta-llama-Llama-3.2-3B-Instruct.lazy": {
+    "approved": true,
+    "note": "keeping, because the lazy grammar is what the other templates had at b12359, and repair is re-aimed in #2276"
+  },
+  "auto_grammar.meta-llama-Llama-3.2-3B-Instruct.triggers_present": {
+    "approved": true,
+    "note": "keeping, because the trigger is the bare JSON call b12774 now reads (llama.cpp 42f6a58f), and repair is re-aimed in #2276"
   },
   "cache_prompt_default": {
     "approved": true,
@@ -236,9 +248,11 @@
       "--tts-voice",
       "--typical",
       "--ui",
+      "--ui-agent",
       "--ui-config",
       "--ui-config-file",
       "--ui-mcp-proxy",
+      "--ui-mcp-proxy-allow-private-urls",
       "--version",
       "--video-ffmpeg-dir",
       "--video-fps",
@@ -316,7 +330,7 @@
       "-ub",
       "-v"
     ],
-    "note": "keeping, because the new flags are TTS, MoE cache, shard loading and network guards, none a remote transport"
+    "note": "keeping, because --ui-agent and --ui-mcp-proxy-allow-private-urls are switches for llama-server's own web page, neither a remote transport"
   },
   "image_token_delta": {
     "approved": 258,
@@ -357,6 +371,18 @@
   "required_grammar.ibm-granite-granite-4.0.triggers_present": {
     "approved": false,
     "note": "first reading, b11669"
+  },
+  "required_grammar.meta-llama-Llama-3.2-3B-Instruct.grammar": {
+    "approved": true,
+    "note": "first reading, b12359"
+  },
+  "required_grammar.meta-llama-Llama-3.2-3B-Instruct.lazy": {
+    "approved": false,
+    "note": "first reading, b12359"
+  },
+  "required_grammar.meta-llama-Llama-3.2-3B-Instruct.triggers_present": {
+    "approved": false,
+    "note": "first reading, b12359"
   },
   "sampler_defaults.dry_multiplier": {
     "approved": 0.0,

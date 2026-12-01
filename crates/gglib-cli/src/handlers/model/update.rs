@@ -10,7 +10,9 @@ use gglib_app_services::ModelOps;
 use gglib_app_services::types::UpdateModelRequest;
 use gglib_core::{
     Model,
-    domain::{InferenceConfig, ReasoningEffort, reasoning_effort_levels},
+    domain::{
+        InferenceConfig, ReasoningEffort, reasoning_effort_levels, reasoning_effort_rejected,
+    },
 };
 
 use super::{resolver, update_components, update_projector};
@@ -107,8 +109,8 @@ pub(crate) async fn execute(ctx: &CliContext, ops: &ModelOps, args: UpdateArgs) 
     let mut updated_model = existing_model.clone();
     request.apply_to(&mut updated_model);
 
-    // A level the flag stores that the template does not list is noted and
-    // stored as given. Read from the row the request leaves, since a clear in
+    // A level the flag stores that the template rejects or does not list is
+    // noted and stored as given. Read from the row the request leaves, since a clear in
     // the same command (`--unset reasoning-effort`) wins over the flag. The
     // note comes before the confirm, so it says "is stored" only when `--yes`
     // has answered the confirm already: a refused confirm stores nothing.
@@ -120,6 +122,7 @@ pub(crate) async fn execute(ctx: &CliContext, ops: &ModelOps, args: UpdateArgs) 
         && let Some(note) = crate::reasoning_args::unlisted_effort_note(
             level,
             reasoning_effort_levels(&existing_model.template_caps).as_deref(),
+            reasoning_effort_rejected(&existing_model.template_caps).as_deref(),
             if args.yes && !args.dry_run {
                 "is stored"
             } else {

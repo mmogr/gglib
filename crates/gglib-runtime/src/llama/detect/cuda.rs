@@ -24,11 +24,15 @@
 use anyhow::Context;
 use anyhow::Result;
 #[cfg(target_os = "linux")]
+use gglib_core::utils::process::bounded::{PROBE_WAIT, run_bounded};
+#[cfg(target_os = "linux")]
+use gglib_core::utils::process::cmd;
+#[cfg(target_os = "linux")]
 use tracing::warn;
 
 use super::tools::command_exists;
 #[cfg(target_os = "linux")]
-use super::tools::{command_stdout, parse_version_tuple};
+use super::tools::{command_stdout, parse_version_tuple, stdout_of};
 
 // ============================================================================
 // CUDA toolkit detection
@@ -184,10 +188,13 @@ pub(crate) fn select_cuda_compiler_for_build() -> Result<(String, Option<(u32, u
     Ok(("gcc".to_string(), version))
 }
 
-/// Get the version string of a specific GCC binary.
+/// Get the version string of a specific GCC binary, one this module names or
+/// the one `$CC` does.
 #[cfg(target_os = "linux")]
 fn get_specific_gcc_version(gcc_cmd: &str) -> Result<String> {
-    let stdout = command_stdout(gcc_cmd, &["--version"])
+    let stdout = run_bounded(cmd(gcc_cmd).arg("--version"), PROBE_WAIT)
+        .ok()
+        .and_then(stdout_of)
         .with_context(|| format!("Failed to run {gcc_cmd}"))?;
 
     stdout

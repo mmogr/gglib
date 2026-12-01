@@ -2,6 +2,8 @@
 
 mod context;
 mod model;
+#[cfg(test)]
+mod outputs;
 mod sampler;
 
 use std::ffi::{CStr, c_char, c_void};
@@ -85,6 +87,7 @@ unsafe extern "C" {
     ) -> *mut RawContext;
     fn gglib_llama_context_free(ctx: *mut RawContext);
     fn gglib_llama_n_ctx(ctx: *const RawContext) -> u32;
+    fn gglib_llama_n_batch(ctx: *const RawContext) -> u32;
     fn gglib_llama_set_abort(ctx: *mut RawContext, abort: Option<AbortFn>, data: *mut c_void);
     fn gglib_llama_decode(ctx: *mut RawContext, tokens: *const i32, n_tokens: i32) -> i32;
     fn gglib_llama_memory_keep(ctx: *mut RawContext, n: i32) -> bool;
@@ -121,8 +124,8 @@ unsafe extern "C" {
     fn gglib_llama_sampler_free(sampler: *mut RawSampler);
 }
 
-/// What llama.cpp logged as errors on this thread during the shim's last
-/// call that can fail, or `fallback` when it logged none.
+/// What llama.cpp logged as errors, or the shim noted, on this thread during
+/// the shim's last call that can fail, or `fallback` when there were none.
 #[expect(
     unsafe_code,
     reason = "reads the shim's thread-local error text, NUL-terminated and alive as long as the thread"

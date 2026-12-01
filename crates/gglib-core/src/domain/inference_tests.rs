@@ -993,9 +993,9 @@ fn xhigh_survives_the_patch_as_one_word() {
     );
 }
 
-/// `0` is a real value — "stop thinking immediately" — and the whole reason
-/// gglib can refuse to offer `reasoning_effort: "none"`. It must not be
-/// mistaken for an absence anywhere between here and the wire.
+/// `0` is a real value — "stop thinking immediately" — and what gglib offers
+/// instead of a `reasoning_effort: "none"` level. It must not be mistaken for
+/// an absence anywhere between here and the wire.
 #[test]
 fn a_zero_reasoning_budget_is_a_value_and_not_an_absence() {
     let patch = InferenceConfig {
@@ -1090,22 +1090,53 @@ fn an_empty_effort_level_normalises_to_no_opinion() {
     );
 }
 
-/// ADR 0007 decision 4. `"none"` is the one wrong value a client is likely to
-/// send deliberately, so the rejection points at the field that actually works
-/// instead of guessing at an intent only the client knows.
+/// ADR 0007 decision 4's 2026-11-30 amendment. `"none"` is the `OpenAI` way to
+/// ask for no thinking, and llama-server turns thinking off for it: gglib reads
+/// it, in any case, as a budget of `0` and no level, and says so.
 #[test]
-fn none_is_rejected_and_the_message_names_the_budget() {
-    let (cfg, issues) =
-        InferenceConfig::extract_client_sampling(&serde_json::json!({"reasoning_effort": "none"}));
+fn none_is_read_as_a_budget_of_zero() {
+    for sent in ["none", "None", "NONE"] {
+        let (cfg, issues) = InferenceConfig::extract_client_sampling(
+            &serde_json::json!({"reasoning_effort": sent}),
+        );
 
-    assert_eq!(cfg.reasoning_effort, None);
-    let [FieldIssue::Rejected { expected, .. }] = issues.as_slice() else {
-        panic!("expected one rejection, got {issues:?}");
-    };
-    assert!(
-        expected.contains("reasoning_budget_tokens: 0"),
-        "the rejection must point somewhere useful: {expected}"
-    );
+        assert_eq!(cfg.reasoning_effort, None, "{sent}");
+        assert_eq!(cfg.reasoning_budget_tokens, Some(0), "{sent}");
+        let [FieldIssue::Normalised { field, from, to }] = issues.as_slice() else {
+            panic!("{sent}: expected one normalisation, got {issues:?}");
+        };
+        assert_eq!(*field, "reasoning_effort");
+        assert_eq!(*from, format!("\"{sent}\""));
+        assert_eq!(*to, "a reasoning budget of 0, thinking off");
+    }
+}
+
+/// `"none"` wins over the client's own budget, under either spelling and at
+/// any value: llama-server turns thinking off for `"none"` whatever the
+/// budget says. The budget's own reading is still reported.
+#[test]
+fn none_wins_over_the_clients_own_budget() {
+    for budget in [
+        serde_json::json!({"reasoning_budget_tokens": 4096}),
+        serde_json::json!({"thinking_budget_tokens": 4096}),
+        serde_json::json!({"reasoning_budget_tokens": -1}),
+        serde_json::json!({"reasoning_budget_tokens": -2}),
+        serde_json::json!({"reasoning_budget_tokens": "lots"}),
+    ] {
+        let mut body = budget.clone();
+        body["reasoning_effort"] = serde_json::json!("none");
+        let (cfg, issues) = InferenceConfig::extract_client_sampling(&body);
+
+        assert_eq!(cfg.reasoning_budget_tokens, Some(0), "{body}");
+        assert_eq!(cfg.reasoning_effort, None, "{body}");
+        assert!(
+            matches!(
+                issues.first(),
+                Some(FieldIssue::Normalised { field, .. }) if *field == "reasoning_effort"
+            ),
+            "{body}: {issues:?}"
+        );
+    }
 }
 
 /// The budget accepts exactly what upstream accepts — no narrower. `-1` defers

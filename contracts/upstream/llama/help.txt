@@ -398,7 +398,7 @@
 --spec-draft-model, -md, --model-draft FNAME
                                         draft model for speculative decoding (default: unused)
                                         (env: LLAMA_ARG_SPEC_DRAFT_MODEL)
---spec-type none,draft-simple,draft-eagle3,draft-mtp,draft-dflash,draft-dspark,ngram-simple,ngram-map-k,ngram-map-k4v,ngram-mod,ngram-cache
+--spec-type none,draft-simple,draft-eagle3,draft-mtp,draft-dflash,draft-dspark,draft-dflash2,draft-lilicorr,ngram-simple,ngram-map-k,ngram-map-k4v,ngram-mod,ngram-cache
                                         comma-separated list of types of speculative decoding to use (default:
                                         none)
                                         
@@ -555,13 +555,18 @@
                                         JSON file that provides default UI settings (overrides UI defaults)
                                         (env: LLAMA_ARG_UI_CONFIG_FILE)
 --ui-mcp-proxy, --webui-mcp-proxy, --no-ui-mcp-proxy, --no-webui-mcp-proxy
-                                        experimental: whether to enable MCP CORS proxy, for the Web UI to
+                                        experimental: whether to enable MCP CORS proxy, for Llama Chat to
                                         reach public MCP servers without CORS headers; local and private
-                                        addresses are refused - do not enable in untrusted environments
-                                        (default: disabled)
+                                        addresses are refused unless --ui-mcp-proxy-allow-private-urls is set
+                                        - do not enable in untrusted environments (default: disabled)
                                         note: for security reasons, this will limit --cors-origins to
                                         localhost by default
                                         (env: LLAMA_ARG_UI_MCP_PROXY)
+--ui-mcp-proxy-allow-private-urls       allow the MCP CORS proxy to reach local or private addresses (e.g. MCP
+                                        servers on localhost or LAN) - anyone who can reach the proxy can then
+                                        reach your local network (default: disabled, only public addresses)
+                                        note: only has effect with --ui-mcp-proxy
+                                        (env: LLAMA_ARG_UI_MCP_PROXY_ALLOW_PRIVATE_URLS)
 --tools TOOL1,TOOL2,...                 experimental: whether to enable built-in tools for AI agents - do not
                                         enable in untrusted environments (default: no tools)
                                         specify "all" to enable all tools
@@ -601,7 +606,13 @@
                                         note: for security reasons, this will limit --cors-origins to
                                         localhost by default
                                         (env: LLAMA_ARG_AGENT)
---ui,  --webui, --no-ui, --no-webui     whether to enable the Web UI (default: enabled)
+--ui-agent                              enable agent mode in Llama Chat with nothing enabled on the server:
+                                        the tools that run in the browser and MCP servers the browser reaches
+                                        itself, no server tools and no MCP proxy (default: disabled)
+                                        note: not needed with --agent, --tools or --ui-mcp-proxy, they enable
+                                        agent mode in Llama Chat too
+                                        (env: LLAMA_ARG_UI_AGENT)
+--ui,  --webui, --no-ui, --no-webui     whether to enable Llama Chat, the built-in chat app (default: enabled)
                                         (env: LLAMA_ARG_UI)
 --connect                               (experimental) open a peer-to-peer tunnel for server using
                                         llama-connect (default: disabled)
@@ -754,9 +765,9 @@
 --log-prompts-dir PATH                  Log prompts to directory (auto-created if not present; only used for
                                         debugging, default: disabled)
 --tts-lang FNAME                        language (ISO 639-1) for audio generation
-                                        see tts/README.md for per-model usage notes
+                                        see docs/multimodal/tts.md for per-model usage notes
 --tts-voice VOICE                       voice for audio generation (model-dependent)
-                                        see tts/README.md for per-model usage notes
+                                        see docs/multimodal/tts.md for per-model usage notes
 --embd-gemma-default                    use default EmbeddingGemma model (note: can download weights from the
                                         internet)
 --fim-qwen-1.5b-default                 use default Qwen 2.5 Coder 1.5B (note: can download weights from the

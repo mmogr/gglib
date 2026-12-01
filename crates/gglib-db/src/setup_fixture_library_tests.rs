@@ -84,6 +84,11 @@ async fn models_read_back_whole() {
         ..Default::default()
     };
     assert_eq!(agent.template_caps, Some(observed));
+    // The stored caps hold ten keys, written before `b12774` reported the
+    // rejected list: that key reads as unknown, not as an empty list.
+    let caps = agent.template_caps.as_ref().expect("caps are stored");
+    assert_eq!(caps.reasoning_effort_rejected, None);
+    assert_eq!(caps.reasoning_effort_levels, None);
 
     assert_eq!(plain.name, "Fixture Plain");
     assert_eq!(plain.capabilities, ModelCapabilities::SUPPORTS_TOOL_CALLS);

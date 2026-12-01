@@ -1079,17 +1079,14 @@ fn an_untrusted_clients_reasoning_effort_is_dropped_named_and_erased() {
 /// The gate is not the mechanism here and cannot be: it discards values that
 /// were *read*, and a refused one never becomes a layer value to discard. Left
 /// to the gate alone, `"banana"` was reported in `client_fields_rejected` and
-/// forwarded in the same breath — and since nothing upstream validates this
-/// field and no recipe ever re-emits it, "forwarded" means rendered into the
-/// user's prompt as `Reasoning: banana` (ADR 0007 finding 7c). Trusting a
-/// client is not trusting a typo, so both settings are asserted.
+/// forwarded in the same breath — and since upstream refuses only a level the
+/// template rejects and no recipe ever re-emits this field, "forwarded" means
+/// rendered into the user's prompt as `Reasoning: banana` (ADR 0007 finding
+/// 7c). Trusting a client is not trusting a typo, so both settings are
+/// asserted.
 ///
-/// `"none"` is in the table because it is the wrong value a client is most
-/// likely to send *deliberately*, and it is the one that survives most
-/// quietly: llama-server erases the kwarg and `gpt-oss`'s own
-/// `{%- set reasoning_effort = "medium" %}` fallback fires, so forwarding it
-/// buys medium thinking from a client that asked for none — the exact outcome
-/// ADR 0007 decision 4 exists to prevent.
+/// `"none"` is not in the table: it is read as a budget of `0`
+/// (`a_clients_none_is_sent_as_a_budget_of_zero`).
 #[test]
 fn a_rejected_effort_level_never_reaches_the_wire() {
     // (sent, why it is refused)
@@ -1100,7 +1097,6 @@ fn a_rejected_effort_level_never_reaches_the_wire() {
     // request. `an_empty_effort_level_is_left_for_upstream_to_ignore` pins it.
     let cases = [
         (json!("banana"), "not a level, and upstream renders it"),
-        (json!("none"), "not off — it means medium on gpt-oss"),
         (json!(42), "a non-string degrades to the template default"),
     ];
 
@@ -1131,6 +1127,72 @@ fn a_rejected_effort_level_never_reaches_the_wire() {
             );
         }
     }
+}
+
+/// A client's `"none"`, in any case, leaves this stage as a budget of `0`
+/// and no `reasoning_effort` key, on both sides of the trust gate, and any
+/// budget it sent beside it, under either spelling, is gone.
+#[test]
+fn a_clients_none_is_sent_as_a_budget_of_zero() {
+    for sent in [
+        json!({"reasoning_effort": "none"}),
+        json!({"reasoning_effort": "NONE"}),
+        json!({"reasoning_effort": "none", "reasoning_budget_tokens": 4096}),
+        json!({"reasoning_effort": "none", "thinking_budget_tokens": 4096}),
+        json!({"reasoning_effort": "none", "reasoning_budget_tokens": -2}),
+    ] {
+        for trusted in [false, true] {
+            let mut body = sent.clone();
+            let decision = resolve_sampling(
+                &mut body,
+                &model_ctx(None),
+                &SamplingLayers {
+                    trust_client_sampling: trusted,
+                    ..SamplingLayers::default()
+                },
+            );
+
+            assert_deferred(&body, "reasoning_effort");
+            assert_deferred(&body, "thinking_budget_tokens");
+            assert_eq!(
+                body["reasoning_budget_tokens"],
+                json!(0),
+                "{sent}, trusted={trusted}: {body}"
+            );
+            assert_eq!(decision.resolved.reasoning_budget_tokens, Some(0));
+            assert_eq!(decision.resolved.reasoning_effort, None);
+            assert!(
+                decision.client_fields_rejected.iter().any(|issue| matches!(
+                    issue,
+                    FieldIssue::Normalised { field, .. } if *field == "reasoning_effort"
+                )),
+                "{sent}: {:?}",
+                decision.client_fields_rejected
+            );
+        }
+    }
+}
+
+/// The operator's command-line budget outranks a client's `"none"`, as it
+/// outranks any client budget; the client's key still goes.
+#[test]
+fn an_operators_budget_outranks_a_clients_none() {
+    let mut body = json!({"reasoning_effort": "none"});
+    let decision = resolve_sampling(
+        &mut body,
+        &model_ctx(None),
+        &SamplingLayers {
+            cli_override: Some(InferenceConfig {
+                reasoning_budget_tokens: Some(512),
+                ..InferenceConfig::default()
+            }),
+            ..SamplingLayers::default()
+        },
+    );
+
+    assert_deferred(&body, "reasoning_effort");
+    assert_eq!(body["reasoning_budget_tokens"], json!(512), "{body}");
+    assert_eq!(decision.resolved.reasoning_budget_tokens, Some(512));
 }
 
 /// The twin goes the other way, and that is the whole of the asymmetry.

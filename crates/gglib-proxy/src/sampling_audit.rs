@@ -153,7 +153,9 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 
-use gglib_core::domain::{InferenceConfig, ModelSamplingDefaults, ParamSource, SamplingOverride};
+use gglib_core::domain::{
+    FieldIssue, InferenceConfig, ModelSamplingDefaults, ParamSource, SamplingOverride,
+};
 use gglib_core::request_pipeline::SamplingDecision;
 use serde::{Deserialize, Serialize};
 
@@ -559,7 +561,9 @@ pub struct SamplingAuditStore {
     comparisons: AtomicU64,
     divergences: AtomicU64,
     skipped_ambiguous: AtomicU64,
-    /// Client sampling fields that could not be read as sent.
+    /// Client sampling fields that could not be read at all
+    /// (`FieldIssue::Rejected`). A value read in another form
+    /// (`FieldIssue::Normalised`) is not counted.
     client_fields_rejected: AtomicU64,
     /// Client sampling fields dropped by the trust gate. Expected to be large
     /// in the default configuration — `trust_client_sampling` is off, so every
@@ -616,7 +620,13 @@ impl SamplingAuditStore {
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = Some(resolved_reasoning(decision));
 
-        let rejected = decision.client_fields_rejected.len() as u64;
+        // Only a refusal counts: a `Normalised` value was read, in another
+        // form (`"none"` as a budget of 0), and was used.
+        let rejected = decision
+            .client_fields_rejected
+            .iter()
+            .filter(|issue| matches!(issue, FieldIssue::Rejected { .. }))
+            .count() as u64;
         let discarded = decision.client_fields_discarded.len() as u64;
         if rejected > 0 {
             self.client_fields_rejected
@@ -892,7 +902,9 @@ pub struct SamplingAuditSnapshot {
     /// blindness and wants a different fix.
     #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub skipped_ambiguous: u64,
-    /// Client sampling fields that could not be read as sent.
+    /// Client sampling fields that could not be read at all. A value read in
+    /// another form, such as a `reasoning_effort` of `"none"` read as a
+    /// budget of 0, is not counted.
     #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub client_fields_rejected: u64,
     /// Client sampling fields dropped by the trust gate.

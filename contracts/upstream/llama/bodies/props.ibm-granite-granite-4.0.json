@@ -1,9 +1,10 @@
 {
   "bos_token": "<s>",
-  "build_info": "b12359-b1b770d90",
+  "build_info": "b12774-171527522",
   "chat_template": "<redacted>",
   "chat_template_caps": {
     "reasoning_effort_levels": [],
+    "reasoning_effort_rejected": [],
     "supports_object_arguments": true,
     "supports_parallel_tool_calls": true,
     "supports_preserve_reasoning": false,
@@ -88,5 +89,6 @@
   "model_path": "<redacted>",
   "total_slots": 1,
   "ui": true,
+  "ui_agent": false,
   "ui_settings": {}
 }

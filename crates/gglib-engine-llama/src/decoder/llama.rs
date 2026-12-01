@@ -12,8 +12,9 @@ use super::{
 };
 use crate::sys::{self, Backend, Context, DecodeStop, Model, Sampler};
 
-/// Prompt tokens read per decode step, and so per check of the abort and
-/// per `prompt_progress` report: llama.cpp's default physical batch.
+/// Prompt tokens a context is asked to read per decode step, and so per
+/// check of the abort and per `prompt_progress` report: llama.cpp's default
+/// physical batch. A context asked to hold fewer reads fewer a step.
 const N_BATCH: u32 = 512;
 
 /// The layers [`LlamaDecoder::new`] offloads to the GPU: every one on an
@@ -178,7 +179,8 @@ impl Decoder for LlamaDecoder {
             })
         };
         sink(progress(cached));
-        for batch in prompt[held.cache.len()..].chunks(N_BATCH as usize) {
+        let step = held.ctx.n_batch() as usize;
+        for batch in prompt[held.cache.len()..].chunks(step) {
             if abort.is_raised() || held.decode(batch)? == Read::Aborted {
                 finished.reason = FinishReason::Aborted;
                 return Ok(finished);
@@ -319,3 +321,11 @@ fn len32(n: usize) -> u32 {
 #[cfg(test)]
 #[path = "llama_tests.rs"]
 mod llama_tests;
+
+#[cfg(test)]
+#[path = "llama_batch_tests.rs"]
+mod llama_batch_tests;
+
+#[cfg(test)]
+#[path = "llama_context_tests.rs"]
+mod llama_context_tests;

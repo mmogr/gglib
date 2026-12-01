@@ -616,12 +616,48 @@ fn the_reasoning_rows_fit_the_table_width() {
     }
 }
 
-/// The note under the effort row, for a template that lists `levels`.
+/// The note under the effort row, for a template that lists `levels` and
+/// rejects none.
 fn levels_line(resolved: &SamplingExplanationDto, levels: &[ReasoningEffort]) -> Option<String> {
+    rejecting_line(resolved, levels, &[])
+}
+
+/// The note under the effort row, for a template that lists `listed` and
+/// rejects `rejected`.
+fn rejecting_line(
+    resolved: &SamplingExplanationDto,
+    listed: &[ReasoningEffort],
+    rejected: &[ReasoningEffort],
+) -> Option<String> {
     note_for(
-        &explanation_lines(resolved, Some(levels)),
+        &explanation_lines(
+            resolved,
+            Some(TemplateLevels {
+                listed: Some(listed),
+                rejected,
+            }),
+        ),
         "reasoning_effort",
     )
+}
+
+/// Qwen3.8 at `b12774` rejects `minimal` and `max`: a resolved `max` is said to
+/// be rejected, and a resolved `high`, unlisted and not rejected, is only not
+/// listed.
+#[test]
+fn the_effort_row_says_when_the_template_rejects_the_level() {
+    use ReasoningEffort::{Low, Max, Medium, Minimal, XHigh};
+
+    let mut maxed = reasoning();
+    maxed.resolved.reasoning_effort = Some(Max);
+    assert_eq!(
+        rejecting_line(&maxed, &[Low, Medium, XHigh], &[Minimal, Max]).as_deref(),
+        Some("\u{b7} the template lists low, medium, xhigh, and rejects max")
+    );
+    assert_eq!(
+        rejecting_line(&reasoning(), &[Low, Medium, XHigh], &[Minimal, Max]).as_deref(),
+        Some("\u{b7} the template lists low, medium, xhigh, and not high")
+    );
 }
 
 /// Qwen3.8's list under a resolved `high`: the levels listed, and that the
@@ -653,13 +689,50 @@ fn an_unset_effort_still_shows_the_list() {
     );
 }
 
-/// The longest levels note fits the rule, and is the one extra line.
+/// A rejected list known beside an unknown levels list: a rejected level is
+/// called rejected, with no list named; any other level earns no note.
+#[test]
+fn a_rejected_level_is_named_when_the_levels_are_unknown() {
+    use ReasoningEffort::{Max, Minimal};
+
+    let unknown = |resolved: &SamplingExplanationDto| {
+        note_for(
+            &explanation_lines(
+                resolved,
+                Some(TemplateLevels {
+                    listed: None,
+                    rejected: &[Minimal, Max],
+                }),
+            ),
+            "reasoning_effort",
+        )
+    };
+    let mut maxed = reasoning();
+    maxed.resolved.reasoning_effort = Some(Max);
+    assert_eq!(
+        unknown(&maxed).as_deref(),
+        Some("\u{b7} the template rejects max")
+    );
+    assert_eq!(unknown(&reasoning()), None);
+}
+
+/// The longest levels note fits the rule, and is the one extra line: five
+/// levels listed and the sixth rejected.
 #[test]
 fn the_levels_note_fits_the_table_width() {
     let mut resolved = reasoning();
     resolved.resolved.reasoning_effort = Some(ReasoningEffort::Minimal);
-    let listed = &ReasoningEffort::ALL[1..];
-    let lines = explanation_lines(&resolved, Some(listed));
+    let levels = TemplateLevels {
+        listed: Some(&ReasoningEffort::ALL[1..]),
+        rejected: &ReasoningEffort::ALL[..1],
+    };
+    let lines = explanation_lines(&resolved, Some(levels));
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.ends_with("and rejects minimal")),
+        "{lines:#?}"
+    );
 
     assert_eq!(lines.len(), 18, "{lines:#?}");
     for line in &lines {

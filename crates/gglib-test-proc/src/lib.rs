@@ -28,6 +28,10 @@ pub enum Instruction {
     /// file holds every call in the order they were made, where `argv`
     /// holds the last.
     Calls(PathBuf),
+    /// `env <path>`: write the names of the program's environment variables,
+    /// sorted, one per line, to `path`, whole, as `argv` writes. Never a
+    /// value: the test's own environment is its machine's.
+    Env(PathBuf),
     /// `pid <path>`: write the program's own process id to `path`, whole,
     /// as `argv` writes, so a test can find the program wherever it was
     /// started from (behind a wrapper, say).
@@ -72,6 +76,7 @@ fn parse_line(line: &str) -> Option<Instruction> {
     Some(match verb {
         "argv" if !rest.is_empty() => Instruction::Argv(PathBuf::from(rest)),
         "calls" if !rest.is_empty() => Instruction::Calls(PathBuf::from(rest)),
+        "env" if !rest.is_empty() => Instruction::Env(PathBuf::from(rest)),
         "pid" if !rest.is_empty() => Instruction::Pid(PathBuf::from(rest)),
         "touch" if !rest.is_empty() => Instruction::Touch(PathBuf::from(rest)),
         "read" if rest.is_empty() => Instruction::Read,

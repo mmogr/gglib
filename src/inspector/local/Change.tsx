@@ -165,7 +165,13 @@ export const Change: FC<ChangeProps> = ({ kind, model, detail, sampling, servesA
             resolution: { explanation: sampling, isLoading: false, hasError: sampling === null },
           }}
           capabilities={
-            detail ? { reasoningEffort: detail.reasoningEffortSupport, reasoningEffortLevels: detail.reasoningEffortLevels } : undefined
+            detail
+              ? {
+                  reasoningEffort: detail.reasoningEffortSupport,
+                  reasoningEffortLevels: detail.reasoningEffortLevels,
+                  reasoningEffortRejected: detail.reasoningEffortRejected,
+                }
+              : undefined
           }
           compact={{ keys, caption: "This model's own values. A field left empty uses the setting below it." }}
         />

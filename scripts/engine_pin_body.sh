@@ -2,6 +2,7 @@
 # Write the body of an engine pin pull request to stdout.
 #
 #   engine_pin_body.sh <llama|sd> <current> <candidate> <before> <after> <recorder> <run url> [<in-process>]
+#   engine_pin_body.sh self-test
 #
 # <before> and <after> are folders laid out as contracts/upstream: the one
 # committed on the default branch, and the one the recorder just wrote at the
@@ -14,7 +15,8 @@
 # A llama.cpp body leads with the ADR readings that moved: each reading in the
 # new observed.json that an ADR's criterion names and that differs from its
 # entry in approvals.json, with the criterion as observed.json quotes it,
-# checked against the ADR file. Then one line of what else the recording saw,
+# checked against the ADR file, after one line for each tool question the
+# engine refused, as check_adr_readings.sh knows one. Then one line of what else the recording saw,
 # the tier-3 probes (contracts/upstream/llama/tier3/), what upstream did near
 # each gglib feature contracts/upstream/overlaps.json names
 # (engine_pin_overlaps.sh), and the upstream commits in the range that touch a
@@ -24,12 +26,15 @@
 # stable-diffusion.cpp body has no tier 3; its commit list also
 # covers sd-server's folder, examples/server/, less its frontend, which no ADR
 # cites by file. Nothing in it fails: a part that cannot be read says so.
+# `self-test`, which `make enforce` runs, holds the readings' part of the body
+# to planted trees.
 #
 # Backticks in the printf formats below are Markdown, not command substitution.
 # shellcheck disable=SC2016
 
 set -euo pipefail
 
+[ "$*" != self-test ] || set -- llama b1 b2 '' '' ok self-test
 [ $# -eq 7 ] || [ $# -eq 8 ] || { sed -n '4p' "$0" | sed 's/^# *//' >&2; exit 2; }
 ENGINE=$1 CURRENT=$2 CANDIDATE=$3 BEFORE=$4 AFTER=$5 RECORDER=$6 RUN_URL=$7 INPROC=${8-}
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -89,8 +94,20 @@ keys() {
 
 # --- the ADR readings that moved -------------------------------------------
 
+# The tool questions the engine refused, as entries, and `asked`, the question
+# a reading is of: jq, over observed.json.
+REFUSED='def asked: sub("\\.[^.]+$"; "");
+  [ to_entries[] | select(.key | test("^(auto|required|none)_grammar\\..+\\.status$"))
+    | select(.value.adr == null and .value.value != 200) ]'
+
+# One line per question refused.
+refused_questions() {
+  jq -r "$REFUSED"' | .[] | "`\(.key)` is `\(.value.value | tojson)`"' "$AFTER/llama/observed.json"
+}
+
 # One line per moved reading: adr, criterion, if_moved, reading, approved, now.
-# A reading approvals.json names that the recording no longer has is "gone".
+# A reading approvals.json names that the recording no longer has is "gone",
+# and is left out when its own tool question was refused.
 # Two lists are shown by their counts and what came and went, not whole.
 moved_readings() {
   local observed=$AFTER/llama/observed.json approvals=$AFTER/llama/approvals.json
@@ -98,6 +115,7 @@ moved_readings() {
   [ -f "$before" ] || before=$observed
   jq -r --slurpfile a "$approvals" --slurpfile b "$before" '
     ($a[0]) as $a | ($b[0]) as $b
+    | '"$REFUSED"' as $refused
     | (with_entries(select(.value.adr != null))) as $named
     | def shown($old; $new):
         if ($old | type) == "array" and ($new | type) == "array" then
@@ -110,9 +128,10 @@ moved_readings() {
            else ["no approval", (.value.value | tojson)] end) as $pair
         | [.value.adr, .value.criterion, .value.if_moved, $k, $pair[0], $pair[1]] ),
       ( $a | keys[] | . as $k | select($named | has($k) | not)
+        | select(any($refused[]; (.key | asked) == ($k | asked)) | not)
         | ($b[$k] // {}) as $o
-        | [($o.adr // "?"), ($o.criterion // ""), "remove its entry", $k,
-           ($a[$k].approved | tojson), "gone"] )
+        | [($o.adr // "?"), ($o.criterion // ""), ($o.if_moved // ""), $k,
+           ($a[$k].approved | tojson), "gone, remove its entry"] )
     | @tsv' "$observed"
 }
 
@@ -131,9 +150,15 @@ adr_names() {
 }
 
 readings_section() {
-  local rows criteria count lines
+  local rows criteria count lines refused
+  refused=$(refused_questions)
+  while IFS= read -r lines; do
+    [ -n "$lines" ] || continue
+    printf '**%s: the engine refused the recorder'"'"'s question.** Fix what the recorder sends and record again; what it could not read is not in this body, and keeps its approval.\n\n' "$lines"
+  done <<<"$refused"
   rows=$(moved_readings)
   if [ -z "$rows" ]; then
+    [ -z "$refused" ] || return 0
     printf '**Nothing an ADR watches moved.**\n\n'
     return
   fi
@@ -145,14 +170,16 @@ readings_section() {
   local extra=""
   [ "$count" -gt "$criteria" ] && extra=" ($count readings)"
   printf '**%s ADR %s moved%s. This PR is red until %s approved.**\n' "$criteria" "$noun" "$extra" "$it"
-  # One bullet per criterion, its readings first.
+  # One bullet per criterion, its readings first, and the criterion's own
+  # if_moved: the new recording's, or the last one's when every reading of it
+  # is gone, which come after the others. A reading neither names has none.
   while IFS=$'\t' read -r adr criterion; do
     lines=$(awk -F'\t' -v a="$adr" -v c="$criterion" -v t="$TICK" '
-      $1 == a && $2 == c { printf "%s%s%s%s: %s → %s", sep, t, $4, t, $5, $6; sep = "; "; m = $3 }
+      $1 == a && $2 == c { printf "%s%s%s%s: %s → %s", sep, t, $4, t, $5, $6; sep = "; "; if (m == "") m = $3 }
       END { printf "\t%s", m }' <<<"$rows")
     local readings=${lines%%$'\t'*} if_moved=${lines#*$'\t'}
-    printf -- '- %s. %s → %s. Approve with a `/approve <reading> <note>` comment on this PR.\n' \
-      "$readings" "$(adr_names "$adr" "$criterion")" "$if_moved"
+    printf -- '- %s. %s%s. Approve with a `/approve <reading> <note>` comment on this PR.\n' \
+      "$readings" "$(adr_names "$adr" "$criterion")" "${if_moved:+ → $if_moved}"
   done < <(cut -f1,2 <<<"$rows" | sort -u)
   echo
 }
@@ -234,7 +261,7 @@ inproc_line() {
   [ "$INPROC" = ok ] || return 0
   jq -r --arg c "$CANDIDATE" '
     [to_entries[] | select(.key | startswith("template_parity.")) | .value.value] as $p
-    | "The in-process engine, recorded on \($c): \([$p[] | select(. == true)] | length) of \($p | length) pinned templates render as llama-server renders them, and tinygemma3 streams \(if .["greedy_parity.tinygemma3"].value == true then "the same" else "**another**" end) greedy reply."' \
+    | "The in-process engine, recorded on \($c): \([$p[] | select(. == true)] | length) of \($p | length) dateless templates render as llama-server renders them, and tinygemma3 streams \(if .["greedy_parity.tinygemma3"].value == true then "the same" else "**another**" end) greedy reply."' \
     "$AFTER/llama-inproc/observed.json" 2>/dev/null || echo 'The in-process engine wrote no readings.'
   echo
 }
@@ -325,6 +352,94 @@ commits_section() {
   [ "$count" -gt 50 ] && printf -- '- … and %s more\n' $((count - 50))
   printf '\n</details>\n\n'
 }
+
+# --- self-test -------------------------------------------------------------
+
+# reads <name>: readings_section prints what stdin holds, byte for byte.
+reads() {
+  local want got
+  want=$(cat)
+  got=$(readings_section)
+  [ "$got" = "$want" ] && return 0
+  echo "❌ engine_pin_body.sh self-test: $1:"
+  diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") | sed 's/^/     /'
+  return 1
+}
+
+selftest() {
+  local status=0
+  ROOT_DIR=$TMP BEFORE=$TMP/before AFTER=$TMP/after
+  mkdir -p "$TMP/docs/adr" "$BEFORE/llama" "$AFTER/llama"
+  printf 'One quoted. Two quoted.\n' > "$TMP/docs/adr/0099-selftest.md"
+  local now=$AFTER/llama/observed.json approved=$AFTER/llama/approvals.json
+
+  # A refused question alone, which no approval names.
+  echo '{}' | tee "$BEFORE/llama/observed.json" > "$approved"
+  echo '{"none_grammar.Qwen-Qwen3.5-4B.status": {"value": 400}}' > "$now"
+  reads 'a refused question alone' <<'BODY' || status=1
+**`none_grammar.Qwen-Qwen3.5-4B.status` is `400`: the engine refused the recorder's question.** Fix what the recorder sends and record again; what it could not read is not in this body, and keeps its approval.
+BODY
+
+  # Nothing refused, nothing moved.
+  echo '{"auto_grammar.t.status": {"value": 200}, "over_context.status": {"value": 400}}' > "$now"
+  reads 'nothing refused, nothing moved' <<'BODY' || status=1
+**Nothing an ADR watches moved.**
+BODY
+
+  # Refused, moved and gone under one criterion; a template whose name another
+  # starts with, refused and not; an ADR-named status at 400 whose other readings are gone.
+  jq -n '
+    def r($c): {value: true, adr: "0099", criterion: "\($c) quoted.", if_moved: "act on \($c), as before"};
+    { "auto_grammar.Qwen-Qwen3.5-4B.grammar": r("One"), "auto_grammar.Qwen-Qwen3.grammar": r("One"),
+      "auto_grammar.Qwen-Qwen3.5-4B-long.grammar": r("One"), "required_grammar.t.grammar": r("One"),
+      "toolless.t.auto.status": r("Two"), "toolless.t.auto.tool_calls": r("Two") }' > "$BEFORE/llama/observed.json"
+  jq -n '
+    def r($v; $c): {value: $v, adr: "0099", criterion: "\($c) quoted.", if_moved: "act on \($c)"};
+    { "auto_grammar.Qwen-Qwen3.5-4B.status": {value: 400}, "auto_grammar.Qwen-Qwen3.status": {value: 200},
+      "none_grammar.t.status": {value: false}, "none_grammar.u.status": {value: "200"},
+      "required_grammar.u.status": {value: 400}, "other_grammar.t.status": {value: 400}, "required_grammar.named.status": r(400; "One"),
+      "required_grammar.t.status": {value: 200}, "required_grammar.t.grammar": r(false; "One"),
+      "over_context.status": {value: 400}, "toolless.t.auto.status": r(400; "Two") }' > "$now"
+  jq -n '
+    reduce ("auto_grammar.Qwen-Qwen3.5-4B.grammar", "auto_grammar.Qwen-Qwen3.grammar",
+        "auto_grammar.Qwen-Qwen3.5-4B-long.grammar", "required_grammar.t.grammar", "toolless.t.auto.status", "toolless.t.auto.tool_calls") as $k
+      ({"required_grammar.named.status": {approved: 400}}; .[$k] = {approved: true})' > "$approved"
+  reads 'refused, moved and gone' <<'BODY' || status=1
+**`auto_grammar.Qwen-Qwen3.5-4B.status` is `400`: the engine refused the recorder's question.** Fix what the recorder sends and record again; what it could not read is not in this body, and keeps its approval.
+
+**`none_grammar.t.status` is `false`: the engine refused the recorder's question.** Fix what the recorder sends and record again; what it could not read is not in this body, and keeps its approval.
+
+**`none_grammar.u.status` is `"200"`: the engine refused the recorder's question.** Fix what the recorder sends and record again; what it could not read is not in this body, and keeps its approval.
+
+**`required_grammar.u.status` is `400`: the engine refused the recorder's question.** Fix what the recorder sends and record again; what it could not read is not in this body, and keeps its approval.
+
+**2 ADR criteria moved (5 readings). This PR is red until they are approved.**
+- `required_grammar.t.grammar`: true → false; `auto_grammar.Qwen-Qwen3.5-4B-long.grammar`: true → gone, remove its entry; `auto_grammar.Qwen-Qwen3.grammar`: true → gone, remove its entry. ADR 0099: "One quoted." → act on One. Approve with a `/approve <reading> <note>` comment on this PR.
+- `toolless.t.auto.status`: true → 400; `toolless.t.auto.tool_calls`: true → gone, remove its entry. ADR 0099: "Two quoted." → act on Two. Approve with a `/approve <reading> <note>` comment on this PR.
+BODY
+
+  # Every reading of a criterion gone: the last recording says what to do.
+  jq -n '{"auto_grammar.Qwen-Qwen3.grammar": {approved: true}}' > "$approved"
+  echo '{}' > "$now"
+  reads 'gone alone' <<'BODY' || status=1
+**1 ADR criterion moved. This PR is red until it is approved.**
+- `auto_grammar.Qwen-Qwen3.grammar`: true → gone, remove its entry. ADR 0099: "One quoted." → act on One, as before. Approve with a `/approve <reading> <note>` comment on this PR.
+BODY
+
+  # Gone, and the last recording did not have it either.
+  echo '{"unknown": {"approved": 1}}' > "$approved"
+  reads 'gone before' <<'BODY' || status=1
+**1 ADR criterion moved. This PR is red until it is approved.**
+- `unknown`: 1 → gone, remove its entry. ADR ? (its quote is no longer in docs/adr/?-…). Approve with a `/approve <reading> <note>` comment on this PR.
+BODY
+  return "$status"
+}
+
+if [ "$RUN_URL" = self-test ]; then
+  selftest || exit 1
+  echo 'engine_pin_body.sh: the self-test passed.'
+  exit 0
+fi
 
 # --- the body --------------------------------------------------------------
 

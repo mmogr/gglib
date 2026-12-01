@@ -380,12 +380,13 @@ The CLI auto-detects its output target and selects a rendering mode:
 
 In **Rich** mode a spinner runs on stderr while the response is being received,
 so the terminal never appears frozen. Once the full response arrives it is
-rendered in one pass with a custom Markdown skin tuned for dark terminals:
+rendered in one pass with a custom Markdown skin that can be read on a light
+terminal and on a dark one:
 
-- **Headings** — bold cyan
-- **Inline code** — yellow
-- **Code blocks** — green, indented 2 columns
-- **Body text** — default-dark palette (high contrast grays)
+- **Headings** — bold, in the terminal palette's cyan
+- **Inline code** — the palette's cyan, with no background
+- **Code blocks** — the palette's green, with no background, indented 2 columns
+- **Body text**, bold and italic included — the terminal's own text colour
 
 The skin is built by `presentation::style::get_markdown_skin()` and uses
 `term_text()` for terminal-width-aware line wrapping.

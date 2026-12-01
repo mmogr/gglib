@@ -576,6 +576,26 @@ describe('the inspector, a model on this machine', () => {
     transport.getModelDetail.mockResolvedValue(null);
   });
 
+  it('says a saved level the template rejects is refused by the engine, and keeps it', async () => {
+    const stored = resolvedConfig({ temperature: 0.7, reasoningEffort: 'max' });
+    transport.getModelDetail.mockResolvedValue({
+      id: 9,
+      tags: [],
+      reasoningEffortSupport: 'yes',
+      reasoningEffortLevels: ['low', 'medium', 'xhigh'],
+      reasoningEffortRejected: ['minimal', 'max'],
+    } as never);
+    renderInspector(guiModel({ ...GEMMA, inferenceDefaults: stored }));
+    await waitFor(() => expect(transport.getModelDetail).toHaveBeenCalled());
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Change Reasoning' }));
+
+    const control = screen.getByLabelText('Reasoning Effort');
+    await waitFor(() => expect(control).toHaveAccessibleDescription(/rejects max .*The engine refuses requests with it\./i));
+    expect(control).toHaveValue('max');
+    transport.getModelDetail.mockResolvedValue(null);
+  });
+
   it('saves a reasoning value added in place, with the stored values kept', async () => {
     const stored = resolvedConfig({ temperature: 0.7 });
     renderInspector(guiModel({ ...GEMMA, inferenceDefaults: stored }));

@@ -6,7 +6,7 @@
 //! shim answered the same questions with, on the same models, over llama.cpp
 //! in-process at the same pin. Its shape must be a part of the oracle's,
 //! endpoint by endpoint, and carry the lines gglib reads; its renders of
-//! each pinned template must be the oracle's byte for byte; and tinygemma3's
+//! each dateless template must be the oracle's byte for byte; and tinygemma3's
 //! greedy reply must be the same visible pieces from the same prompt, as
 //! many tokens, ending for the same reason.
 
@@ -190,7 +190,7 @@ fn the_in_process_recording_is_of_llama_cpp_at_the_pin() {
 }
 
 #[test]
-fn each_pinned_template_renders_in_process_as_llama_server_renders_it() {
+fn each_dateless_template_renders_in_process_as_llama_server_renders_it() {
     for template in TEMPLATES {
         for (variant, _) in RENDERS {
             let name = format!("bodies/apply-template.{template}.{variant}.txt");

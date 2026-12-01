@@ -19,7 +19,7 @@
 use anyhow::{Result, anyhow};
 use gglib_app_services::{GuiError, LaunchExplanationDto, ModelOps, SamplingExplanationDto};
 use gglib_core::Model;
-use gglib_core::domain::reasoning_effort_levels;
+use gglib_core::domain::{reasoning_effort_levels, reasoning_effort_rejected};
 
 use super::resolver;
 use crate::bootstrap::CliContext;
@@ -51,10 +51,16 @@ pub(crate) async fn execute(
 }
 
 /// The sampling table for `model`, with the effort levels its template lists
-/// as this library recorded them.
+/// and rejects as this library recorded them.
 fn sampling_text(model: &Model, sampling: &SamplingExplanationDto) -> String {
-    let levels = reasoning_effort_levels(&model.template_caps);
-    explain_display::explanation_text(&model.name, model.id, sampling, levels.as_deref())
+    let listed = reasoning_effort_levels(&model.template_caps);
+    let rejected = reasoning_effort_rejected(&model.template_caps);
+    let levels =
+        (listed.is_some() || rejected.is_some()).then(|| explain_display::TemplateLevels {
+            listed: listed.as_deref(),
+            rejected: rejected.as_deref().unwrap_or_default(),
+        });
+    explain_display::explanation_text(&model.name, model.id, sampling, levels)
 }
 
 /// The explanation of model `id`, from the daemon that serves this library

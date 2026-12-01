@@ -31,7 +31,7 @@ pub(super) const KV: KvElemsPerToken = KvElemsPerToken {
 };
 
 /// A device whose budget is [`BUDGET`].
-pub(super) const fn device() -> DeviceReading {
+pub(crate) const fn device() -> DeviceReading {
     DeviceReading {
         physical_bytes: 8 * GIB,
         available_bytes: BUDGET,
@@ -46,7 +46,7 @@ pub(super) const fn device() -> DeviceReading {
 /// At 1 GiB of weights it fits [`BUDGET`] at 8192 tokens: 90% of the budget
 /// less the weights leaves room for 12,336 tokens of cache, and 8192 is the
 /// rung below that.
-pub(super) fn model(id: u32, name: &str, weights: u64) -> ModelLaunchSpec {
+pub(crate) fn model(id: u32, name: &str, weights: u64) -> ModelLaunchSpec {
     ModelLaunchSpec {
         id,
         name: name.to_owned(),
@@ -97,7 +97,7 @@ impl Shelf {
 /// A catalog of launch specs, found by id or by name as the real one finds
 /// them. It lists nothing: the runtime only resolves for launch.
 #[derive(Debug)]
-pub(super) struct Catalog(pub(super) Vec<ModelLaunchSpec>);
+pub(crate) struct Catalog(pub(crate) Vec<ModelLaunchSpec>);
 
 #[async_trait]
 impl ModelCatalogPort for Catalog {

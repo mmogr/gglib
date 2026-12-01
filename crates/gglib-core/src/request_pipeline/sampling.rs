@@ -24,6 +24,7 @@ use tracing::debug;
 use super::ModelContext;
 use crate::domain::inference::{
     REASONING_BUDGET_TOKENS_KEY, REASONING_EFFORT_KEY, THINKING_BUDGET_TOKENS_KEY,
+    effort_turns_thinking_off,
 };
 use crate::domain::{
     DefaultsOrigin, FieldIssue, FieldSources, InferenceConfig, ModelSamplingContext, ParamSource,
@@ -191,18 +192,22 @@ fn read_client_layer(
 ///
 /// `reasoning_effort` does **not** join, and the asymmetry runs the opposite
 /// way to what its name suggests. It is taste: it steers what the model is
-/// shown, its level vocabulary is per-template folklore, and upstream
-/// validates it *not at all* — `"banana"` is accepted and rendered into the
-/// prompt verbatim. So it is precisely the field where an untrusted client's
-/// value would reach the model unexamined by anyone, which is what the trust
-/// gate exists to stop. When untrusted it is dropped from the client layer,
-/// removed from the body by the cleanup in [`resolve_sampling`], and named in
-/// `client_fields_discarded`.
+/// shown, its level vocabulary is per-template folklore, and upstream refuses
+/// only a level the template's own probe saw raise — `"banana"` is accepted
+/// and rendered into the prompt verbatim. So it is precisely the field where
+/// an untrusted client's value would reach the model unexamined by anyone,
+/// which is what the trust gate exists to stop. When untrusted it is dropped
+/// from the client layer, removed from the body by the cleanup in
+/// [`resolve_sampling`], and named in `client_fields_discarded`.
 ///
 /// The gate only reaches a level gglib could *read*, so it is half the story:
-/// an unreadable one (`"banana"`, `"none"`) never becomes a layer value to
-/// discard. That half is the same cleanup's `issues` arm, and it applies on
-/// both sides of the gate — trusting a client is not trusting a typo.
+/// an unreadable one (`"banana"`) never becomes a layer value to discard. That
+/// half is the same cleanup's `issues` arm, and it applies on both sides of
+/// the gate — trusting a client is not trusting a typo.
+///
+/// A client's `reasoning_effort: "none"` is read as a budget of `0`, so it
+/// lands on this side of the gate: it survives an untrusted request as the
+/// budget, and its own key is removed by the same `issues` arm.
 ///
 /// Neither control is observable afterwards (ADR 0007 finding 7a), so the
 /// discard record is the only place the decision is ever visible.
@@ -287,7 +292,8 @@ fn strip_unmodelled_sampler_keys(body: &mut Value, trust_client_sampling: bool) 
 }
 
 /// Remove from the body the client keys gglib must not forward: what the trust
-/// gate binned, the budget alias gglib never emits, and one refused field.
+/// gate binned, the budget alias gglib never emits, and a `reasoning_effort`
+/// that was refused or read as thinking off.
 ///
 /// The single place body keys leave this stage before the fold. One more
 /// removal happens after it, in [`resolve_sampling`]: a trio member the
@@ -326,8 +332,8 @@ fn strip_unmodelled_sampler_keys(body: &mut Value, trust_client_sampling: bool) 
 ///
 /// ADR 0007 finding 7c measured where that stops holding. Upstream **governs
 /// the budget** — `reasoning_budget_tokens: -2` comes back a 400 naming the
-/// range — and **does not govern effort at all**. So the two reasoning
-/// controls split:
+/// range — and refuses an effort only when it is a level the template's own
+/// probe saw raise. So the two reasoning controls split:
 ///
 /// - [`REASONING_EFFORT_KEY`], refused → **deleted**. There is no downstream
 ///   400 to inherit: `"banana"` is accepted upstream and rendered into the
@@ -342,7 +348,16 @@ fn strip_unmodelled_sampler_keys(body: &mut Value, trust_client_sampling: bool) 
 /// A [`FieldIssue::Normalised`] deletes nothing under either rule: the
 /// substitute is either force-inserted over the client's spelling or is an
 /// absence that llama.cpp reads from the client's own sentinel anyway
-/// (`max_tokens: -1`).
+/// (`max_tokens: -1`). The one exception is `"none"`, below.
+///
+/// # `"none"` — read as the budget, so its key goes
+///
+/// A client's `reasoning_effort: "none"`, in any case, is read as a budget of
+/// `0` (`effort_turns_thinking_off`), on both sides of the trust gate. Its key
+/// is deleted: gglib sends thinking off as that budget and stage 4b's
+/// `enable_thinking: false`, never as `"none"`. Any budget the client sent
+/// beside it does not survive either: the resolved budget is force-inserted
+/// over the canonical key, and the alias is removed above.
 ///
 /// A body that is not a JSON object is left alone, as everywhere else here.
 fn erase_unadopted_client_keys(body: &mut Value, discarded: &[String], issues: &[FieldIssue]) {
@@ -356,7 +371,10 @@ fn erase_unadopted_client_keys(body: &mut Value, discarded: &[String], issues: &
     let effort_refused = issues.iter().any(|issue| {
         matches!(issue, FieldIssue::Rejected { field, .. } if *field == REASONING_EFFORT_KEY)
     });
-    if effort_refused {
+    let effort_is_thinking_off = obj
+        .get(REASONING_EFFORT_KEY)
+        .is_some_and(effort_turns_thinking_off);
+    if effort_refused || effort_is_thinking_off {
         obj.remove(REASONING_EFFORT_KEY);
     }
 }
@@ -411,21 +429,23 @@ const fn recipe_rung_name(origin: Option<DefaultsOrigin>) -> &'static str {
 /// # What leaves the body
 ///
 /// `erase_unadopted_client_keys` is the one place keys are deleted before the
-/// fold, and it deletes three things — only the first of which is about trust:
+/// fold, and it deletes three kinds of key — only the first of which is about
+/// trust:
 ///
 /// - **What the gate binned** — empty when the client is trusted.
 /// - **`thinking_budget_tokens`** — always. It is upstream's alias for the
 ///   budget, gglib reads it and then emits the canonical key alone, and two
 ///   spellings of one parameter in one body is a disagreement waiting to be
 ///   resolved by somebody else's parse order.
-/// - **A refused `reasoning_effort`** — on *both* sides of the gate, and it
-///   is the only field an `issues` entry removes. Every other refusal leaves
-///   the body alone, because upstream 400s on the refused value and that 400
-///   is a better answer to the client than gglib quietly rewriting the
-///   request.
-///   `reasoning_effort` is the exception because upstream validates it not
-///   at all: a refused `"banana"` left in the body is not rejected
-///   downstream, it is rendered into the prompt.
+/// - **A refused `reasoning_effort`, or a `"none"`** — on *both* sides of the
+///   gate, and it is the only field whose issue removes its key. Every other
+///   refusal leaves the body alone, because upstream 400s on the refused
+///   value and that 400 is a better answer to the client than gglib quietly
+///   rewriting the request.
+///   `reasoning_effort` is the exception because upstream renders a word that
+///   is no level: a refused `"banana"` left in the body is not rejected
+///   downstream, it is rendered into the prompt. A `"none"` is read as a
+///   budget of `0`, which is what is sent in its place.
 ///
 /// So a client's `top_k: "5"`, when no layer resolves `top_k`, reaches
 /// llama-server and earns its HTTP 400. The helper carries the full argument
@@ -455,9 +475,9 @@ pub fn resolve_sampling(
 
     // Runs before the fold, so any key the ladder does resolve is re-inserted
     // below with gglib's own value. Narrow on purpose: the gate's drops, the
-    // budget alias gglib never emits, and a refused `reasoning_effort` — every
-    // other unreadable value is left for llama-server to answer, as it always
-    // was.
+    // budget alias gglib never emits, and a `reasoning_effort` that was refused
+    // or is a `"none"` read as a budget of 0 — every other unreadable value is
+    // left for llama-server to answer.
     erase_unadopted_client_keys(body, &discarded, &issues);
 
     let model_is_reasoning = crate::domain::capability_tags::is_reasoning(&ctx.tags);

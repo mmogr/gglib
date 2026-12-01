@@ -74,11 +74,11 @@ pub struct SamplingArgs {
     ///
     /// Applies only to models whose chat template declares that it reads the
     /// variable; on any other model it is still sent and the template ignores
-    /// it. Pair it with
+    /// it. A level the template rejects is still sent, and llama-server
+    /// answers it with an error. Pair it with
     /// `--reasoning-budget-tokens`, which llama.cpp enforces regardless.
     ///
-    /// There is no `none`: upstream treats it as "erase the setting", which
-    /// lets the template's own default fire (medium, on gpt-oss). Pass
+    /// There is no `none`: it is not a level. Pass
     /// `--reasoning-budget-tokens 0` to stop thinking.
     #[arg(long = "reasoning-effort", value_parser = crate::reasoning_args::parse_effort)]
     pub reasoning_effort: Option<gglib_core::domain::ReasoningEffort>,

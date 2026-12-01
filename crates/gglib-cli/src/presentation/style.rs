@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use crossterm::style::{Attribute, Color};
 use indicatif::{ProgressBar, ProgressStyle};
-use termimad::{ListItemsIndentationMode, MadSkin, StyledChar};
+use termimad::{CompoundStyle, LineStyle, MadSkin, StyledChar};
 
 /// Green — success states, installed dependencies, GPU detected.
 pub(crate) const SUCCESS: &str = "\x1b[32m";
@@ -29,28 +29,29 @@ pub(crate) const DIM: &str = "\x1b[2m";
 /// Resets all attributes.
 pub(crate) const RESET: &str = "\x1b[0m";
 
-/// Build a [`MadSkin`] tuned for dark terminal backgrounds.
+/// Build the [`MadSkin`] a reply is drawn with, readable on a light terminal
+/// and on a dark one.
 ///
-/// Headings are bold cyan, inline code is yellow, and code blocks use green
-/// foreground with a 2-column left margin.
+/// Bold and italic keep the terminal's own text colour. Headings and code take
+/// normal colours of the terminal's palette, and no background is set behind
+/// them. Code blocks have a 2-column left margin.
 pub(crate) fn get_markdown_skin() -> MadSkin {
-    let mut skin = MadSkin::default_dark();
-    skin.set_headers_fg(Color::Cyan);
+    let mut skin = MadSkin::default();
+    skin.set_headers_fg(Color::DarkCyan);
     for h in &mut skin.headers {
         h.add_attr(Attribute::Bold);
     }
-    skin.inline_code.set_fg(Color::Yellow);
-    skin.code_block.set_fg(Color::Green);
+
+    // Replaced whole: termimad's own code styles carry a fixed background,
+    // which setting a foreground leaves in place.
+    skin.inline_code = CompoundStyle::with_fg(Color::DarkCyan);
+    skin.code_block = LineStyle::default();
+    skin.code_block.set_fg(Color::DarkGreen);
     skin.code_block.left_margin = 2;
 
-    // Explicit bold/italic so rendering is consistent across terminals.
-    skin.bold.set_fg(Color::White);
-    skin.bold.add_attr(Attribute::Bold);
-    skin.italic.add_attr(Attribute::Italic);
-
-    // Consistent bullet character and prettier multi-line wrapping.
-    skin.bullet = StyledChar::from_fg_char(Color::Cyan, '•');
-    skin.list_items_indentation_mode = ListItemsIndentationMode::Block;
+    // Drawn in a table cell that starts with `* `; a list's own markers are
+    // `-` by the time termimad reads them.
+    skin.bullet = StyledChar::from_fg_char(Color::DarkCyan, '•');
     skin
 }
 
@@ -119,3 +120,7 @@ pub(crate) fn make_spinner() -> ProgressBar {
     sp.set_message("Receiving…");
     sp
 }
+
+#[cfg(test)]
+#[path = "style_tests.rs"]
+mod tests;
