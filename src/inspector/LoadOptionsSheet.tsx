@@ -228,6 +228,7 @@ export const LoadOptionsSheet: FC<LoadOptionsSheetProps> = (props) => {
                 capabilities={{
                   reasoningEffort: detail?.reasoningEffortSupport ?? 'unknown',
                   reasoningEffortLevels: detail?.reasoningEffortLevels,
+                  reasoningEffortRejected: detail?.reasoningEffortRejected,
                 }}
               />
             </div>

@@ -38,16 +38,14 @@ use serde::{Deserialize, Serialize};
 ///
 /// # `"none"` is not here, and its absence is the decision
 ///
-/// llama-server accepts `reasoning_effort: "none"` and treats it specially: it
-/// **erases** the kwarg rather than passing it through. On `gpt-oss` the
-/// template's own `{%- set reasoning_effort = "medium" %}` fallback then
-/// fills the hole, so `"none"` yields **medium** thinking — confirmed live
-/// against the pinned binary, not inferred. Offering it as a level would ship
-/// a control whose most obvious value does the opposite of what it reads as.
-/// "Stop thinking" is
+/// `none` is not a level: llama-server reads `reasoning_effort: "none"` as
+/// thinking off, and hands the kwarg to the template only when the template
+/// lists `none` (`tools/server/server-common.cpp:1646-1653` at `b12774`);
+/// otherwise it erases it, and on a template that reads no `enable_thinking`
+/// that leaves the template's own default. "Stop thinking" is
 /// [`reasoning_budget_tokens: 0`](super::InferenceConfig#structfield.reasoning_budget_tokens),
-/// which is sampler-enforced and range-validated upstream. See ADR 0007
-/// finding 4 and decision 4.
+/// which is sampler-enforced and range-validated upstream, and a client's
+/// `"none"` is read as that budget. See ADR 0007 finding 4 and decision 4.
 ///
 /// [ADR 0007]: https://github.com/mmogr/gglib/blob/main/docs/adr/0007-ask-the-server-for-template-capabilities.md
 /// [`InferenceConfig::extract_client_sampling`]: super::InferenceConfig::extract_client_sampling
@@ -114,7 +112,8 @@ impl ReasoningEffort {
     /// Case-insensitive, because the levels are a closed vocabulary and
     /// `"HIGH"` can only have meant one thing. Note what is *not* here:
     /// `"none"` is not a level (see the type docs), so it lands in the `None`
-    /// arm along with `"banana"` and is reported as a rejection by the caller.
+    /// arm along with `"banana"`; the client reader then takes it as a
+    /// budget of `0`.
     #[must_use]
     pub fn from_wire(s: &str) -> Option<Self> {
         Self::ALL

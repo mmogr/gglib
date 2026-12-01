@@ -20,6 +20,8 @@ field: string,
  */
 discarded: number, 
 /**
- * Times it could not be read as sent.
+ * Times it could not be read at all. A value read in another form, such
+ * as a `reasoning_effort` of `"none"` read as a budget of 0, is not
+ * counted.
  */
 rejected: number, };

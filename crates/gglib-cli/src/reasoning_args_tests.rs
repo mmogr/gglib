@@ -3,41 +3,82 @@
 
 use super::*;
 
-use ReasoningEffort::{Low, Medium, XHigh};
+use ReasoningEffort::{High, Low, Max, Medium, Minimal, XHigh};
 
 /// Qwen3.8's list: the three levels its template renders.
 const QWEN: &[ReasoningEffort] = &[Low, Medium, XHigh];
 
-/// Qwen3.8's list and `max`: the note names the listed levels, the level,
-/// and that it is kept.
+/// The two levels Qwen3.8's template raises on.
+const QWEN_REJECTS: &[ReasoningEffort] = &[Minimal, Max];
+
+/// Qwen3.8's list and `high`, which it leaves out and does not reject: the
+/// note names the listed levels, the level, and that it is kept.
 #[test]
 fn an_unlisted_level_earns_a_note_naming_the_listed_levels() {
-    let note = unlisted_effort_note(ReasoningEffort::Max, Some(QWEN), "is stored").expect("a note");
+    let note =
+        unlisted_effort_note(High, Some(QWEN), Some(QWEN_REJECTS), "is stored").expect("a note");
 
     assert_eq!(
         note,
         "Note: this model's template lists the reasoning-effort levels low, medium, xhigh, \
-         and not max. The level is stored all the same: one the list leaves out can still work."
+         and not high. The level is stored all the same: one the list leaves out can still work."
     );
+}
+
+/// Qwen3.8's `max`, which its template rejects: the note says so and that
+/// llama-server answers it with an error, and the level is kept all the same.
+#[test]
+fn a_rejected_level_earns_a_note_that_says_it_is_rejected() {
+    let note =
+        unlisted_effort_note(Max, Some(QWEN), Some(QWEN_REJECTS), "is stored").expect("a note");
+
+    assert_eq!(
+        note,
+        "Note: this model's template rejects the reasoning-effort level max. \
+         llama-server answers a request that carries it with an error (HTTP 400). \
+         The level is stored all the same."
+    );
+    let sent =
+        unlisted_effort_note(Minimal, Some(QWEN), Some(QWEN_REJECTS), "is sent").expect("a note");
+    assert!(
+        sent.contains("rejects the reasoning-effort level minimal"),
+        "{sent}"
+    );
+    assert!(sent.contains("The level is sent all the same."), "{sent}");
 }
 
 #[test]
 fn a_listed_level_earns_no_note() {
-    assert_eq!(unlisted_effort_note(XHigh, Some(QWEN), "is sent"), None);
+    assert_eq!(
+        unlisted_effort_note(XHigh, Some(QWEN), Some(QWEN_REJECTS), "is sent"),
+        None
+    );
+}
+
+/// A rejected list known beside an unknown levels list: a rejected level
+/// still earns the rejected note, which names no list.
+#[test]
+fn a_rejected_level_is_noted_when_the_levels_are_unknown() {
+    let note = unlisted_effort_note(Max, None, Some(QWEN_REJECTS), "is sent").expect("a note");
+    assert!(
+        note.contains("rejects the reasoning-effort level max"),
+        "{note}"
+    );
+    assert!(!note.contains("lists"), "{note}");
 }
 
 /// An unknown list never earns a note.
 #[test]
 fn an_unknown_list_earns_no_note() {
     assert_eq!(
-        unlisted_effort_note(ReasoningEffort::Max, None, "is sent"),
+        unlisted_effort_note(ReasoningEffort::Max, None, None, "is sent"),
         None
     );
 }
 
 #[test]
 fn an_empty_list_notes_every_level() {
-    let note = unlisted_effort_note(Low, Some(&[]), "is sent").expect("a note");
+    let note = unlisted_effort_note(Low, Some(&[]), Some(&[]), "is sent").expect("a note");
     assert!(note.contains("lists no reasoning-effort level"), "{note}");
     assert!(note.contains("The level is sent all the same"), "{note}");
 }
@@ -67,10 +108,7 @@ fn none_is_refused_by_pointing_at_the_budget_flag() {
             err.contains("--reasoning-budget-tokens 0"),
             "names the flag that actually stops thinking: {err}"
         );
-        assert!(
-            err.contains("medium"),
-            "says what 'none' would really have done: {err}"
-        );
+        assert!(err.starts_with("'none' is not a level."), "{err}");
     }
 }
 

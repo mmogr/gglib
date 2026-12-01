@@ -31,19 +31,16 @@ pub(crate) const BUDGET_RANGE: &str =
 /// # Errors
 ///
 /// Returns the accepted vocabulary for anything outside it — and, for
-/// `"none"`, points at the flag that actually turns thinking off. `"none"` is
-/// the one wrong answer a user is likely to *reason their way to*: upstream
-/// accepts it, and it erases the kwarg so the template's own fallback fires
-/// (medium, on `gpt-oss`). A bare "not a level" would leave them believing
-/// they had switched reasoning off.
+/// `"none"`, points at the flag that turns thinking off. `"none"` is the one
+/// wrong answer a user is likely to *reason their way to*: it is no level,
+/// and gglib's thinking off is the budget.
 pub(crate) fn parse_effort(s: &str) -> Result<ReasoningEffort, String> {
     if let Some(level) = ReasoningEffort::from_wire(s) {
         return Ok(level);
     }
     if s.eq_ignore_ascii_case("none") {
         return Err(format!(
-            "'none' is not a level — upstream erases the setting and the template's \
-             own default fires instead (medium, on gpt-oss). To stop thinking, pass \
+            "'none' is not a level. To stop thinking, pass \
              `--reasoning-budget-tokens 0`. Levels: {}",
             ReasoningEffort::wire_vocabulary()
         ));
@@ -54,21 +51,32 @@ pub(crate) fn parse_effort(s: &str) -> Result<ReasoningEffort, String> {
     ))
 }
 
-/// The note `--reasoning-effort <level>` prints for a model whose template's
-/// list is known and does not hold `level`, or `None` when the list holds it
-/// or is unknown. `listed` is the model's list
-/// (`gglib_core::domain::reasoning_effort_levels`, `None` when unknown), and
+/// The note `--reasoning-effort <level>` prints for a model whose template
+/// rejects `level`, or whose template's list is known and does not hold it;
+/// `None` when the list holds it, or both lists are unknown. `listed` and
+/// `rejected` are the model's lists
+/// (`gglib_core::domain::reasoning_effort_levels` and
+/// `gglib_core::domain::reasoning_effort_rejected`, `None` when unknown), and
 /// `done` says what happens to the level anyway: `"is stored"`, `"would be
 /// stored"` or `"is sent"`.
 ///
-/// A note and never a refusal: a level the list leaves out can still work
-/// (`high` on Qwen3.8), so the list alone cannot say it fails, and a
-/// template's capabilities are read, never used to edit a request.
+/// A note and never a refusal: a template's capabilities are read, never used
+/// to edit a request. A rejected level is answered by llama-server with an
+/// error (`minimal` and `max` on Qwen3.8); a level the list only leaves out
+/// can still work (`high` on Qwen3.8).
 pub(crate) fn unlisted_effort_note(
     level: ReasoningEffort,
     listed: Option<&[ReasoningEffort]>,
+    rejected: Option<&[ReasoningEffort]>,
     done: &str,
 ) -> Option<String> {
+    if rejected.is_some_and(|rejected| rejected.contains(&level)) {
+        return Some(format!(
+            "Note: this model's template rejects the reasoning-effort level {level}. \
+             llama-server answers a request that carries it with an error (HTTP 400). \
+             The level {done} all the same."
+        ));
+    }
     let listed = listed?;
     if listed.contains(&level) {
         return None;

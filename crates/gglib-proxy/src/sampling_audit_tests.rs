@@ -382,6 +382,48 @@ fn client_field_counters_accumulate_across_requests() {
     assert_eq!(snap.client_fields_rejected, 2);
 }
 
+/// A client's `reasoning_effort: "none"` is read, as a budget of 0, and used:
+/// its `Normalised` issue moves neither the count nor the names. A `"banana"`
+/// it could not read moves both.
+#[test]
+fn a_value_read_in_another_form_is_not_counted_as_unreadable() {
+    let store = SamplingAuditStore::new();
+    let mut none = decision(InferenceConfig::default(), all_from(ParamSource::Unset));
+    none.client_fields_rejected = vec![gglib_core::domain::FieldIssue::Normalised {
+        field: "reasoning_effort",
+        from: "\"none\"".into(),
+        to: "a reasoning budget of 0, thinking off",
+    }];
+
+    store.record_intent(&none);
+
+    let snap = store.snapshot();
+    assert_eq!(snap.client_fields_rejected, 0);
+    assert!(
+        snap.client_field_names.fields.is_empty(),
+        "{:?}",
+        snap.client_field_names
+    );
+
+    let mut banana = decision(InferenceConfig::default(), all_from(ParamSource::Unset));
+    banana.client_fields_rejected = vec![gglib_core::domain::FieldIssue::Rejected {
+        field: "reasoning_effort",
+        value: "\"banana\"".into(),
+        expected: "one of: minimal, low, medium, high, xhigh, max",
+    }];
+    store.record_intent(&banana);
+
+    let snap = store.snapshot();
+    assert_eq!(snap.client_fields_rejected, 1);
+    let named: Vec<_> = snap
+        .client_field_names
+        .fields
+        .iter()
+        .map(|t| (t.field.as_str(), t.discarded, t.rejected))
+        .collect();
+    assert_eq!(named, vec![("reasoning_effort", 0, 1)]);
+}
+
 // =========================================================================
 // seed
 // =========================================================================

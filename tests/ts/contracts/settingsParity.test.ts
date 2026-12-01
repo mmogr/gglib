@@ -33,10 +33,9 @@ describe('the GUI effort ladder mirrors ReasoningEffort', () => {
     expect([...REASONING_EFFORT_LEVELS]).toEqual(levels);
   });
 
-  it('offers no "none", which erases the kwarg rather than naming a level', () => {
-    // ADR 0007 finding 4: llama-server treats "none" specially, and gpt-oss's
-    // template then falls back to `medium` — so a "none" option would read as
-    // "do not think" and deliver the template's own default.
+  it('offers no "none", which is no level', () => {
+    // ADR 0007 decision 4: thinking off is the reasoning budget of 0, which
+    // holds on every model; "none" reaches only a template that lists it.
     expect([...REASONING_EFFORT_LEVELS]).not.toContain('none');
     expect(AS_STR).not.toContain('"none"');
   });

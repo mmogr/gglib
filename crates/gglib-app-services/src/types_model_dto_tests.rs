@@ -264,6 +264,23 @@ mod model_detail_effort_levels_tests {
         let round_tripped: ModelDetailDto = serde_json::from_value(json).expect("deserializes");
         assert_eq!(round_tripped.reasoning_effort_levels, None);
     }
+
+    /// Qwen3.8's rejected levels travel beside its list, and a row stored
+    /// without them, or by a server too old to report them, has no key.
+    #[test]
+    fn the_rejected_levels_are_served_beside_the_list() {
+        let mut qwen = listing(&["low", "medium", "xhigh"]);
+        if let Some(caps) = qwen.template_caps.as_mut() {
+            caps.reasoning_effort_rejected = Some(vec!["minimal".into(), "max".into()]);
+        }
+
+        assert_eq!(
+            json_of(qwen)["reasoningEffortRejected"],
+            json!(["minimal", "max"])
+        );
+        let json = json_of(listing(&["low"]));
+        assert_eq!(json.get("reasoningEffortRejected"), None, "{json}");
+    }
 }
 
 mod gui_model_moe_tests {

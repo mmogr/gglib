@@ -156,6 +156,39 @@ fn the_kwarg_llama_server_is_sent_for_thinking_off_is_what_this_engine_renders()
     }
 }
 
+/// A client's `reasoning_effort: "none"` renders as a budget of `0` does, on a
+/// template that reads `enable_thinking`: sent straight, and as the request
+/// pipeline sends it on, trusted or not.
+#[test]
+fn none_renders_as_a_budget_of_zero_straight_and_through_the_pipeline() {
+    use gglib_core::request_pipeline::{ModelContext, SamplingLayers, apply};
+
+    let qwen3 = template(include_str!("testdata/Qwen-Qwen3-0.6B.jinja"));
+    let user = [ChatMessage::new("user", "hi")];
+    let prompt = |body: &serde_json::Value| {
+        render_at(&qwen3, &user, true, &kwargs(body), noon()).expect("renders")
+    };
+    let piped = |trust_client_sampling: bool| {
+        let mut body = json!({
+            "messages": [{"role": "user", "content": "hi"}],
+            "reasoning_effort": "none",
+        });
+        let layers = SamplingLayers {
+            trust_client_sampling,
+            ..SamplingLayers::default()
+        };
+        apply(&mut body, &ModelContext::passthrough(), &layers, None).expect("applies");
+        body
+    };
+
+    let off = prompt(&json!({"reasoning_budget_tokens": 0}));
+    assert_ne!(off, prompt(&json!({})), "the template reads the flag");
+    assert_eq!(prompt(&json!({"reasoning_effort": "none"})), off);
+    for trusted in [false, true] {
+        assert_eq!(prompt(&piped(trusted)), off, "trusted={trusted}");
+    }
+}
+
 #[test]
 fn reasoning_effort_reaches_the_template_under_both_names() {
     let t = "{{ reasoning_effort }}/{{ reasoning_strength }}";

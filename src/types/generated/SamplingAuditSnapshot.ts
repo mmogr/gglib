@@ -27,7 +27,9 @@ state: AuditState,
  */
 skipped_ambiguous: number, 
 /**
- * Client sampling fields that could not be read as sent.
+ * Client sampling fields that could not be read at all. A value read in
+ * another form, such as a `reasoning_effort` of `"none"` read as a
+ * budget of 0, is not counted.
  */
 client_fields_rejected: number, 
 /**

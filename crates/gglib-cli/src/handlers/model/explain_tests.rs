@@ -136,6 +136,90 @@ async fn the_effort_row_carries_the_levels_the_template_lists() {
     );
 }
 
+/// Qwen3.8 at `b12774`, whose template rejects `minimal` and `max`, with
+/// `max` set as its own: the note under the effort row says it is rejected.
+#[tokio::test]
+async fn the_effort_row_says_when_the_template_rejects_the_level() {
+    let dir = tempfile::tempdir().unwrap();
+    let (ctx, mut plain, _) = two_models(dir.path()).await;
+    plain.template_caps = Some(gglib_core::domain::TemplateCaps {
+        supports_reasoning_effort: Some(true),
+        reasoning_effort_levels: Some(vec!["low".into(), "medium".into(), "xhigh".into()]),
+        reasoning_effort_rejected: Some(vec!["minimal".into(), "max".into()]),
+        ..gglib_core::domain::TemplateCaps::default()
+    });
+    ctx.app
+        .models()
+        .update(&plain)
+        .await
+        .expect("the caps are recorded");
+    let id = plain.id.to_string();
+    let argv = [
+        "gglib",
+        "model",
+        "update",
+        &id,
+        "--reasoning-effort",
+        "max",
+        "--yes",
+    ];
+    run(&ctx, &argv).await.expect("the level is stored");
+    let plain = stored(&ctx, plain.id).await;
+
+    let text = printed(&ctx, &plain, None).await;
+
+    assert!(
+        text.contains(
+            "  reasoning_effort        max     ← per-model defaults (user-set)
+        · the template lists low, medium, xhigh, and rejects max
+  reasoning_budget_tokens"
+        ),
+        "{text}"
+    );
+}
+
+/// Caps that carry the rejected list and no levels list (a row llama-server
+/// would not send, but one the library can hold): a set `max` is still said to
+/// be rejected, with no list named.
+#[tokio::test]
+async fn the_effort_row_says_rejected_when_the_levels_are_unknown() {
+    let dir = tempfile::tempdir().unwrap();
+    let (ctx, mut plain, _) = two_models(dir.path()).await;
+    plain.template_caps = Some(gglib_core::domain::TemplateCaps {
+        supports_reasoning_effort: Some(true),
+        reasoning_effort_rejected: Some(vec!["minimal".into(), "max".into()]),
+        ..gglib_core::domain::TemplateCaps::default()
+    });
+    ctx.app
+        .models()
+        .update(&plain)
+        .await
+        .expect("the caps are recorded");
+    let id = plain.id.to_string();
+    let argv = [
+        "gglib",
+        "model",
+        "update",
+        &id,
+        "--reasoning-effort",
+        "max",
+        "--yes",
+    ];
+    run(&ctx, &argv).await.expect("the level is stored");
+    let plain = stored(&ctx, plain.id).await;
+
+    let text = printed(&ctx, &plain, None).await;
+
+    assert!(
+        text.contains(
+            "  reasoning_effort        max     ← per-model defaults (user-set)
+        · the template rejects max
+  reasoning_budget_tokens"
+        ),
+        "{text}"
+    );
+}
+
 /// A model's own defaults, each beside what its GGUF publishes for the field.
 #[tokio::test]
 async fn a_models_own_defaults_are_set_against_what_its_gguf_publishes() {

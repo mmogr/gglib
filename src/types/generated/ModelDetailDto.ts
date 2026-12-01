@@ -163,15 +163,16 @@ defaultsOrigin?: DefaultsOrigin,
  * reproduced one layer out. A surface should offer the control on `yes`
  * and `unknown` alike, and explain itself on `no`.
  *
- * # Why two fields and not the whole caps object
+ * # Why three fields and not the whole caps object
  *
- * `TemplateCaps` carries nine bools and a list of effort levels. Eight
- * of the bools describe things gglib already models in
+ * `TemplateCaps` carries nine bools and two lists of effort levels.
+ * Eight of the bools describe things gglib already models in
  * [`Self::capabilities`] from its own catalog — tools, system role,
  * parallel calls — and publishing a second, differently-sourced answer
  * to the same question invites a client to read whichever it finds
- * first. The ninth has no other home, and this is it; the list is
- * [`Self::reasoning_effort_levels`]. A surface that genuinely needs the
+ * first. The ninth has no other home, and this is it; the lists are
+ * [`Self::reasoning_effort_levels`] and
+ * [`Self::reasoning_effort_rejected`]. A surface that genuinely needs the
  * raw self-report should get its own endpoint rather than a `serde`
  * alias on this one.
  *
@@ -187,9 +188,23 @@ reasoningEffortSupport: Support,
  * list. A surface offers every level on it and hides none (ADR 0007
  * decision 3). An empty list is a stored answer: the template renders no
  * level distinctly. A level outside a known list may still work, so a
- * surface notes it and never refuses or changes it.
+ * surface notes it and never refuses or changes it. One that
+ * [`Self::reasoning_effort_rejected`] holds does not work, and is noted
+ * the same way.
  */
 reasoningEffortLevels?: Array<ReasoningEffort>, 
+/**
+ * The `reasoning_effort` levels this model's template rejects, as
+ * llama-server reported them the last time the model was served, and
+ * only those that are gglib's levels. llama-server answers a request
+ * that carries one with HTTP 400.
+ *
+ * `None` is unknown: no caps stored, or a server too old to report the
+ * list. An empty list is a stored answer: no level is rejected. A surface
+ * notes a level set here that the list holds, and never refuses or
+ * changes it (ADR 0007 decision 3).
+ */
+reasoningEffortRejected?: Array<ReasoningEffort>, 
 /**
  * When the model was first added to the database (`"%Y-%m-%d %H:%M:%S"`).
  */

@@ -103,10 +103,8 @@ fn every_level_parses_to_its_own_variant() {
     }
 }
 
-/// `"none"` is upstream-valid and does the opposite of what it reads as: it
-/// erases the kwarg, so the template's own default fires (medium, on
-/// `gpt-oss`). Refusing it is only half the job — the message has to name the
-/// flag that actually stops thinking, or the user simply retries with a
+/// `"none"` is no level. Refusing it is only half the job — the message has
+/// to name the flag that stops thinking, or the user simply retries with a
 /// synonym.
 #[test]
 fn reasoning_effort_none_is_refused_and_redirected() {
@@ -117,8 +115,8 @@ fn reasoning_effort_none_is_refused_and_redirected() {
         "should point at the flag that turns thinking off: {message}"
     );
     assert!(
-        message.contains("medium"),
-        "should say what 'none' would really have done: {message}"
+        message.contains("'none' is not a level."),
+        "should say 'none' is no level: {message}"
     );
 }
 
