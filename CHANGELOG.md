@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.41.0-rc.3](https://github.com/mmogr/gglib/compare/v0.41.0-rc.2...v0.41.0-rc.3) (2026-12-01)
+
+
+### ⚠ BREAKING CHANGES
+
+* **runtime:** an engine gglib starts is no longer given exported `LLAMA_*`, `MTMD_*` or `AIP_*` variables, except `LLAMA_CACHE`, `LLAMA_GRAPH_REUSE_DISABLE` and `LLAMA_KV_ROWS_DISABLE`. Use gglib's own setting where there is one; drivers' variables (`CUDA_VISIBLE_DEVICES`, `GGML_VK_*`, `ONEAPI_*`) are still given.
+
+### What gglib now does
+
+* **core:** a client's reasoning_effort "none" turns thinking off, and a level a template rejects is called rejected ([d99664d](https://github.com/mmogr/gglib/commit/d99664d6864e34ca6d5498b9172718a7c37da394))
+
+
+### What it stopped getting wrong
+
+* **cli:** bold text and code in a reply can be read in a light terminal ([#2265](https://github.com/mmogr/gglib/issues/2265)) ([eec246d](https://github.com/mmogr/gglib/commit/eec246d0f65c0a5b643f62c1993d1520ebf45c8c)), closes [#2264](https://github.com/mmogr/gglib/issues/2264)
+* **engine:** a prompt longer than a small context's batch does not end the app ([#2285](https://github.com/mmogr/gglib/issues/2285)) ([16e2988](https://github.com/mmogr/gglib/commit/16e29888f1355e2c56651a30efa3a992be3a6bea))
+* **gui:** a reply's fold stays closed while the reply arrives, so its line says what the model is thinking ([#2258](https://github.com/mmogr/gglib/issues/2258)) ([0bad327](https://github.com/mmogr/gglib/commit/0bad327052d93dfd043044a82e51fb825fa02197))
+* **runtime:** an engine starts without the shell's options ([#2284](https://github.com/mmogr/gglib/issues/2284)) ([c981237](https://github.com/mmogr/gglib/commit/c98123717c45d383d1d697eee2244f6a636d8f84))
+
+
+### Documentation
+
+* **adr:** ADR 0007's log records Qwen3-4B at b12774, where a budget of 0 alone still leaves the reasoning in the reply ([#2289](https://github.com/mmogr/gglib/issues/2289)) ([ef8b997](https://github.com/mmogr/gglib/commit/ef8b9971383481d688e098f3b634f6a328bf60ee)), closes [#2288](https://github.com/mmogr/gglib/issues/2288)
+
+
+### Internal
+
+* **contracts:** a tool question is asked without ignore_eos, and a refusal is recorded as one ([#2282](https://github.com/mmogr/gglib/issues/2282)) ([771b0ae](https://github.com/mmogr/gglib/commit/771b0ae15612cac66adbeda484d34dbf3448d97f))
+* **deps:** bump the cargo-compatible group with 81 updates ([#2261](https://github.com/mmogr/gglib/issues/2261)) ([4424a7a](https://github.com/mmogr/gglib/commit/4424a7ae21e0f5f52586fff98ce463500ba9b8fe))
+* **deps:** move llama.cpp's pin from b12359 to b12774 ([d99664d](https://github.com/mmogr/gglib/commit/d99664d6864e34ca6d5498b9172718a7c37da394))
+
 ## [0.41.0-rc.2](https://github.com/mmogr/gglib/compare/v0.41.0-rc.1...v0.41.0-rc.2) (2026-11-29)
 
 
