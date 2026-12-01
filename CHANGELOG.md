@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.41.0-rc.4](https://github.com/mmogr/gglib/compare/v0.41.0-rc.3...v0.41.0-rc.4) (2026-12-01)
+
+
+### Internal
+
+* **deps:** bump cross-spawn ([#2290](https://github.com/mmogr/gglib/issues/2290)) ([7b6a350](https://github.com/mmogr/gglib/commit/7b6a3501fdebf39577b9ff19b6264bdbfc0ffaec))
+
 ## [0.41.0-rc.3](https://github.com/mmogr/gglib/compare/v0.41.0-rc.2...v0.41.0-rc.3) (2026-12-01)
 
 
