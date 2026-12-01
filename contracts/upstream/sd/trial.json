@@ -1,13 +1,13 @@
 {
-  "release": "master-1106-532d2c1",
+  "release": "master-1141-e637c7b",
   "trial": {
     "backend": "Metal",
-    "binary": "stable-diffusion.cpp version unknown, commit 532d2c1",
-    "gglib": "0.39.1-rc.1 (e9070a875015)",
-    "installed_at": "2026-11-23T09:52:22Z",
+    "binary": "stable-diffusion.cpp version unknown, commit e637c7b",
+    "gglib": "0.41.0-rc.2 (0bad327052d9)",
+    "installed_at": "2026-12-01T12:54:27Z",
     "machine": "macOS 27.2.1 arm64",
     "platform": "macOS universal (Metal)",
-    "pull_request": 2202,
+    "pull_request": 2259,
     "used": {
       "pictures": 1,
       "replies": 2
