@@ -40,7 +40,7 @@ const PLACED_ID: u32 = 999_205;
 const GIB: u64 = 1024 * 1024 * 1024;
 
 /// A file that exists, under `dir`.
-fn file(dir: &Path, name: &str) -> PathBuf {
+pub(super) fn file(dir: &Path, name: &str) -> PathBuf {
     let path = dir.join(name);
     std::fs::write(&path, b"x").unwrap();
     path
@@ -55,7 +55,7 @@ fn sleeper(dir: &Path, name: &str) -> (PathBuf, PathBuf) {
 }
 
 /// A Flux.1 model `id` whose weights and every component are files in `dir`.
-fn flux(dir: &Path, id: u32) -> ModelLaunchSpec {
+pub(super) fn flux(dir: &Path, id: u32) -> ModelLaunchSpec {
     let component = |role, name: &str| ModelComponent {
         role,
         path: file(dir, name),
@@ -96,7 +96,7 @@ fn qwen_resident(id: u32, port: u16) -> Resident {
 
 /// A set serving `spec`, and a core whose llama-server and sd-server are
 /// the binaries given.
-fn set_and_core(
+pub(super) fn set_and_core(
     spec: ModelLaunchSpec,
     base_port: u16,
     llama: &Path,

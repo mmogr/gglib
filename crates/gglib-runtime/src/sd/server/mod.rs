@@ -1,5 +1,6 @@
 #![doc = include_str!("README.md")]
 mod args;
+mod capabilities;
 mod config;
 mod job;
 mod job_api;
@@ -9,6 +10,7 @@ mod source;
 mod spawn;
 
 pub(crate) use args::sd_server_args;
+pub(crate) use capabilities::{CanDraw, ask_can_draw};
 pub use config::SdServerConfig;
 pub use job::{IMAGE_JOB_DEADLINE, IMAGE_STALL, POLL, SdImageDriver};
 

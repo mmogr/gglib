@@ -899,6 +899,9 @@ fn target_of(resident: Resident) -> RunningTarget {
 #[path = "announce_tests.rs"]
 mod announce_tests;
 #[cfg(test)]
+#[path = "launch_sd_draw_tests.rs"]
+mod launch_sd_draw_tests;
+#[cfg(test)]
 #[path = "launch_sd_tests.rs"]
 mod launch_sd_tests;
 #[cfg(test)]

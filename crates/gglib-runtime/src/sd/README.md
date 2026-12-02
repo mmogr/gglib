@@ -88,6 +88,13 @@ other server on the port is not sd-server. `server/health_tests.rs` holds a rend
 open on `server/fake_server.rs`, a test-only stand-in, and probes three times
 within the health client's two seconds.
 
+`/v1/models` lists the model before sd-server has read its main file, so a
+launch then asks `/sdcpp/v1/capabilities` once: a model whose
+`supported_modes` has no `img_gen` (a file cut short, or not an image model)
+fails its launch as `model_load_failed`, naming the model, and its server is
+stopped. An answer that says neither, or none, is logged and the launch goes
+on.
+
 ## Drawing
 
 `SdImageDriver` implements core's `ImageGenerationPort`; the service graph

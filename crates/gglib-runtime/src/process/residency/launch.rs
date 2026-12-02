@@ -26,7 +26,7 @@ use gglib_core::server_config::{ContextSizeSource, ServerConfigOptions};
 use tokio::sync::RwLock;
 use tracing::{info, warn};
 
-use self::launch_failure::{not_healthy, not_started, stopped};
+use self::launch_failure::{cannot_draw, not_healthy, not_started, stopped};
 use super::spawned_child::{LIVENESS_TICK, SpawnedChild};
 use super::vram;
 use crate::launch_narration::NarrationInputs;
@@ -380,6 +380,14 @@ async fn launch(
                 }
             }
         }
+    }
+
+    // sd-server is ready before it has read its model's main file: one that
+    // says it cannot draw with it fails here, and the guard stops it.
+    if runtime == RuntimeKind::StableDiffusion
+        && let Some(cause) = cannot_draw(port, &output).await
+    {
+        return Err(failed(cause));
     }
 
     // Diagnostic, not an instrument: `process::residency` is Tier B, which

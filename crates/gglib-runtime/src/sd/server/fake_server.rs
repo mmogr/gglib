@@ -1,6 +1,8 @@
 //! A loopback stand-in for `sd-server`, for tests: [`FakeSdServer`].
 //!
-//! It answers `GET /v1/models` the way sd-server does, and holds every render
+//! It answers `GET /v1/models` the way sd-server does, `GET
+//! /sdcpp/v1/capabilities` as a model it can draw with does unless told
+//! otherwise ([`FakeSdServer::serve_on_answering`]), and holds every render
 //! request (`POST /sdcpp/v1/img_gen`, `POST /v1/images/generations`) open
 //! without answering, as a real render holds the server for a minute or more.
 //! Each connection is its own task, so a held render never delays a probe:
@@ -25,6 +27,18 @@ use tokio::net::{TcpListener, TcpStream};
 /// What sd-server 228c707's `/v1/models` answers, whatever it loaded.
 pub(crate) const SD_MODELS_BODY: &str =
     r#"{"object":"list","data":[{"id":"sd-cpp-local","object":"model","owned_by":"local"}]}"#;
+
+/// What sd-server master-1141's `/sdcpp/v1/capabilities` answered for a
+/// model it can draw with, cut from the real answer to the fields that
+/// could say whether it draws.
+pub(crate) const DRAWS: &str =
+    r#"{"current_mode":"img_gen","runtime":{"error":null},"supported_modes":["img_gen"]}"#;
+
+/// What it answered, the same for both, for a main file cut to 1 MB and for
+/// a chat model's GGUF given as the main file: cut from the real answer as
+/// [`DRAWS`] is. Neither says why.
+pub(crate) const CANNOT_DRAW: &str =
+    r#"{"current_mode":"","runtime":{"error":null},"supported_modes":[]}"#;
 
 /// What the fake's async job API answers, each as a status and a body.
 #[derive(Debug, Clone)]
@@ -56,6 +70,16 @@ pub(crate) struct FakeSdServer {
     jobs: Option<Jobs>,
 }
 
+/// What the fake answers, by route.
+#[derive(Clone)]
+struct Answers {
+    /// `/v1/models`'s body.
+    models: &'static str,
+    /// `/sdcpp/v1/capabilities`'s status and body.
+    capabilities: (u16, &'static str),
+    jobs: Option<Jobs>,
+}
+
 impl FakeSdServer {
     /// An sd-server: `/v1/models` lists `sd-cpp-local`.
     pub(crate) async fn serve() -> Self {
@@ -77,6 +101,22 @@ impl FakeSdServer {
         Self::listen(listener, SD_MODELS_BODY)
     }
 
+    /// An sd-server on `port` whose `/sdcpp/v1/capabilities` answers
+    /// `capabilities`, a status and a body.
+    pub(crate) async fn serve_on_answering(port: u16, capabilities: (u16, &'static str)) -> Self {
+        let listener = TcpListener::bind(("127.0.0.1", port))
+            .await
+            .expect("bind the launched port");
+        Self::listen_answering(
+            Answers {
+                models: SD_MODELS_BODY,
+                capabilities,
+                jobs: None,
+            },
+            listener,
+        )
+    }
+
     /// An sd-server whose job API answers from `script`.
     pub(crate) async fn serve_jobs(script: JobScript) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
@@ -89,16 +129,27 @@ impl FakeSdServer {
     }
 
     fn listen_with(listener: TcpListener, body: &'static str, jobs: Option<Jobs>) -> Self {
+        Self::listen_answering(
+            Answers {
+                models: body,
+                capabilities: (200, DRAWS),
+                jobs,
+            },
+            listener,
+        )
+    }
+
+    fn listen_answering(answers: Answers, listener: TcpListener) -> Self {
         let port = listener.local_addr().expect("an address").port();
         let held = Arc::new(AtomicUsize::new(0));
         let renders = Arc::clone(&held);
-        let script = jobs.clone();
+        let jobs = answers.jobs.clone();
         tokio::spawn(async move {
             loop {
                 let Ok(incoming) = gglib_test_http::incoming(&listener).await else {
                     return;
                 };
-                tokio::spawn(answer(incoming, body, Arc::clone(&renders), script.clone()));
+                tokio::spawn(answer(incoming, answers.clone(), Arc::clone(&renders)));
             }
         });
         Self { port, held, jobs }
@@ -130,15 +181,15 @@ impl FakeSdServer {
     }
 }
 
-async fn answer(
-    incoming: Incoming,
-    models_body: &'static str,
-    renders: Arc<AtomicUsize>,
-    jobs: Option<Jobs>,
-) {
+async fn answer(incoming: Incoming, answers: Answers, renders: Arc<AtomicUsize>) {
     let Ok((request, mut socket)) = incoming.request().await else {
         return;
     };
+    let Answers {
+        models: models_body,
+        capabilities,
+        jobs,
+    } = answers;
     if let Some(jobs) = jobs
         && let Some((status, body)) = job_answer(&jobs, &request)
     {
@@ -154,6 +205,10 @@ async fn answer(
             let _ = socket.write_all(head.as_bytes()).await;
             let _ = socket.write_all(models_body.as_bytes()).await;
             let _ = socket.shutdown().await;
+        }
+        ("GET", "/sdcpp/v1/capabilities") => {
+            let (status, body) = capabilities;
+            reply(&mut socket, status, body).await;
         }
         ("POST", "/sdcpp/v1/img_gen" | "/v1/images/generations") => {
             // A render: hold the socket open and never answer. The count

@@ -140,6 +140,13 @@ impl OutputTail {
     pub(crate) fn said(&self) -> Option<String> {
         telling_line(&self.lines())
     }
+
+    /// The line that says why when it is an error, by the same rule; `None`
+    /// when no line is: for a server still running, whose last line is
+    /// then only where it is.
+    pub(crate) fn said_error(&self) -> Option<String> {
+        telling(&self.lines()).and_then(|(error, line)| error.then_some(line))
+    }
 }
 
 /// How a line's engine marked its level.
@@ -159,6 +166,11 @@ pub(crate) const RUN_GAP: usize = 1;
 
 /// The line of `lines` that says why, by the rule in the module docs.
 pub(crate) fn telling_line(lines: &[String]) -> Option<String> {
+    telling(lines).map(|(_, line)| line)
+}
+
+/// The line of `lines` that says why, and whether it is an error.
+fn telling(lines: &[String]) -> Option<(bool, String)> {
     let read: Vec<(Mark, &str)> = lines
         .iter()
         .map(|line| marked(line.trim()))
@@ -175,7 +187,7 @@ pub(crate) fn telling_line(lines: &[String]) -> Option<String> {
         }
     };
     let Some(end) = read.iter().rposition(is_error) else {
-        return Some(cut(last));
+        return Some((false, cut(last)));
     };
     // Back from the last error, over errors and gaps of at most `RUN_GAP`
     // other lines, to the first error of the run.
@@ -192,7 +204,7 @@ pub(crate) fn telling_line(lines: &[String]) -> Option<String> {
             }
         }
     }
-    Some(cut(read[first].1))
+    Some((true, cut(read[first].1)))
 }
 
 /// `line`'s level mark and the rest of it.
