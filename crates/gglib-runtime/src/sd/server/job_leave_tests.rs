@@ -549,9 +549,9 @@ async fn a_reader_that_leaves_the_line_behind_a_chat_kills_nothing() {
 
 /// A cancel `sd-server` does not answer is waited for [`CANCEL_WAIT`] and
 /// no longer, and one that fails is not waited for at all: either way the
-/// render is retired there and then, with no wait for the job. A person's Stop
-/// on the model in that wait finds a render to ask, and none once it is
-/// retired.
+/// render is retired there and then, with no wait for the job and with no
+/// Stop asked of its model. Until then the render keeps its lease; once it
+/// is retired a person's Stop finds no render to ask.
 #[tokio::test(start_paused = true)]
 async fn a_cancel_that_is_not_answered_or_fails_retires_the_render() {
     let silent = Timeline {
@@ -573,7 +573,7 @@ async fn a_cancel_that_is_not_answered_or_fails_retires_the_render() {
         if !waits.is_zero() {
             tokio::time::sleep(waits.saturating_sub(Duration::from_millis(100))).await;
             assert!(log(&host).is_empty(), "still waiting for the answer");
-            assert!(host.queue.ask_render_stop(SDXL_ID), "a render holds it");
+            assert_eq!(host.inflight(), Some(1), "the render keeps its lease");
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
         assert_eq!(cancels(&jobs), 1);
