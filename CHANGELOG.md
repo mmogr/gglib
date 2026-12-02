@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.41.0-rc.6](https://github.com/mmogr/gglib/compare/v0.41.0-rc.5...v0.41.0-rc.6) (2026-12-02)
+
+
+### What it stopped getting wrong
+
+* **runtime:** a model sd-server cannot draw with fails its launch, where it passed and failed at the first draw ([#2302](https://github.com/mmogr/gglib/issues/2302)) ([594c886](https://github.com/mmogr/gglib/commit/594c8864a6a0d88a4fdd87f1e2028d7b161f0a10))
+* **runtime:** a picture carries only the picture, where sd-server wrote the paths of the model files into it ([#2301](https://github.com/mmogr/gglib/issues/2301)) ([4967c37](https://github.com/mmogr/gglib/commit/4967c370d405242680a693a0b6d17d8c7f0b2df2))
+
+
+### Internal
+
+* **contracts:** the sd-recipes row watches the files the generation path moved to ([#2300](https://github.com/mmogr/gglib/issues/2300)) ([a09c548](https://github.com/mmogr/gglib/commit/a09c5484691db86cbae61b3152b58d310e8a32ea))
+* **runtime:** sd-server starts with its file-view route off ([#2303](https://github.com/mmogr/gglib/issues/2303)) ([b02a8e6](https://github.com/mmogr/gglib/commit/b02a8e6b673046dc15bea8232a8a362cc9f6dac7))
+
 ## [0.41.0-rc.5](https://github.com/mmogr/gglib/compare/v0.41.0-rc.4...v0.41.0-rc.5) (2026-12-02)
 
 
