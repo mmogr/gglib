@@ -54,6 +54,8 @@ enum Seen {
     Done(Vec<String>),
     /// Over without images, in these words.
     Failed(String),
+    /// Failed while it loaded the model, in these words.
+    NotLoaded(String),
 }
 
 /// The render's clocks and the last step it saw.
@@ -89,7 +91,12 @@ impl Watch {
                 Seen::Step(preview)
             }
             JobState::Completed(images) => Seen::Done(images),
-            JobState::Failed(message) => Seen::Failed(message),
+            // A job that failed while sd-server loaded the model failed
+            // for the model, not for the prompt.
+            JobState::Failed { message, stage } if stage.as_deref() == Some("loading") => {
+                Seen::NotLoaded(message)
+            }
+            JobState::Failed { message, .. } => Seen::Failed(message),
             JobState::Cancelled => Seen::Failed("sd-server cancelled the job".to_owned()),
             JobState::Gone => {
                 Seen::Failed("sd-server no longer knows the job; it may have restarted".to_owned())
@@ -161,6 +168,10 @@ impl Render {
                     Seen::Failed(message) => {
                         self.turn = None;
                         return Err(ImageError::Failed { message });
+                    }
+                    Seen::NotLoaded(message) => {
+                        self.turn = None;
+                        return Err(ImageError::NotLoaded { message });
                     }
                 },
                 // Transient until the clocks say otherwise.

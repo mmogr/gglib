@@ -255,6 +255,14 @@ pub enum ImageError {
         message: String,
     },
 
+    /// The image runtime took the job and failed it while it loaded the
+    /// image model, such as for a component it cannot use.
+    #[error("the image model could not be loaded: {message}")]
+    NotLoaded {
+        /// The runtime's own words.
+        message: String,
+    },
+
     /// A person stopped the image model while it drew this.
     #[error("the image model was stopped before the picture was finished")]
     Stopped,
@@ -303,7 +311,9 @@ impl ImageError {
             Self::InvalidSize { .. } => Some("invalid_image_size"),
             Self::Invalid { .. } => Some("invalid_request"),
             Self::Gate(GateError::Stalled(_)) => Some("admission_timeout"),
-            Self::Failed { .. } | Self::Stopped => Some("image_generation_failed"),
+            Self::Failed { .. } | Self::NotLoaded { .. } | Self::Stopped => {
+                Some("image_generation_failed")
+            }
             Self::Stalled { .. } | Self::DeadlineExceeded => Some("image_render_stalled"),
             Self::Refused { code, .. } => code.as_deref(),
             Self::Runtime(_) => None,
@@ -320,7 +330,7 @@ impl ImageError {
             | Self::Invalid { .. }
             | Self::Gate(GateError::Unavailable(_)) => 400,
             Self::Gate(GateError::Stalled(_)) => 503,
-            Self::Failed { .. } | Self::Stopped => 502,
+            Self::Failed { .. } | Self::NotLoaded { .. } | Self::Stopped => 502,
             Self::Stalled { .. } | Self::DeadlineExceeded => 504,
             Self::Runtime(e) => e.suggested_status_code(),
             Self::Refused { status, .. } => *status,

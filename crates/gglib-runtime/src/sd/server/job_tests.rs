@@ -931,7 +931,10 @@ async fn a_wait_for_the_model_is_reported_as_queued() {
 async fn a_failed_or_forgotten_job_is_a_failure_in_its_words() {
     for (state, words) in [
         (
-            JobState::Failed("generate_image returned no results".to_owned()),
+            JobState::Failed {
+                message: "generate_image returned no results".to_owned(),
+                stage: Some("sampling".to_owned()),
+            },
             "generate_image returned no results",
         ),
         (JobState::Gone, "no longer knows the job"),
@@ -952,6 +955,53 @@ async fn a_failed_or_forgotten_job_is_a_failure_in_its_words() {
         }
         assert_eq!(refused.code(), Some("image_generation_failed"));
         assert_eq!(host.inflight(), Some(0), "the lease went with the job");
+    }
+}
+
+/// A job that fails while sd-server loads the model (the stage it names
+/// `loading`) says the image model could not be loaded, in sd-server's
+/// words, and sends nobody to another prompt; one that fails later reads
+/// as any failure does. Either way the code is `image_generation_failed`.
+#[tokio::test(start_paused = true)]
+async fn a_job_failed_while_loading_says_the_model_could_not_be_loaded() {
+    // What sd-server master-1141 said for a chat model's GGUF given as the
+    // VAE, the path shortened.
+    let words = "line 40, column 11: cannot load component from '/models/qwen.gguf'";
+    for (stage, sentence) in [
+        (
+            "loading",
+            format!("the image model could not be loaded: {words}"),
+        ),
+        (
+            "sampling",
+            format!(
+                "the image runtime could not draw this: {words}; try another prompt or size, or \
+                 retry"
+            ),
+        ),
+    ] {
+        let jobs = Arc::new(Timeline::new(vec![(
+            0,
+            JobState::Failed {
+                message: words.to_owned(),
+                stage: Some(stage.to_owned()),
+            },
+        )]));
+        let host = Host::new();
+        let (tx, _rx) = mpsc::channel(64);
+        let refused = driver(models(), &jobs, &host)
+            .generate(sdxl_request(), tx)
+            .await
+            .unwrap_err();
+
+        assert_eq!(refused.to_string(), sentence, "{stage}");
+        assert_eq!(refused.code(), Some("image_generation_failed"), "{stage}");
+        assert_eq!(refused.http_status(), 502, "{stage}");
+        assert_eq!(
+            host.inflight(),
+            Some(0),
+            "{stage}: the lease went with the job"
+        );
     }
 }
 

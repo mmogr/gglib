@@ -115,6 +115,10 @@ on. The job is read every second: Loading until the first step finishes
 its frame and as progress on the turn, which keeps requests queued behind
 the render from expiring, then Decoding after the last step of the last
 pass, then the PNGs, their sizes read from the images.
+A job that fails while sd-server still loads the model (its
+`progress.stage` is `loading`, as for a component it cannot use)
+says the image model could not be loaded, in sd-server's words; a failure
+at any later stage says the runtime could not draw it.
 
 A request that carries a picture is drawn from it, at the picture's size,
 which the family's rule judges like any size. The job carries the picture
