@@ -12,29 +12,43 @@ use gglib_core::domain::{ComponentRole, Placement};
 
 use super::config::SdServerConfig;
 
+/// One argument of the launch: a flag and, where it takes one, its value.
+pub(crate) struct Token {
+    pub flag: String,
+    pub value: Option<OsString>,
+}
+
 /// The arguments `sd-server` is started with, in this order: the main file
 /// (`--diffusion-model` for a diffusion-only file, `-m` for an all-in-one
 /// checkpoint), each component in role order (`--vae`, `--clip_l`,
 /// `--t5xxl`, `--llm`) whatever order it was given in, the loopback address
 /// and `port`, then the variant's steps, guidance scale and sampler (the
 /// variant read from the main file's name, [`ImageFamily::sampling`]), its
-/// `--sigmas` preset and its `--linear-scale` when it has them, and
-/// `--flash-attn` with the recipe's mode, and `--conv-direct off`. Both are
-/// given though stable-diffusion.cpp defaults them to `auto`: that default
-/// came with master-995, and no recipe has drawn with it.
+/// `--sigmas` preset and its `--linear-scale` when it has them,
+/// `--flash-attn` with the recipe's mode, `--conv-direct off`, and
+/// `--disable-image-metadata`. The first two are given though
+/// stable-diffusion.cpp defaults them to `auto`: that default came with
+/// master-995, and no recipe has drawn with it. The last keeps sd-server
+/// from writing the generation program into each picture, which at
+/// master-1141 holds the full paths of the model's files.
+///
+/// The one list the spawn and `gglib model explain` both read, so the
+/// command a plan shows is the command a launch runs.
 ///
 /// [`ImageFamily::sampling`]: gglib_core::domain::ImageFamily::sampling
-pub(crate) fn sd_server_args(
+pub(crate) fn sd_server_tokens(
     config: &SdServerConfig,
     port: impl std::fmt::Display,
-) -> Vec<OsString> {
+) -> Vec<Token> {
     let recipe = config.family.recipe();
     let file_name = config.model_path.file_name().unwrap_or_default();
     let sampling = config.family.sampling(&file_name.to_string_lossy());
-    let mut args: Vec<OsString> = Vec::new();
+    let mut tokens: Vec<Token> = Vec::new();
     let mut flag = |name: &str, value: OsString| {
-        args.push(name.into());
-        args.push(value);
+        tokens.push(Token {
+            flag: name.to_owned(),
+            value: Some(value),
+        });
     };
 
     let main_flag = match recipe.placement {
@@ -65,5 +79,20 @@ pub(crate) fn sd_server_args(
     }
     flag("--flash-attn", recipe.flash_attention.mode().into());
     flag("--conv-direct", "off".into());
-    args
+    tokens.push(Token {
+        flag: "--disable-image-metadata".to_owned(),
+        value: None,
+    });
+    tokens
+}
+
+/// [`sd_server_tokens`] as the command line the spawn runs.
+pub(crate) fn sd_server_args(
+    config: &SdServerConfig,
+    port: impl std::fmt::Display,
+) -> Vec<OsString> {
+    sd_server_tokens(config, port)
+        .into_iter()
+        .flat_map(|token| std::iter::once(OsString::from(token.flag)).chain(token.value))
+        .collect()
 }

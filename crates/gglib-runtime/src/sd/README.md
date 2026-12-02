@@ -55,7 +55,10 @@ and `--sampling-method`, its `--sigmas` preset and `--linear-scale` when it
 has them, and the recipe's `--flash-attn` mode (`on` for Qwen-Image 2.1,
 `off,diffusion=on` for Z-Image, FLUX.3 Image Klein and FLUX.2 klein, `off`
 for the rest),
-and `--conv-direct off`. The variant is read from the main file's name
+`--conv-direct off`, and `--disable-image-metadata`, so a picture carries
+only the picture: sd-server writes no prompt, seed or path of a model file
+into it, and the copy of them in a job's JSON (`generation_info`) is not
+read. The variant is read from the main file's name
 (`ImageFamily::sampling`): "turbo" in it, in any case, makes a Qwen-Image
 2.1 file Turbo (`--sigmas qwen-image-2.1-turbo`, 8 steps, guidance 1) and a
 Z-Image file Turbo (8 steps, guidance 1); a Z-Image file without it is base
