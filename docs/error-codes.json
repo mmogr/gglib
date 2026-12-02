@@ -90,7 +90,7 @@
       "code": "image_generation_failed",
       "type": "server_error",
       "status": 502,
-      "meaning": "No picture was drawn: the image runtime took the render and failed it, or lost it (the message carries its words; try another prompt or size, or retry); the image runtime could not load the image model for the render (the message carries its words); the image model was stopped while it drew; or a run sent with Draw ended because its model's first reply did not call the image tool (try again, or pick a model that calls tools)."
+      "meaning": "No picture was drawn: the image runtime took the render and failed it, or lost it (try another prompt or size, or retry); the image runtime could not load the image model for the render. The image runtime's own words are in the message only at the daemon's own door, on the machine that drew, and in its log; the endpoint and its /mcp say the kind of failure, as the words can name a file there by its path; the image model was stopped while it drew; or a run sent with Draw ended because its model's first reply did not call the image tool (try again, or pick a model that calls tools)."
     },
     {
       "code": "image_render_stalled",

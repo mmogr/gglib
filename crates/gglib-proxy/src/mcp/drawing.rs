@@ -35,6 +35,7 @@ use gglib_core::services::drawing_availability;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
+use crate::images::{Reader, refusal_body};
 use crate::server::AppState;
 
 use super::types::{CallToolResult, INVALID_PARAMS, JsonRpcError, JsonRpcResponse, ToolContent};
@@ -194,7 +195,9 @@ fn answer_frame(id: Value, result: CallToolResult) -> Value {
 }
 
 /// What was drawn, as the call's result: each image inline, then the
-/// sentence. A refusal or a failed render is its message, with `isError`.
+/// sentence. A refusal or a failed render is its message, with `isError`:
+/// the words the endpoint's HTTP door answers, as this caller too may be
+/// another machine.
 fn answer(result: Result<ImageBatch, ImageError>) -> CallToolResult {
     match result {
         Ok(batch) => {
@@ -212,7 +215,7 @@ fn answer(result: Result<ImageBatch, ImageError>) -> CallToolResult {
                 is_error: None,
             }
         }
-        Err(error) => CallToolResult::error(error.to_string()),
+        Err(error) => CallToolResult::error(refusal_body(&error, Reader::Elsewhere).error.message),
     }
 }
 

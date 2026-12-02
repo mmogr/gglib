@@ -320,6 +320,34 @@ impl ImageError {
         }
     }
 
+    /// The sentence anything that can be another machine is told: the
+    /// endpoint's clients and its `/mcp` callers. The kind of failure in
+    /// words, without the image runtime's own, which can name a file of the
+    /// machine that drew by its full path. A launch that failed says
+    /// [`LoadFailure::remote_sentence`](super::LoadFailure::remote_sentence).
+    /// Every other refusal is gglib's own sentence about the request or
+    /// the library, and is said as it is.
+    #[must_use]
+    pub fn remote_sentence(&self) -> String {
+        match self {
+            Self::Failed { .. } => "the image runtime on the hub could not draw this; try \
+                                    another prompt or size, or retry"
+                .to_owned(),
+            Self::NotLoaded { .. } => "the image model could not be loaded on the hub".to_owned(),
+            Self::Runtime(ModelRuntimeError::LoadFailed(failure)) => failure.remote_sentence(),
+            Self::NotAnImageModel { .. }
+            | Self::Unavailable { .. }
+            | Self::InvalidSize { .. }
+            | Self::Invalid { .. }
+            | Self::Runtime(_)
+            | Self::Gate(_)
+            | Self::Stopped
+            | Self::Stalled { .. }
+            | Self::DeadlineExceeded
+            | Self::Refused { .. } => self.to_string(),
+        }
+    }
+
     /// The HTTP status a response carrying this error answers with.
     #[must_use]
     pub const fn http_status(&self) -> u16 {

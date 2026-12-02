@@ -42,7 +42,7 @@ use gglib_core::ports::{
 use gglib_core::request_pipeline::image_size;
 use gglib_core::services::drawing_availability;
 use tokio::sync::mpsc;
-use tracing::debug;
+use tracing::{debug, warn};
 
 use crate::models::ErrorResponse;
 use crate::remote::DeviceDrawing;
@@ -77,12 +77,27 @@ pub(crate) async fn drawing_route(
     Json(DeviceDrawing::of(&state, answer).await).into_response()
 }
 
+/// Who reads what a door answers, which decides the words of a draw that
+/// failed: the image runtime's own can name a file of the machine that drew
+/// by its full path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reader {
+    /// The daemon's own door, on loopback behind the daemon's token:
+    /// `gglib draw` on the machine that draws. It is told the whole
+    /// sentence of a draw the image runtime failed.
+    ThisMachine,
+    /// The endpoint, which can listen on the network and takes a paired
+    /// machine's requests through the tunnel as a client's. It is told
+    /// [`ImageError::remote_sentence`].
+    Elsewhere,
+}
+
 /// The proxy's door: the driver the daemon handed this proxy, if any.
 pub(crate) async fn generations_route(
     State(state): State<AppState>,
     body: Result<Bytes, BytesRejection>,
 ) -> Response {
-    generations_read(state.images.clone(), body).await
+    generations_read(state.images.clone(), body, Reader::Elsewhere).await
 }
 
 /// [`generations`] for a body as a door's extractor read it: one over the
@@ -90,24 +105,34 @@ pub(crate) async fn generations_route(
 pub async fn generations_read(
     images: Option<Arc<dyn ImageGenerationPort>>,
     body: Result<Bytes, BytesRejection>,
+    reader: Reader,
 ) -> Response {
     match body {
-        Ok(body) => generations(images, body).await,
+        Ok(body) => generations(images, body, reader).await,
         Err(rejection) => crate::body_limit::rejected(&rejection),
     }
 }
 
 /// The handler body both doors share: read the request, draw, answer it as
-/// JSON or as a stream. `images` is `None` for a proxy that runs outside the
-/// daemon, which has nothing to draw with.
-pub async fn generations(images: Option<Arc<dyn ImageGenerationPort>>, body: Bytes) -> Response {
+/// JSON or as a stream, in the words `reader` is told.
+///
+/// `images` is `None` for a proxy that runs outside the daemon, which has
+/// nothing to draw with.
+pub async fn generations(
+    images: Option<Arc<dyn ImageGenerationPort>>,
+    body: Bytes,
+    reader: Reader,
+) -> Response {
     debug!("POST images/generations");
     let Some(images) = images else {
-        return refuse(&ImageError::Unavailable {
-            reason: "this proxy runs outside the gglib daemon, so it has nothing to draw with; \
-                     send the request to the proxy the daemon runs"
-                .to_owned(),
-        });
+        return refuse(
+            &ImageError::Unavailable {
+                reason: "this proxy runs outside the gglib daemon, so it has nothing to draw \
+                         with; send the request to the proxy the daemon runs"
+                    .to_owned(),
+            },
+            reader,
+        );
     };
     let request: ImageGenerationsRequest = match serde_json::from_slice(&body) {
         Ok(request) => request,
@@ -121,7 +146,7 @@ pub async fn generations(images: Option<Arc<dyn ImageGenerationPort>>, body: Byt
                 .into_response();
         }
     };
-    let ask = match read(&request) {
+    let ask = match read(&request, reader) {
         Ok(ask) => ask,
         Err(refusal) => return *refusal,
     };
@@ -139,10 +164,12 @@ pub(crate) struct Ask {
     pub(crate) partial_images: u32,
     /// The size as asked, `WIDTHxHEIGHT`, or `auto`.
     pub(crate) size_label: String,
+    /// Who reads the answer.
+    pub(crate) reader: Reader,
 }
 
-fn read(request: &ImageGenerationsRequest) -> Result<Ask, Box<Response>> {
-    let invalid = |message: String| Box::new(refuse(&ImageError::Invalid { message }));
+fn read(request: &ImageGenerationsRequest, reader: Reader) -> Result<Ask, Box<Response>> {
+    let invalid = |message: String| Box::new(refuse(&ImageError::Invalid { message }, reader));
     if let Some(format) = request.response_format.as_deref()
         && format != "b64_json"
     {
@@ -210,6 +237,7 @@ fn read(request: &ImageGenerationsRequest) -> Result<Ask, Box<Response>> {
         },
         partial_images,
         size_label,
+        reader,
     })
 }
 
@@ -266,7 +294,7 @@ async fn unary(images: &dyn ImageGenerationPort, ask: Ask) -> Response {
             output_format: "png".to_owned(),
         })
         .into_response(),
-        Err(error) => refuse(&error),
+        Err(error) => refuse(&error, ask.reader),
     }
 }
 
@@ -277,31 +305,46 @@ pub(crate) fn unix_now() -> i64 {
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
-/// The response refusing `error`: its status and its code, and for a runtime
-/// error the proxy's own mapping, `Retry-After` included.
-pub(crate) fn refuse(error: &ImageError) -> Response {
+/// The response refusing `error` in the words `reader` is told: its status
+/// and its code, and for a runtime error the proxy's own mapping,
+/// `Retry-After` included.
+pub(crate) fn refuse(error: &ImageError, reader: Reader) -> Response {
     if let ImageError::Runtime(e) = error {
         return handle_runtime_error(e.clone());
     }
     let status =
         StatusCode::from_u16(error.http_status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-    (status, Json(refusal_body(error))).into_response()
+    (status, Json(refusal_body(error, reader))).into_response()
 }
 
-/// The error body for `error`, as a response or a stream's last event
-/// carries it.
-pub(crate) fn refusal_body(error: &ImageError) -> ErrorResponse {
+/// The error body for `error`, as a response, a stream's last event or the
+/// `/mcp` draw tool's result carries it. A runtime error is the proxy's own
+/// mapping of it for either reader. Of anything else a reader elsewhere is
+/// told [`ImageError::remote_sentence`], and what that leaves out is logged
+/// here, on the machine that drew.
+pub(crate) fn refusal_body(error: &ImageError, reader: Reader) -> ErrorResponse {
     if let ImageError::Runtime(e) = error {
         return ErrorResponse::from(e.clone());
     }
+    let whole = error.to_string();
+    let said = match reader {
+        Reader::ThisMachine => whole,
+        Reader::Elsewhere => {
+            let said = error.remote_sentence();
+            if said != whole {
+                warn!(error = %whole, "a draw failed; its reader elsewhere is told only the kind of failure");
+            }
+            said
+        }
+    };
     let kind = match error.http_status() {
         400..=499 => "invalid_request_error",
         503 => "service_unavailable",
         _ => "server_error",
     };
     error.code().map_or_else(
-        || ErrorResponse::new(error.to_string(), kind),
-        |code| ErrorResponse::with_code(error.to_string(), kind, code),
+        || ErrorResponse::new(said.clone(), kind),
+        |code| ErrorResponse::with_code(said.clone(), kind, code),
     )
 }
 

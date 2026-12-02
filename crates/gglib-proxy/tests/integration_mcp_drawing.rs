@@ -8,9 +8,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use gglib_core::domain::RuntimeKind;
 use gglib_core::ports::{
     GeneratedImage, ImageBatch, ImageError, ImageGenerationPort, ImageProgress, ImageRequest,
-    ImageSize, ImageStage, InMemorySettings,
+    ImageSize, ImageStage, InMemorySettings, LoadCause, LoadFailure, ModelRuntimeError,
 };
 use gglib_core::{DevicePorts, ProxyAccessConfig, Settings};
 use gglib_proxy::ServeConfig;
@@ -422,13 +423,15 @@ async fn an_invoke_with_nothing_to_draw_with_is_refused_with_the_reason() {
 }
 
 /// What the caller's model can put right comes back as a result it reads,
-/// `isError` set: a call with no prompt (nothing drawn), and a failed render.
+/// `isError` set: a call with no prompt (nothing drawn), and a failed
+/// render, told as the kind of failure with none of the image runtime's
+/// words, which here name a file by its path.
 #[tokio::test]
 async fn a_bad_call_and_a_failed_render_are_error_results() {
     let port = Draws::new(
         true,
         Err(ImageError::Failed {
-            message: "out of memory".to_owned(),
+            message: "cannot load component from '/Users/someone/models/vae.gguf'".to_owned(),
         }),
     );
     let gateway = Gateway::open(Some(true), Some(Arc::clone(&port))).await;
@@ -451,7 +454,40 @@ async fn a_bad_call_and_a_failed_render_are_error_results() {
     assert_eq!(failed[0]["result"]["isError"], true);
     assert_eq!(
         failed[0]["result"]["content"][0]["text"],
-        "the image runtime could not draw this: out of memory; try another prompt or size, or retry"
+        "the image runtime on the hub could not draw this; try another prompt or size, or retry"
     );
     assert_eq!(port.renders(), 1);
+}
+
+/// An image model that failed its launch is told as the endpoint's HTTP
+/// door tells it: the kind of failure, without the line `sd-server`
+/// printed, which names a file by its path.
+#[tokio::test]
+async fn a_launch_that_failed_is_told_without_the_line_the_engine_printed() {
+    let launch = LoadFailure {
+        model: "z-image".to_owned(),
+        runtime: RuntimeKind::StableDiffusion,
+        cause: LoadCause::CannotDraw {
+            said: Some("tensor 'x' extends beyond /Users/someone/models/z.gguf".to_owned()),
+        },
+        fitted_context: None,
+    };
+    let whole = launch.to_string();
+    assert!(whole.contains("/Users/someone"), "{whole}");
+    let port = Draws::new(
+        true,
+        Err(ImageError::Runtime(ModelRuntimeError::LoadFailed(
+            Box::new(launch.clone()),
+        ))),
+    );
+    let gateway = Gateway::open(Some(true), Some(Arc::clone(&port))).await;
+
+    let failed = gateway.invoke(json!({"prompt": "a fox"}), None).await;
+    assert_eq!(failed[0]["result"]["isError"], true);
+    let said = failed[0]["result"]["content"][0]["text"].as_str().unwrap();
+    assert_eq!(said, launch.remote_sentence());
+    assert!(
+        !said.contains("/Users") && !said.contains("tensor"),
+        "{said}"
+    );
 }

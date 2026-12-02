@@ -46,6 +46,7 @@ fn events(images: Arc<dyn ImageGenerationPort>, ask: Ask) -> impl Stream<Item = 
     async_stream::stream! {
         let (reports, mut rx) = mpsc::channel(64);
         let mut partials = Partials::new(&ask);
+        let reader = ask.reader;
         let work = images.generate(ask.request, reports);
         tokio::pin!(work);
         let result = loop {
@@ -79,7 +80,7 @@ fn events(images: Arc<dyn ImageGenerationPort>, ask: Ask) -> impl Stream<Item = 
             Err(error) => {
                 yield Event::default()
                     .event("error")
-                    .data(serde_json::to_string(&refusal_body(&error)).unwrap_or_default());
+                    .data(serde_json::to_string(&refusal_body(&error, reader)).unwrap_or_default());
             }
         }
     }
