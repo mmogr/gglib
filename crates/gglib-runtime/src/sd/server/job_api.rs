@@ -11,7 +11,8 @@
 //! or `cancelled`, with `preview {pass, step, total_steps, b64_json}` only
 //! while generating and only once the first step has finished,
 //! `result.images[{index, b64_json}]` once completed and `error {code,
-//! message}` once failed, and 404, or 410 once the job outlived its time to
+//! message}` once failed, with `progress.stage` the stage it was at
+//! (`loading` while it loads the model), and 404, or 410 once the job outlived its time to
 //! live; `POST /sdcpp/v1/jobs/{id}/cancel` answers 200 for a queued or
 //! finished job and 409 for a generating one, which it cannot interrupt.
 //!
@@ -94,8 +95,13 @@ pub(crate) enum JobState {
     Generating(Option<JobPreview>),
     /// Done: each image's base64, in index order.
     Completed(Vec<String>),
-    /// Failed, in sd-server's words.
-    Failed(String),
+    /// Failed, in sd-server's words, at the stage its `progress` names.
+    Failed {
+        /// sd-server's words.
+        message: String,
+        /// `progress.stage` (`loading`, `sampling`, …), when it gave one.
+        stage: Option<String>,
+    },
     /// Cancelled before it ran.
     Cancelled,
     /// sd-server no longer knows the job: 404, or 410 past its time to live.
@@ -152,6 +158,10 @@ struct Job {
     result: Option<WireResult>,
     #[serde(default)]
     error: Option<WireError>,
+    /// Read loosely: a shape not seen before is no stage, not an
+    /// unreadable job.
+    #[serde(default)]
+    progress: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -198,12 +208,19 @@ impl Job {
                 JobState::Completed(images.into_iter().map(|i| i.b64_json).collect())
             }
             "cancelled" => JobState::Cancelled,
-            other => JobState::Failed(
-                self.error
+            other => JobState::Failed {
+                message: self
+                    .error
                     .map(|e| e.message)
                     .filter(|m| !m.is_empty())
                     .unwrap_or_else(|| format!("the job ended {other}")),
-            ),
+                stage: self
+                    .progress
+                    .as_ref()
+                    .and_then(|p| p.get("stage"))
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned),
+            },
         }
     }
 }

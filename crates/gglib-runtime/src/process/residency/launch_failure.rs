@@ -1,17 +1,20 @@
 //! Why a launch failed, read from what failed: the spawn's error, the health
-//! wait's, or how the server ended and what it printed (#1959 C5). Each
-//! answer is a [`LoadCause`], which `gglib_core::ports::LoadFailure` words.
+//! wait's, how the server ended and what it printed (#1959 C5), or a ready
+//! sd-server's word that it cannot draw with its model. Each answer is a
+//! [`LoadCause`], which `gglib_core::ports::LoadFailure` words.
 
 use std::path::Path;
 
 use gglib_core::domain::RuntimeKind;
 use gglib_core::ports::LoadCause;
 use gglib_core::utils::process::bounded::{Ended, Failure, failure_kind};
+use tracing::warn;
 
 use crate::engine::NotWorking;
 use crate::process::core::Exit;
 use crate::process::health::{NotReadyInTime, PortHeld};
 use crate::process::output_tail::{OutputTail, SETTLE_WAIT, telling_line};
+use crate::sd::{CanDraw, ask_can_draw};
 
 /// Why `runtime`'s server, from `binary`, was not started (`e`, the process
 /// core's error). A binary that is not there, or that the system would not
@@ -79,5 +82,31 @@ pub(in crate::process::residency) async fn stopped(exit: Exit, output: &OutputTa
     LoadCause::Stopped {
         failure,
         said: telling_line(&lines),
+    }
+}
+
+/// Why a ready sd-server on `port` cannot draw with its model, when it says
+/// so ([`ask_can_draw`]): the main file is not one it can use, with the
+/// error line it printed, if one. A server that could not be asked, or
+/// whose answer says neither, is let through as `/v1/models` found it, and
+/// the reason logged: a probe that failed is not a model that cannot draw.
+pub(in crate::process::residency) async fn cannot_draw(
+    port: u16,
+    output: &OutputTail,
+) -> Option<LoadCause> {
+    match ask_can_draw(port).await {
+        CanDraw::Yes => None,
+        CanDraw::No => {
+            // sd-server prints why while it answers, and its output is read
+            // by another task: the line may not be in the tail yet.
+            output.settled(SETTLE_WAIT).await;
+            Some(LoadCause::CannotDraw {
+                said: output.said_error(),
+            })
+        }
+        CanDraw::Unknown(reason) => {
+            warn!(port, %reason, "could not ask sd-server whether it can draw; launching as ready");
+            None
+        }
     }
 }

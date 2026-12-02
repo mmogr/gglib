@@ -50,8 +50,10 @@ runtimes differ: llama-server's KV types, prompt cache, disk slots and
 command line, or `sd-server`'s recipe and its narration (runtime build,
 family, each component, slot, memory). The spawn under the write lock, the
 guard, the health race (`/health` or `/v1/models` by runtime) and the
-install into the queue are shared. An `sd-server` resident is recycled when
-a component is relinked, never for a context.
+install into the queue are shared; between the last two an `sd-server` is
+asked once whether it can draw with its model, and one that says it cannot
+fails the launch. An `sd-server` resident is recycled when a component is
+relinked, never for a context.
 
 # The launch options template
 

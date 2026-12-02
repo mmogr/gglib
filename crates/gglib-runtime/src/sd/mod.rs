@@ -12,6 +12,6 @@ pub(crate) use server::sd_server_tokens;
 pub use server::{IMAGE_JOB_DEADLINE, IMAGE_STALL, POLL, SdImageDriver, SdServerConfig};
 
 pub(crate) use install::{SD_RELEASE, sd_download_dir};
-pub(crate) use server::build_and_spawn_sd;
 #[cfg(test)]
 pub(crate) use server::fake_server;
+pub(crate) use server::{CanDraw, ask_can_draw, build_and_spawn_sd};

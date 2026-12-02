@@ -253,3 +253,46 @@ fn a_paired_device_is_told_the_kind_and_nothing_of_this_machine() {
         }
     }
 }
+
+/// A model sd-server cannot draw with: this machine is told the server,
+/// the model, what is wrong with its main file and the line sd-server
+/// printed; a paired device is told the same kind, and nothing it printed.
+#[test]
+fn a_model_sd_server_cannot_draw_with_says_so_and_only_here_what_it_printed() {
+    // What sd-server printed for a main file cut short, with a path added
+    // for the paired device's sentence to leave out.
+    let said = "tensor 'cap_embedder.1.weight' extends beyond its model file '/models/z.gguf'";
+    let mut failure = LoadFailure {
+        model: "z-image".to_owned(),
+        runtime: RuntimeKind::StableDiffusion,
+        cause: LoadCause::CannotDraw {
+            said: Some(said.to_owned()),
+        },
+        fitted_context: Some(65_536),
+    };
+
+    assert_eq!(
+        failure.sentence(),
+        format!(
+            "sd-server started for z-image but cannot draw with its main file: it may be cut \
+             short, or not an image model. It printed: {said}"
+        )
+    );
+    let told = failure.remote_sentence();
+    assert_eq!(
+        told,
+        "sd-server started for z-image on the hub but cannot draw with its main file: it may \
+         be cut short, or not an image model"
+    );
+    for private in ["/", "\\", "tensor", "printed", "65536", "65_536"] {
+        assert!(!told.contains(private), "{private:?} in {told}");
+    }
+
+    failure.cause = LoadCause::CannotDraw { said: None };
+    assert_eq!(
+        failure.sentence(),
+        "sd-server started for z-image but cannot draw with its main file: it may be cut \
+         short, or not an image model"
+    );
+    assert_eq!(failure.remote_sentence(), told);
+}

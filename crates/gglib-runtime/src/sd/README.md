@@ -91,6 +91,13 @@ other server on the port is not sd-server. `server/health_tests.rs` holds a rend
 open on `server/fake_server.rs`, a test-only stand-in, and probes three times
 within the health client's two seconds.
 
+`/v1/models` lists the model before sd-server has read its main file, so a
+launch then asks `/sdcpp/v1/capabilities` once: a model whose
+`supported_modes` has no `img_gen` (a file cut short, or not an image model)
+fails its launch as `model_load_failed`, naming the model, and its server is
+stopped. An answer that says neither, or none, is logged and the launch goes
+on.
+
 ## Drawing
 
 `SdImageDriver` implements core's `ImageGenerationPort`; the service graph
@@ -111,6 +118,10 @@ on. The job is read every second: Loading until the first step finishes
 its frame and as progress on the turn, which keeps requests queued behind
 the render from expiring, then Decoding after the last step of the last
 pass, then the PNGs, their sizes read from the images.
+A job that fails while sd-server still loads the model (its
+`progress.stage` is `loading`, as for a component it cannot use)
+says the image model could not be loaded, in sd-server's words; a failure
+at any later stage says the runtime could not draw it.
 
 A request that carries a picture is drawn from it, at the picture's size,
 which the family's rule judges like any size. The job carries the picture

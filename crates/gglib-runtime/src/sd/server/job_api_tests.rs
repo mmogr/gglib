@@ -145,13 +145,57 @@ async fn each_job_state_reads_as_what_it_is() {
                 b64: "AAA".to_owned()
             })),
             JobState::Completed(vec!["A".to_owned(), "B".to_owned()]),
-            JobState::Failed("generate_image returned no results".to_owned()),
+            JobState::Failed {
+                message: "generate_image returned no results".to_owned(),
+                stage: None,
+            },
             JobState::Cancelled,
             JobState::Gone,
             JobState::Gone,
         ]
     );
     assert_eq!(fake.polled()[0], "/sdcpp/v1/jobs/job_1");
+}
+
+/// A failed job carries the stage it failed at: sd-server master-1141's
+/// answer for a job that failed loading a VAE that is not one (cut to the
+/// fields read, the path shortened), and the same at another stage; a
+/// `progress` of a shape not seen before is read as no stage.
+#[tokio::test]
+async fn a_failed_job_carries_its_stage() {
+    let failed = |progress: &str| {
+        ok(&format!(
+            r#"{{"id":"job_1","status":"failed","error":{{"code":"generation_failed","message":"line 40, column 11: cannot load component from '/models/qwen.gguf'"}},"progress":{progress}}}"#
+        ))
+    };
+    let polls = vec![
+        failed(
+            r#"{"completed":null,"detail":"","elapsed_ms":200,"pass":0,"stage":"loading","stage_elapsed_ms":197,"total":null,"unit":null}"#,
+        ),
+        failed(r#"{"stage":"sampling"}"#),
+        failed(r#"{"stage":3}"#),
+        failed("null"),
+    ];
+    let (_fake, jobs, base) = served(script(polls, ok("{}"))).await;
+    let mut stages = Vec::new();
+    for _ in 0..4 {
+        match jobs.poll(&base, "job_1").await.expect("read") {
+            JobState::Failed { message, stage } => {
+                assert!(message.starts_with("line 40, column 11: "), "{message}");
+                stages.push(stage);
+            }
+            other => panic!("expected Failed, got {other:?}"),
+        }
+    }
+    assert_eq!(
+        stages,
+        [
+            Some("loading".to_owned()),
+            Some("sampling".to_owned()),
+            None,
+            None
+        ]
+    );
 }
 
 /// A cancel of a generating job is a 409: the job runs on.
