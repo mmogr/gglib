@@ -41,7 +41,14 @@ const SDXL_ID: u32 = 1;
 #[derive(Debug)]
 struct Timeline {
     states: Vec<(u64, JobState)>,
+    /// What every cancel answers, unless the job stops for one.
     cancel: CancelOutcome,
+    /// The job stops for a cancel, this long after the first one: a cancel
+    /// answers that it runs on until then and that it is over after, and a
+    /// read of it then says it was cancelled.
+    stops_in: Option<Duration>,
+    /// When the job in hand was first asked to cancel.
+    cancel_asked: Mutex<Option<Instant>>,
     /// How long `sd-server` takes to answer a cancel.
     cancel_takes: Duration,
     /// The cancel fails, in these words, instead of answering.
@@ -62,6 +69,8 @@ impl Timeline {
         Self {
             states,
             cancel: CancelOutcome::Over,
+            stops_in: None,
+            cancel_asked: Mutex::new(None),
             cancel_takes: Duration::ZERO,
             cancel_fails: None,
             refuse: None,
@@ -77,6 +86,19 @@ impl Timeline {
         self.cancel = outcome;
         self
     }
+
+    /// A job that stops `after` its first cancel, as one that is drawing
+    /// stops at the end of its step.
+    fn stopping_in(mut self, after: Duration) -> Self {
+        self.stops_in = Some(after);
+        self
+    }
+
+    /// Whether the job has stopped for a cancel by now.
+    fn stopped(&self) -> bool {
+        let asked = *self.cancel_asked.lock().unwrap();
+        matches!((self.stops_in, asked), (Some(after), Some(at)) if at.elapsed() >= after)
+    }
 }
 
 #[async_trait]
@@ -89,11 +111,15 @@ impl SdJobs for Timeline {
         self.bodies.lock().unwrap().push(body.clone());
         self.sent_to.lock().unwrap().push(base_url.to_owned());
         *self.submitted.lock().unwrap() = Some(Instant::now());
+        *self.cancel_asked.lock().unwrap() = None;
         tokio::time::sleep(self.submit_takes).await;
         Ok("job_1".to_owned())
     }
 
     async fn poll(&self, _base_url: &str, _id: &str) -> Result<JobState, String> {
+        if self.stopped() {
+            return Ok(JobState::Cancelled);
+        }
         let since = self.submitted.lock().unwrap().expect("submitted").elapsed();
         Ok(self
             .states
@@ -107,7 +133,21 @@ impl SdJobs for Timeline {
     async fn cancel(&self, _base_url: &str, _id: &str) -> Result<CancelOutcome, String> {
         self.cancels.fetch_add(1, Ordering::SeqCst);
         tokio::time::sleep(self.cancel_takes).await;
-        self.cancel_fails.clone().map_or(Ok(self.cancel), Err)
+        if let Some(words) = &self.cancel_fails {
+            return Err(words.clone());
+        }
+        if self.stops_in.is_none() {
+            return Ok(self.cancel);
+        }
+        self.cancel_asked
+            .lock()
+            .unwrap()
+            .get_or_insert_with(Instant::now);
+        Ok(if self.stopped() {
+            CancelOutcome::Over
+        } else {
+            CancelOutcome::Running
+        })
     }
 }
 

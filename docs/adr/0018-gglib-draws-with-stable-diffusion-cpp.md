@@ -470,6 +470,20 @@ has ended:
    through the ordinary admission. That reload is the cost, and it was
    accepted.
 
+> **Amended 2026-12-02.** Points 2 and 3 held for an `sd-server` that
+> refused the cancel of a job that was generating. Since stable-diffusion.cpp
+> master-1141 it takes that cancel and answers that the job is generating
+> still; the job ends at the end of the step, or of the decode, it is in.
+> The render keeps its turn and its lease and asks again each second until
+> `sd-server` says the job is over. Then the turn and the lease go, what
+> waited for the GPU goes, nothing is killed, and the image model stays
+> loaded for the next picture. The render is retired as point 2 says only
+> when the job is still not over fifteen seconds after the first cancel,
+> when a person stops the image model meanwhile, and at once when a cancel
+> fails or is not answered within five seconds; only then does the next
+> picture load the model again
+> ([log-0018](log-0018.md#2026-12-02-a-stopped-render-waits-for-its-job-to-stop)).
+
 A reader that leaves while its job is still being submitted comes to the
 same end once `sd-server` has answered the submission. One that leaves
 while it only waits, for the image model or for its turn, leaves the line
@@ -865,6 +879,9 @@ Its controls now sit beside the picture in a window from the `md` width up.
   model ends it, at the cost of loading the model again.~~
   Retracted on 2026-10-11: leaving a render stops it, at that same cost
   (decision 15, [log-0018](log-0018.md#2026-10-11-a-render-nobody-waits-for-is-stopped-not-followed)).
+
+  > **Amended 2026-12-02.** That cost is paid only when the job has not
+  > stopped within fifteen seconds (decision 15's amendment).
 - A device's turn exists before its model loads, so its `PUT` answers at
   once, and what used to be refused by the `PUT` (`model_unavailable`,
   `image_model_cannot_chat`, `unavailable`) may instead end the run.

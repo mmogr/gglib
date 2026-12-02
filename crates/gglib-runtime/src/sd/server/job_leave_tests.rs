@@ -1,9 +1,9 @@
 //! A render nobody reads any more, against the scripted job and the real
-//! admission queue of `job_tests.rs`: a job `sd-server` can cancel is
-//! cancelled and nothing is killed; one that is generating is retired at
-//! once, its server killed while the render still holds the slot and its
-//! lease, then the slot emptied, then the turn ended, and whoever waited for
-//! the GPU goes.
+//! admission queue of `job_tests.rs`: a job `sd-server` says is over is
+//! left there and nothing is killed; one that never stops is retired at
+//! the bound, its server killed while the render still holds the slot and
+//! its lease, then the slot emptied, then the turn ended, and whoever
+//! waited for the GPU goes. `job_wind_down_tests.rs` has the job that stops.
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -17,7 +17,7 @@ use crate::process::Resident;
 use crate::process::admission::{AdmissionDecision, Candidate, PRIMARY_SLOT};
 use crate::sd::server::SdImageDriver;
 use crate::sd::server::job_api::{CancelOutcome, JobState};
-use crate::sd::server::job_poll::CANCEL_WAIT;
+use crate::sd::server::job_poll::{CANCEL_WAIT, STOP_WAIT};
 use gglib_core::domain::{RuntimeKind, SecondarySlotDecision};
 use gglib_core::ports::{
     AdmissionLease, ImageBatch, ImageError, ImageGenerationPort, ImageProgress, ImageStage,
@@ -31,6 +31,14 @@ type Drawn = Result<ImageBatch, ImageError>;
 /// saw the image model in its slot with the render's lease still counted,
 /// and the slot was empty afterwards.
 const KILLED_THEN_EMPTIED: [&str; 2] = ["kill, slot Some((1, 1))", "retired, slot None"];
+
+/// The cancels a job that never stops is sent before its render is retired:
+/// one when the reader leaves and one each second after, the last at
+/// [`STOP_WAIT`].
+const ASKS_TO_THE_BOUND: usize = 16;
+
+/// Until just after a render whose job never stops has been retired.
+const PAST_THE_BOUND: Duration = STOP_WAIT.saturating_add(Duration::from_secs(1));
 
 /// A request for a picture, running in a task a test can abort as a reader
 /// that leaves, and its reports.
@@ -94,13 +102,12 @@ fn cancels(jobs: &Timeline) -> usize {
     jobs.cancels.load(Ordering::SeqCst)
 }
 
-/// A reader that leaves while the job generates: `sd-server` refuses the
-/// cancel (409), so the server is killed while the render still holds the
-/// slot and its lease, the slot is emptied, and the chat that waited behind
-/// the render is served a second later. Nothing follows the job
-/// afterwards.
+/// A reader that leaves a job that never stops for its cancel: the turn is
+/// kept, and the chat behind it waits, until [`STOP_WAIT`]. Then the server
+/// is killed while the render still holds the slot and its lease, the slot
+/// is emptied, and the chat is served. Nothing follows the job afterwards.
 #[tokio::test(start_paused = true)]
-async fn a_reader_that_leaves_mid_render_stops_the_server_and_frees_the_gpu() {
+async fn a_job_that_never_stops_is_killed_at_the_bound_and_frees_the_gpu() {
     let jobs = Arc::new(Timeline::new(flux_like()).cancelled_with(CancelOutcome::Running));
     let host = Host::new();
     let driver = Arc::new(driver(models(), &jobs, &host));
@@ -112,10 +119,15 @@ async fn a_reader_that_leaves_mid_render_stops_the_server_and_frees_the_gpu() {
     assert!(log(&host).is_empty());
 
     leave(render).await;
-    tokio::time::sleep(Duration::from_secs(1)).await;
+    tokio::time::sleep(STOP_WAIT.saturating_sub(Duration::from_millis(500))).await;
+    assert!(!chat.is_finished(), "the chat waits while the job may stop");
+    assert!(log(&host).is_empty(), "nothing is killed before the bound");
+    assert_eq!(host.inflight(), Some(1), "the render keeps its lease");
+
+    tokio::time::sleep(Duration::from_millis(1500)).await;
     let chat = granted(chat).await;
 
-    assert_eq!(cancels(&jobs), 1, "the cancel was asked, once");
+    assert_eq!(cancels(&jobs), ASKS_TO_THE_BOUND);
     assert_eq!(log(&host), KILLED_THEN_EMPTIED);
     assert_eq!(host.inflight(), None, "the slot is empty");
     assert!(
@@ -124,9 +136,9 @@ async fn a_reader_that_leaves_mid_render_stops_the_server_and_frees_the_gpu() {
     );
     drop(chat);
 
-    // 43 s in, with the job due to end at 72 s: nothing reads it to its end.
+    // 58 s in, with the job due to end at 72 s: nothing reads it to its end.
     tokio::time::sleep(Duration::from_mins(31)).await;
-    assert_eq!(cancels(&jobs), 1);
+    assert_eq!(cancels(&jobs), ASKS_TO_THE_BOUND);
     assert_eq!(log(&host), KILLED_THEN_EMPTIED, "retired once");
 }
 
@@ -180,7 +192,8 @@ async fn a_reader_that_leaves_a_job_sd_server_forgot_kills_nothing() {
 /// A reader that leaves while the job is still being submitted leaves a job
 /// `sd-server` may already have taken. The submission is finished in its own
 /// task, which holds the turn and the lease meanwhile; then the job is asked
-/// to cancel, and a generating one is retired. No turn and no lease is left.
+/// to cancel, and one that never stops is retired at the bound. No turn and
+/// no lease is left.
 #[tokio::test(start_paused = true)]
 async fn a_reader_that_leaves_during_the_submission_ends_in_a_retired_render() {
     let jobs = Arc::new(Timeline {
@@ -202,8 +215,12 @@ async fn a_reader_that_leaves_during_the_submission_ends_in_a_retired_render() {
     assert!(log(&host).is_empty());
 
     tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(cancels(&jobs) >= 1, "the cancel was asked");
+    assert!(log(&host).is_empty(), "the job may still stop");
+
+    tokio::time::sleep(STOP_WAIT).await;
     drop(granted(chat).await);
-    assert_eq!(cancels(&jobs), 1, "the cancel was asked");
+    assert_eq!(cancels(&jobs), ASKS_TO_THE_BOUND);
     assert_eq!(log(&host), KILLED_THEN_EMPTIED);
     assert_eq!(host.inflight(), None, "the slot is empty");
 }
@@ -231,8 +248,8 @@ async fn a_reader_that_leaves_during_the_submission_of_a_queued_job_kills_nothin
 
 /// A reader that is still there when the job completes has its picture, and
 /// leaving afterwards changes nothing: no cancel is asked, nothing is
-/// killed, and the model stays loaded, even on an `sd-server` that would
-/// answer a cancel with 409.
+/// killed, and the model stays loaded, even on an `sd-server` whose jobs
+/// never stop for a cancel.
 #[tokio::test(start_paused = true)]
 async fn a_reader_that_leaves_after_the_job_completed_changes_nothing() {
     let jobs = Arc::new(Timeline::new(flux_like()).cancelled_with(CancelOutcome::Running));
@@ -295,7 +312,7 @@ async fn a_render_left_twice_is_retired_once() {
     drop(driver);
 
     tokio::time::sleep(Duration::from_mins(31)).await;
-    assert_eq!(cancels(&jobs), 1, "one cancel");
+    assert_eq!(cancels(&jobs), ASKS_TO_THE_BOUND, "one task asked");
     assert_eq!(log(&host), KILLED_THEN_EMPTIED, "one kill, one eviction");
 }
 
@@ -316,10 +333,10 @@ async fn a_render_retired_for_a_stall_is_not_retired_again_when_dropped() {
     assert_eq!(log(&host), KILLED_THEN_EMPTIED);
 }
 
-/// The slot changed hands while the cancel was on its way: a Stop emptied
-/// it and another model was launched there with a request in flight. The
-/// retire that follows the refused cancel empties nothing and takes no
-/// request from the newcomer.
+/// The slot changed hands while the render waited for its job to stop: it
+/// was emptied and another model was launched there with a request in
+/// flight. The retire that follows at the bound empties nothing and takes
+/// no request from the newcomer.
 #[tokio::test(start_paused = true)]
 async fn a_late_retire_spares_a_newcomer_in_the_slot() {
     let jobs = Arc::new(Timeline {
@@ -338,7 +355,7 @@ async fn a_late_retire_spares_a_newcomer_in_the_slot() {
     assert!(host.queue.evict(SLOT).is_some());
     let newcomer = host.queue.install(SLOT, resident(7, "embedder"));
 
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    tokio::time::sleep(PAST_THE_BOUND + Duration::from_secs(2)).await;
     assert_eq!(
         log(&host),
         ["kill, slot Some((7, 1))", "retired, slot Some(7)"],
@@ -350,8 +367,9 @@ async fn a_late_retire_spares_a_newcomer_in_the_slot() {
     drop(newcomer);
 }
 
-/// After a render was stopped the image model is not loaded, and the next
-/// request for a picture loads it through the ordinary admission and draws.
+/// After a render whose job never stopped was retired the image model is
+/// not loaded, and the next request for a picture loads it through the
+/// ordinary admission and draws.
 #[tokio::test(start_paused = true)]
 async fn the_next_draw_after_a_stopped_render_loads_the_model_again() {
     let jobs = Arc::new(Timeline::new(flux_like()).cancelled_with(CancelOutcome::Running));
@@ -360,7 +378,7 @@ async fn the_next_draw_after_a_stopped_render_loads_the_model_again() {
     let (render, _rx) = draw(&driver);
     tokio::time::sleep(Duration::from_secs(40)).await;
     leave(render).await;
-    tokio::time::sleep(Duration::from_secs(1)).await;
+    tokio::time::sleep(PAST_THE_BOUND).await;
     assert_eq!(host.inflight(), None, "the image model is not loaded");
     assert_eq!(host.admits.load(Ordering::SeqCst), 1);
 
@@ -380,9 +398,9 @@ async fn the_next_draw_after_a_stopped_render_loads_the_model_again() {
 }
 
 /// A draw admitted while the render ahead of it drew holds a lease on the
-/// model that render's reader then retired: when its turn comes it is
-/// admitted again, loads the model afresh and draws, and nothing is sent to
-/// the server that was stopped.
+/// model that render, its job never stopping, then retired: when its turn
+/// comes it is admitted again, loads the model afresh and draws, and
+/// nothing is sent to the server that was stopped.
 #[tokio::test(start_paused = true)]
 async fn a_draw_waiting_behind_a_stopped_render_is_admitted_again() {
     let jobs = Arc::new(Timeline::new(flux_like()).cancelled_with(CancelOutcome::Running));
@@ -395,7 +413,7 @@ async fn a_draw_waiting_behind_a_stopped_render_is_admitted_again() {
     assert_eq!(host.inflight(), Some(2), "both hold a lease");
 
     leave(first).await;
-    tokio::time::sleep(Duration::from_secs(3)).await;
+    tokio::time::sleep(PAST_THE_BOUND + Duration::from_secs(2)).await;
     assert_eq!(host.admits.load(Ordering::SeqCst), 3, "admitted again");
     assert_eq!(host.inflight(), Some(1), "loaded again, with its request");
 
@@ -437,7 +455,7 @@ async fn a_draw_admitted_again_takes_no_request_from_a_newcomer() {
     *host.arriving.lock().unwrap() = Some(resident(7, "embedder"));
 
     leave(first).await;
-    tokio::time::sleep(Duration::from_secs(1)).await;
+    tokio::time::sleep(PAST_THE_BOUND).await;
 
     assert_eq!(
         log(&host),
@@ -531,9 +549,9 @@ async fn a_reader_that_leaves_the_line_behind_a_chat_kills_nothing() {
 
 /// A cancel `sd-server` does not answer is waited for [`CANCEL_WAIT`] and
 /// no longer, and one that fails is not waited for at all: either way the
-/// job is taken to be generating and the render is retired. A person's Stop
-/// on the model in that wait finds a render to ask, and none once it is
-/// retired.
+/// render is retired there and then, with no wait for the job and with no
+/// Stop asked of its model. Until then the render keeps its lease; once it
+/// is retired a person's Stop finds no render to ask.
 #[tokio::test(start_paused = true)]
 async fn a_cancel_that_is_not_answered_or_fails_retires_the_render() {
     let silent = Timeline {
@@ -555,7 +573,7 @@ async fn a_cancel_that_is_not_answered_or_fails_retires_the_render() {
         if !waits.is_zero() {
             tokio::time::sleep(waits.saturating_sub(Duration::from_millis(100))).await;
             assert!(log(&host).is_empty(), "still waiting for the answer");
-            assert!(host.queue.ask_render_stop(SDXL_ID), "a render holds it");
+            assert_eq!(host.inflight(), Some(1), "the render keeps its lease");
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
         assert_eq!(cancels(&jobs), 1);
@@ -563,3 +581,6 @@ async fn a_cancel_that_is_not_answered_or_fails_retires_the_render() {
         assert!(!host.queue.ask_render_stop(SDXL_ID), "no render is left");
     }
 }
+
+#[path = "job_wind_down_tests.rs"]
+mod wind_down;

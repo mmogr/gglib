@@ -112,10 +112,10 @@
     "adr": "0018",
     "paths": ["crates/gglib-core/src/domain/image_family.rs", "crates/gglib-runtime/src/sd/server"],
     "upstream": {
-      "paths": ["examples/server/model_catalog.cpp", "examples/server/model_catalog.h", "examples/server/routes_models.cpp", "examples/server/recipes/", "examples/server/routes_openai.cpp", "src/api/generation_program.cpp", "src/api/templates/"],
-      "headings": ["## Model management", "### Recipe feature declarations", "### User recipe format", "#### `POST /v1/images/generations`"],
-      "ids": ["route:/v1/images", "route:/sdcpp/v1/models"],
-      "phrases": ["recipe", "preset", "idempotent", "model load", "resolution", "dimension", "width", "height", "hires", "steps", "cfg", "size constraint", "multiple of"]
+      "paths": ["examples/server/model_catalog.cpp", "examples/server/model_catalog.h", "examples/server/routes_models.cpp", "examples/server/recipes/", "examples/server/routes_openai.cpp", "examples/server/routes_sdcpp.cpp", "examples/server/async_jobs.cpp", "examples/server/async_jobs.h", "src/api/generation.cpp", "src/api/generation_program.cpp", "src/api/templates/"],
+      "headings": ["## Model management", "### Recipe feature declarations", "### User recipe format", "#### `POST /v1/images/generations`", "#### `POST /sdcpp/v1/jobs/{id}/cancel`"],
+      "ids": ["route:/v1/images", "route:/sdcpp/v1/models", "route:/sdcpp/v1/jobs"],
+      "phrases": ["recipe", "preset", "idempotent", "model load", "resolution", "dimension", "width", "height", "hires", "steps", "cfg", "size constraint", "multiple of", "cancel"]
     },
     "readings": []
   }
