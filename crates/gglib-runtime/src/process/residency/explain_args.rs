@@ -3,7 +3,7 @@
 //! flag.
 //!
 //! The arguments come from the same token list the spawn runs
-//! (`command::launch_tokens`, `sd::sd_server_args`), so a flag cannot be
+//! (`command::launch_tokens`, `sd::sd_server_tokens`), so a flag cannot be
 //! explained that would not be sent, nor sent unexplained: a token this
 //! table does not know fails the plan's tests. The reasons are the one
 //! place these sentences are written; `gglib model explain` prints them
@@ -192,19 +192,13 @@ fn llama_why(flag: &str, resolved: &LlamaResolutions, request: &LaunchRequest) -
     }
 }
 
-/// `sd-server`'s arguments for `config`, with the port still to be taken
-/// (spelled `0`, as llama-server's is), each with the decision behind it.
-/// Every sd-server flag takes a value.
+/// sd-server's arguments for `config`, as the spawn would give them with
+/// the port still to be taken (spelled `0`, as llama-server's is), each
+/// with the decision behind it.
 pub(super) fn sd_args(config: &SdServerConfig) -> Vec<LaunchArg> {
-    let tokens = crate::sd::sd_server_args(config, ANY_FREE_PORT);
-    tokens
-        .chunks(2)
-        .map(|pair| {
-            let flag = pair[0].to_string_lossy().into_owned();
-            let value = pair.get(1);
-            let why = sd_why(&flag);
-            arg(&flag, value, why)
-        })
+    crate::sd::sd_server_tokens(config, ANY_FREE_PORT)
+        .iter()
+        .map(|token| arg(&token.flag, token.value.as_ref(), sd_why(&token.flag)))
         .collect()
 }
 
@@ -231,6 +225,11 @@ fn sd_why(flag: &str) -> Why {
             "recipe",
             Gglib,
             "the family's recipe, read off the weights' name",
+        ),
+        "--disable-image-metadata" => why(
+            "metadata",
+            Gglib,
+            "a picture carries only the picture: no prompt, no seed, no path of a file here",
         ),
         other => why(
             "unexplained",
