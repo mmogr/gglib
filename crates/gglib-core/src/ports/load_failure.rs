@@ -67,6 +67,12 @@ pub enum LoadCause {
         /// The line of its output that says where it was.
         said: Option<String>,
     },
+    /// The server was ready, and says it cannot draw with the model's main
+    /// file: sd-server, for a file cut short or not an image model.
+    CannotDraw {
+        /// The error line of its output that says why, when it printed one.
+        said: Option<String>,
+    },
 }
 
 impl LoadFailure {
@@ -123,6 +129,10 @@ impl LoadFailure {
             LoadCause::NotReady { waited_secs, .. } => format!(
                 "{server} was not ready within {waited_secs} s of starting to load {model} on the hub"
             ),
+            LoadCause::CannotDraw { .. } => format!(
+                "{server} started for {model} on the hub but cannot draw with its main file: it \
+                 may be cut short, or not an image model"
+            ),
         }
     }
 }
@@ -173,6 +183,16 @@ impl fmt::Display for LoadFailure {
                 } else {
                     f.write_str(", and printed nothing")?;
                 }
+            }
+            // A file it cannot draw with is the model's fault, not its
+            // context's.
+            LoadCause::CannotDraw { said } => {
+                write!(
+                    f,
+                    "{server} started for {model} but cannot draw with its main file: it may be \
+                     cut short, or not an image model"
+                )?;
+                return printed(f, said.as_deref());
             }
         }
         if let Some(context) = self.fitted_context {
