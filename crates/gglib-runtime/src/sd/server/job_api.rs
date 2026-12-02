@@ -1,7 +1,7 @@
 //! `sd-server`'s async job API, as the image driver uses it: submit a render,
 //! read its state, ask it to stop.
 //!
-//! stable-diffusion.cpp 228c707 (`examples/server`): `POST
+//! stable-diffusion.cpp master-1141 (e637c7b), `examples/server`: `POST
 //! /sdcpp/v1/img_gen` (which reads `init_image`, `mask_image`, `strength`
 //! and `sample_params.sample_steps` beside a render's own fields, each a
 //! base64 image or a number, per its `api.md`) answers 202 with the job's `id` (400 for a request it
@@ -13,8 +13,14 @@
 //! `result.images[{index, b64_json}]` once completed and `error {code,
 //! message}` once failed, with `progress.stage` the stage it was at
 //! (`loading` while it loads the model), and 404, or 410 once the job outlived its time to
-//! live; `POST /sdcpp/v1/jobs/{id}/cancel` answers 200 for a queued or
-//! finished job and 409 for a generating one, which it cannot interrupt.
+//! live; `POST /sdcpp/v1/jobs/{id}/cancel` answers 200 with the job as a read
+//! of it does (a completed job's images included): a queued job is
+//! `cancelled` there and then, a finished one is as it was, and one that is
+//! drawing is still `generating`, with `cancel_requested` set, and ends as
+//! `cancelled` once it reaches the end of the step or of the decode it is
+//! in. Measured on Z-Image-Turbo at 1024x1024, that was 2.7 to 11.4 s after
+//! the answer, a whole step being 11.4 s. It answers 409 only for a queued
+//! job that left the queue as the cancel arrived, which it has not marked.
 //!
 //! [`SdJobs`] is the seam the driver's tests replace with a script; the HTTP
 //! client here is the only implementation outside tests.
@@ -113,7 +119,9 @@ pub(crate) enum JobState {
 pub(crate) enum CancelOutcome {
     /// The job is over: it was queued and is now cancelled, or had finished.
     Over,
-    /// The job is generating and runs on to its end (409).
+    /// The job is not over. One that is drawing was asked to stop and ends
+    /// later; one that had just left the queue was not asked (409). So is
+    /// read an answer that names no status.
     Running,
     /// sd-server no longer knows the job.
     Gone,
@@ -127,7 +135,7 @@ pub(crate) trait SdJobs: Send + Sync + std::fmt::Debug {
     async fn submit(&self, base_url: &str, body: &ImgGenBody) -> Result<String, String>;
     /// Read a job's state.
     async fn poll(&self, base_url: &str, id: &str) -> Result<JobState, String>;
-    /// Ask the server to stop a job.
+    /// Ask the server to stop a job; asking again is how its end is read.
     async fn cancel(&self, base_url: &str, id: &str) -> Result<CancelOutcome, String>;
 }
 
@@ -225,6 +233,21 @@ impl Job {
     }
 }
 
+/// What a cancel's 2xx answer says of the job: over only when its `status`
+/// is one a job ends in.
+fn cancel_outcome(body: &str) -> CancelOutcome {
+    #[derive(Deserialize)]
+    struct Answer {
+        status: String,
+    }
+    match serde_json::from_str::<Answer>(body) {
+        Ok(answer) if matches!(answer.status.as_str(), "completed" | "failed" | "cancelled") => {
+            CancelOutcome::Over
+        }
+        _ => CancelOutcome::Running,
+    }
+}
+
 /// sd-server's words from a refusal body: `error`, then `message` after it
 /// when there is one, else the body itself.
 pub(crate) fn refusal_words(status: u16, body: &str) -> String {
@@ -297,7 +320,11 @@ impl SdJobs for HttpSdJobs {
         match response.status().as_u16() {
             409 => Ok(CancelOutcome::Running),
             404 | 410 => Ok(CancelOutcome::Gone),
-            s if (200..300).contains(&s) => Ok(CancelOutcome::Over),
+            s if (200..300).contains(&s) => response
+                .text()
+                .await
+                .map(|body| cancel_outcome(&body))
+                .map_err(|e| e.to_string()),
             s => Err(refusal_words(s, &response.text().await.unwrap_or_default())),
         }
     }

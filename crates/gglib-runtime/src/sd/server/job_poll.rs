@@ -12,9 +12,11 @@
 //!
 //! Dropped before its job ends, a render nobody reads any more is stopped
 //! ([`leave`]). `sd-server` is asked to cancel the job: a queued one stops
-//! there and the turn ends with nothing killed. A generating one cannot be
-//! cancelled (409), so the render is retired at once, in that same order,
-//! and the next request for the image model loads it again.
+//! there and the turn ends with nothing killed. One that is drawing stops
+//! at the end of the step it is in, so the turn is kept until `sd-server`
+//! says the job is over, and the model stays loaded. Only a job still
+//! running after [`STOP_WAIT`] is retired, in that same order, and the next
+//! request for the image model then loads it again.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -30,9 +32,19 @@ use tracing::{debug, info, warn};
 use super::job::{JobTiming, RenderHost, Report};
 use super::job_api::{CancelOutcome, JobPreview, JobState, SdJobs};
 
-/// How long a render nobody reads waits for `sd-server`'s answer to its
-/// cancel before it is retired as one that is generating.
+/// How long a render nobody reads waits for `sd-server`'s answer to a
+/// cancel before it is retired.
 pub(crate) const CANCEL_WAIT: Duration = Duration::from_secs(5);
+
+/// How long a job that is drawing is given to end once `sd-server` took its
+/// cancel, before the render is retired. A cancel takes effect at the end
+/// of the step the job is in: 11.4 s at most for Z-Image-Turbo at
+/// 1024x1024 on an M4 Max. A model whose step is longer than this is
+/// killed and loaded again, as every stopped render was before
+/// `sd-server` could interrupt one. Shorter than the 20 s a Stop of the
+/// image model waits for its render
+/// ([`RENDER_STOP_WAIT`](crate::process::residency::RENDER_STOP_WAIT)).
+pub(crate) const STOP_WAIT: Duration = Duration::from_secs(15);
 
 /// A submitted job: the server it runs on and its id there.
 #[derive(Debug, Clone)]
@@ -222,6 +234,7 @@ impl Drop for Render {
             Arc::clone(&self.jobs),
             Arc::clone(&self.host),
             self.model_id,
+            self.watch.timing.poll,
         ));
     }
 }
@@ -230,26 +243,48 @@ impl Drop for Render {
 /// render's, and with it the image model's lease; this task is the only one
 /// that holds it, so the render is stopped once.
 ///
-/// `sd-server` is asked to cancel the job. One it had not started, had
-/// finished or no longer knows is over, and the turn ends here with the
-/// model left loaded. One that is generating is refused (409) and would run
-/// to its end with the GPU held, so the render is retired
-/// ([`RenderHost::retire`]): the server killed, then the lease released and
-/// the slot emptied, then the turn ended. A cancel that fails, or is not
-/// answered within [`CANCEL_WAIT`], is read as a job that is generating.
+/// `sd-server` is asked to cancel the job, and asked again every `poll`
+/// while it answers that the job is not over: a job that is drawing ends at
+/// the end of the step it is in, and until then it holds the GPU, so the
+/// turn is kept. One it had not started, has ended or no longer knows is
+/// over, and the turn ends here with the model left loaded.
+///
+/// The render is retired ([`RenderHost::retire`]: the server killed, then
+/// the lease released and the slot emptied, then the turn ended) when the
+/// job is still not over [`STOP_WAIT`] after the first cancel, when a
+/// person asked to stop its model meanwhile, and at once when a cancel
+/// fails or is not answered within [`CANCEL_WAIT`].
 async fn leave(
     turn: GenerationTurn,
     job: Job,
     jobs: Arc<dyn SdJobs>,
     host: Arc<dyn RenderHost>,
     model_id: u32,
+    poll: Duration,
 ) {
-    let cancel = jobs.cancel(&job.base_url, &job.id);
-    match tokio::time::timeout(CANCEL_WAIT, cancel).await {
-        Ok(Ok(CancelOutcome::Over | CancelOutcome::Gone)) => return,
-        Ok(Ok(CancelOutcome::Running)) => {}
-        Ok(Err(e)) => debug!(job = %job.id, error = %e, "could not cancel the render"),
-        Err(_) => debug!(job = %job.id, "sd-server did not answer the cancel"),
+    let left = Instant::now();
+    let give_up = left + STOP_WAIT;
+    loop {
+        let cancel = jobs.cancel(&job.base_url, &job.id);
+        match tokio::time::timeout(CANCEL_WAIT, cancel).await {
+            Ok(Ok(CancelOutcome::Over | CancelOutcome::Gone)) => {
+                info!(job = %job.id, waited = ?left.elapsed(), "nobody reads the render any more; its job is over");
+                return;
+            }
+            Ok(Ok(CancelOutcome::Running)) => {}
+            Ok(Err(e)) => {
+                debug!(job = %job.id, error = %e, "could not cancel the render");
+                break;
+            }
+            Err(_) => {
+                debug!(job = %job.id, "sd-server did not answer the cancel");
+                break;
+            }
+        }
+        if host.stop_asked(model_id) || Instant::now() >= give_up {
+            break;
+        }
+        tokio::time::sleep(poll).await;
     }
     info!(job = %job.id, "nobody reads the render any more; retiring it");
     host.retire(turn, model_id).await;

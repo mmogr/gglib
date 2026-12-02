@@ -198,16 +198,42 @@ async fn a_failed_job_carries_its_stage() {
     );
 }
 
-/// A cancel of a generating job is a 409: the job runs on.
+/// What sd-server master-1141 answered a cancel sent four seconds into a
+/// sampling step of a Z-Image-Turbo draw, with the preview frame's 63,020
+/// characters cut to four. The job was read as `cancelled` 7.07 s later.
+const CANCEL_OF_A_DRAWING_JOB: &str = r#"{"cancel_requested":true,"completed":null,"created":1796207008251,"error":null,"id":"job_1a23647d9fb_00000002","kind":"img_gen","preview":{"b64_json":"iVBO","pass":1,"step":3,"total_steps":8},"progress":{"completed":3,"detail":"","elapsed_ms":39970,"pass":1,"stage":"sampling","stage_elapsed_ms":27443,"total":8,"unit":"steps"},"queue_position":0,"result":null,"started":1796207008251,"status":"generating"}"#;
+
+/// What it answered a second cancel of a job it had cancelled, whole.
+const CANCEL_OF_A_CANCELLED_JOB: &str = r#"{"cancel_requested":true,"completed":1796207325673,"created":1796207223648,"error":{"code":"cancelled","message":"job cancelled by client"},"id":"job_1a2364b2360_00000006","kind":"img_gen","progress":{"completed":null,"detail":"","elapsed_ms":102025,"pass":1,"stage":"vae_decode","stage_elapsed_ms":7689,"total":null,"unit":null},"queue_position":0,"result":null,"started":1796207223648,"status":"cancelled"}"#;
+
+/// A cancel is over only when its answer says the job ended. sd-server
+/// answers 200 to the cancel of a job that is drawing, with the job still
+/// `generating`: that job runs on. So does one whose answer names no
+/// status, and a queued job that left the queue as the cancel arrived (409).
 #[tokio::test]
 async fn a_cancel_says_whether_the_job_runs_on() {
-    for (status, outcome) in [
-        (200, CancelOutcome::Over),
-        (409, CancelOutcome::Running),
-        (410, CancelOutcome::Gone),
+    for (status, answer, outcome) in [
+        (200, CANCEL_OF_A_DRAWING_JOB, CancelOutcome::Running),
+        (200, CANCEL_OF_A_CANCELLED_JOB, CancelOutcome::Over),
+        (200, r#"{"status":"completed"}"#, CancelOutcome::Over),
+        (200, r#"{"status":"failed"}"#, CancelOutcome::Over),
+        (200, r#"{"status":"queued"}"#, CancelOutcome::Running),
+        (200, "{}", CancelOutcome::Running),
+        (200, "not json", CancelOutcome::Running),
+        (
+            409,
+            r#"{"error":"job queue state changed before cancellation"}"#,
+            CancelOutcome::Running,
+        ),
+        (404, r#"{"error":"job not found"}"#, CancelOutcome::Gone),
+        (410, r#"{"error":"job expired"}"#, CancelOutcome::Gone),
     ] {
-        let (fake, jobs, base) = served(script(vec![ok("{}")], (status, "{}".to_owned()))).await;
-        assert_eq!(jobs.cancel(&base, "job_1").await.unwrap(), outcome);
+        let (fake, jobs, base) = served(script(vec![ok("{}")], (status, answer.to_owned()))).await;
+        assert_eq!(
+            jobs.cancel(&base, "job_1").await.unwrap(),
+            outcome,
+            "{status} {answer}"
+        );
         assert_eq!(fake.cancelled(), ["/sdcpp/v1/jobs/job_1/cancel"]);
     }
 }

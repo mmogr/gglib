@@ -9,16 +9,18 @@
 //! (`job_poll.rs`): nothing reports a step until the first one finishes,
 //! about 40 s into a Flux render, so the stage is Loading until then.
 //!
-//! `sd-server` cannot interrupt a generating job, so a render nobody waits
-//! for is stopped by stopping its server. A request dropped part way (a run
-//! cancelled, a client that left) asks `sd-server` to cancel the job; a job
-//! that is generating is retired at once: the server stopped, the lease
-//! settled with the slot it was counted in, the turn ended. The next request
-//! for the image model loads it again, and so does one that was admitted to
-//! it before it was retired: it is admitted once more when its turn comes
-//! and the model is no longer loaded. That holds from the moment the job is
-//! submitted: the submission runs in its own task, so a request dropped
-//! during it still ends in a render that is cancelled or retired.
+//! A request dropped part way (a run cancelled, a client that left) asks
+//! `sd-server` to cancel the job. A job that is drawing stops at the end of
+//! the step it is in, so the render keeps its turn until `sd-server` says
+//! the job is over, and the model stays loaded for the next picture. A job
+//! still running fifteen seconds on is retired: the server stopped, the
+//! lease settled with the slot it was counted in, the turn ended. The next
+//! request for the image model then loads it again, and so does one that
+//! was admitted to it before it was retired: it is admitted once more when
+//! its turn comes and the model is no longer loaded. That holds from the
+//! moment the job is submitted: the submission runs in its own task, so a
+//! request dropped during it still ends in a render that is cancelled or
+//! retired.
 //!
 //! A request that carries a picture is drawn from it (`source.rs`): the
 //! body carries the picture, the mask and the strength, and each result is
@@ -200,7 +202,7 @@ impl SdImageDriver {
     /// submitted does not drop the submission with it. `sd-server` may have
     /// taken the job by then, so the task finishes the submission and drops
     /// the render it would have handed back, which cancels the job or, when
-    /// it is generating, retires the render, as a render dropped any later
+    /// it does not stop, retires the render, as a render dropped any later
     /// does. Until then the task keeps the turn, and with it the lease.
     async fn submit(
         &self,

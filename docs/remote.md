@@ -924,10 +924,11 @@ key is offered no image tool. A desktop that cannot draw refuses the turn,
 answers 404 there, which would refuse a body with a key it does not know.
 Cancelling the run while the picture is drawn (`POST
 /v1/gglib/runs/{id}/cancel`, a device's Stop) stops the render on the desktop:
-`sd-server` cannot interrupt a job that is generating, so the desktop stops
-`sd-server`, the chats that waited behind the render go on, and the next
-picture loads the image model again. The run ends `cancelled`, as any
-cancelled run does.
+`sd-server` ends the job at the end of the step it is drawing, the chats
+that waited behind the render go on then, and the image model stays loaded
+for the next picture. A job that has not ended after fifteen seconds has
+its `sd-server` stopped, and the next picture loads the model again. The
+run ends `cancelled`, as any cancelled run does.
 
 On the turns after a picture, a chat model that reads images is shown the
 most recent one: the desktop sends it with the message that followed it,

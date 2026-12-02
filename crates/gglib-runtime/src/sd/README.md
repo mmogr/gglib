@@ -138,17 +138,19 @@ is white; the result is then pasted over the picture, since sd-server does
 not hand back the rest as it was: sd-server's pixels on the white, the
 picture's own more than 16 pixels from it, a blend between.
 
-sd-server cannot interrupt a generating job (cancel answers 409), so a
-render nobody waits for is stopped by stopping sd-server. A render dropped
-part way (a run cancelled, Ctrl-C in `gglib draw`, a client that left)
-asks sd-server to cancel its job. A job still queued there, finished or
-forgotten is over: the turn and the lease go and the model stays loaded. A
-job that is generating is retired at once through
-`ProcessManager::retire_render`: its server stopped, its lease released and
-slot emptied, then its turn ended, so whatever waited for the GPU goes, and
-the next request for the image model loads it again. A cancel that fails,
-or is not answered within `CANCEL_WAIT` (5 seconds), is read as a job that
-is generating. The submission runs in a task of its own, so all of this
+A render dropped part way (a run cancelled, Ctrl-C in `gglib draw`, a
+client that left) asks sd-server to cancel its job. A job still queued
+there, finished or forgotten is over: the turn and the lease go and the
+model stays loaded. A job that is drawing answers that it is still
+generating and stops at the end of the step it is in, so the render keeps
+its turn and asks again each second until the job is over; nothing is
+killed and the model stays loaded. A job still not over after `STOP_WAIT`
+(15 seconds) is retired through `ProcessManager::retire_render`: its server
+stopped, its lease released and slot emptied, then its turn ended, so
+whatever waited for the GPU goes, and the next request for the image model
+loads it again. So is one whose model a person stops meanwhile, and one
+whose cancel fails or is not answered within `CANCEL_WAIT` (5 seconds). The
+submission runs in a task of its own, so all of this
 holds for a request dropped while its job is being submitted. A request
 dropped while it only waits for the model or for its turn leaves the line
 and stops nothing. A render with no new step for `IMAGE_STALL` (3 minutes,
