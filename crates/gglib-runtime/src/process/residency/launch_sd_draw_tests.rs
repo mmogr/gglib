@@ -145,7 +145,7 @@ async fn an_sd_server_that_cannot_draw_with_its_model_fails_the_launch() {
         stopped(&core, CANNOT_ID).await,
         "the server was left running"
     );
-    assert!(set.queue().slot(1).is_none(), "the slot is free again");
+    assert!(!set.queue().is_loading(), "the slot is free again");
 }
 
 /// A chat model's GGUF as the main file: sd-server printed no error, so

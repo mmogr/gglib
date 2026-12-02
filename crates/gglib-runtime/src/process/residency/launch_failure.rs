@@ -96,9 +96,14 @@ pub(in crate::process::residency) async fn cannot_draw(
 ) -> Option<LoadCause> {
     match ask_can_draw(port).await {
         CanDraw::Yes => None,
-        CanDraw::No => Some(LoadCause::CannotDraw {
-            said: output.said_error(),
-        }),
+        CanDraw::No => {
+            // sd-server prints why while it answers, and its output is read
+            // by another task: the line may not be in the tail yet.
+            output.settled(SETTLE_WAIT).await;
+            Some(LoadCause::CannotDraw {
+                said: output.said_error(),
+            })
+        }
         CanDraw::Unknown(reason) => {
             warn!(port, %reason, "could not ask sd-server whether it can draw; launching as ready");
             None
