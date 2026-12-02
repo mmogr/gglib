@@ -8,7 +8,9 @@ mod job_poll;
 mod source;
 mod spawn;
 
+#[cfg(test)]
 pub(crate) use args::sd_server_args;
+pub(crate) use args::sd_server_tokens;
 pub use config::SdServerConfig;
 pub use job::{IMAGE_JOB_DEADLINE, IMAGE_STALL, POLL, SdImageDriver};
 

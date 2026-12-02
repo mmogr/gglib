@@ -47,6 +47,7 @@ export const DECISION_LABELS: Readonly<Record<string, string | null>> = {
   runtime: 'Runtime',
   slot: 'Slot',
   recipe: null,
+  metadata: null,
   model: null,
   host: null,
   port: null,
