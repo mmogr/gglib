@@ -62,7 +62,7 @@ fn flux_loads_a_diffusion_model_with_its_vae_and_both_text_encoders() {
             "--diffusion-model M --vae V --clip_l C --t5xxl T \
              --listen-ip 127.0.0.1 --listen-port 9123 \
              --steps 4 --cfg-scale 1 --sampling-method euler --flash-attn off --conv-direct off \
-             --disable-image-metadata"
+             --disable-image-metadata --no-media-view"
         )
     );
 }
@@ -75,7 +75,7 @@ fn sdxl_loads_one_checkpoint_with_m() {
         words(
             "-m M --listen-ip 127.0.0.1 --listen-port 9123 \
              --steps 20 --cfg-scale 7 --sampling-method euler_a --flash-attn off --conv-direct off \
-             --disable-image-metadata"
+             --disable-image-metadata --no-media-view"
         )
     );
 }
@@ -95,7 +95,7 @@ fn qwen_image_loads_its_vae_and_language_model_with_flash_attention() {
             "--diffusion-model M --vae V --llm L \
              --listen-ip 127.0.0.1 --listen-port 9123 \
              --steps 20 --cfg-scale 6 --sampling-method euler --flash-attn on --conv-direct off \
-             --disable-image-metadata"
+             --disable-image-metadata --no-media-view"
         )
     );
 }
@@ -120,7 +120,7 @@ fn qwen_image_turbo_adds_its_sigma_preset_at_turbos_steps() {
              --listen-ip 127.0.0.1 --listen-port 9123 \
              --steps 8 --cfg-scale 1 --sampling-method euler --sigmas qwen-image-2.1-turbo \
              --flash-attn on --conv-direct off \
-             --disable-image-metadata"
+             --disable-image-metadata --no-media-view"
         )
     );
 }
@@ -144,7 +144,7 @@ fn z_image_loads_its_vae_and_language_model_at_turbos_steps() {
             "--diffusion-model z_image_turbo-Q8_0.gguf --vae V --llm L \
              --listen-ip 127.0.0.1 --listen-port 9123 \
              --steps 8 --cfg-scale 1 --sampling-method euler --flash-attn off,diffusion=on --conv-direct off \
-             --disable-image-metadata"
+             --disable-image-metadata --no-media-view"
         )
     );
 }
@@ -169,7 +169,7 @@ fn base_z_image_draws_at_bases_steps_with_its_linear_scale() {
              --listen-ip 127.0.0.1 --listen-port 9123 \
              --steps 28 --cfg-scale 5 --sampling-method euler --linear-scale 0.000244140625 \
              --flash-attn off,diffusion=on --conv-direct off \
-             --disable-image-metadata"
+             --disable-image-metadata --no-media-view"
         )
     );
 }
@@ -194,7 +194,7 @@ fn flux3_klein_loads_its_vae_and_language_model_at_16_steps() {
              --listen-ip 127.0.0.1 --listen-port 9123 \
              --steps 16 --cfg-scale 1 --sampling-method euler \
              --flash-attn off,diffusion=on --conv-direct off \
-             --disable-image-metadata"
+             --disable-image-metadata --no-media-view"
         )
     );
 }
@@ -219,7 +219,7 @@ fn flux2_klein_loads_its_vae_and_language_model_at_4_steps() {
              --listen-ip 127.0.0.1 --listen-port 9123 \
              --steps 4 --cfg-scale 1 --sampling-method euler \
              --flash-attn off,diffusion=on --conv-direct off \
-             --disable-image-metadata"
+             --disable-image-metadata --no-media-view"
         )
     );
 }

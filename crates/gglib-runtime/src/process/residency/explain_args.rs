@@ -231,6 +231,11 @@ fn sd_why(flag: &str) -> Why {
             Gglib,
             "a picture carries only the picture: no prompt, no seed, no path of a file here",
         ),
+        "--no-media-view" => why(
+            "host",
+            Gglib,
+            "sd-server serves no file from its folder; a picture comes in its job's answer",
+        ),
         other => why(
             "unexplained",
             Gglib,

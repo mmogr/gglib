@@ -58,7 +58,10 @@ for the rest),
 `--conv-direct off`, and `--disable-image-metadata`, so a picture carries
 only the picture: sd-server writes no prompt, seed or path of a model file
 into it, and the copy of them in a job's JSON (`generation_info`) is not
-read. The variant is read from the main file's name
+read; and `--no-media-view`, which turns off sd-server's route that serves
+files from `input`, `output` and `assets` under its working directory
+(`GET /sdcpp/v1/view`): gglib reads a picture from its job's answer and
+calls no such route. The variant is read from the main file's name
 (`ImageFamily::sampling`): "turbo" in it, in any case, makes a Qwen-Image
 2.1 file Turbo (`--sigmas qwen-image-2.1-turbo`, 8 steps, guidance 1) and a
 Z-Image file Turbo (8 steps, guidance 1); a Z-Image file without it is base
