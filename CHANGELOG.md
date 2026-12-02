@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.41.0-rc.5](https://github.com/mmogr/gglib/compare/v0.41.0-rc.4...v0.41.0-rc.5) (2026-12-02)
+
+
+### Internal
+
+* **deps:** bump @types/react from 19.3.0 to 19.3.3 in the react group ([#2293](https://github.com/mmogr/gglib/issues/2293)) ([0028d6c](https://github.com/mmogr/gglib/commit/0028d6cc9779d80f5dd01e8af12dad45b42292a2))
+* **deps:** bump the npm-compatible group with 4 updates ([#2295](https://github.com/mmogr/gglib/issues/2295)) ([e332597](https://github.com/mmogr/gglib/commit/e33259703d29a1a1d79ee1c2edb6957ba6147ec5))
+* **deps:** bump typescript-eslint ([#2294](https://github.com/mmogr/gglib/issues/2294)) ([8294330](https://github.com/mmogr/gglib/commit/82943301144edd8f6d330a05d5d075c98fa3b248))
+* **deps:** move stable-diffusion.cpp's pin from master-1106-532d2c1 to master-1141-e637c7b ([#2259](https://github.com/mmogr/gglib/issues/2259)) ([473989d](https://github.com/mmogr/gglib/commit/473989dfc315004d4b16eebf1fd82f8a697fb805))
+
 ## [0.41.0-rc.4](https://github.com/mmogr/gglib/compare/v0.41.0-rc.3...v0.41.0-rc.4) (2026-12-01)
 
 
