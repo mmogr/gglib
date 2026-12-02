@@ -25,12 +25,15 @@ pub(crate) struct Token {
 /// and `port`, then the variant's steps, guidance scale and sampler (the
 /// variant read from the main file's name, [`ImageFamily::sampling`]), its
 /// `--sigmas` preset and its `--linear-scale` when it has them,
-/// `--flash-attn` with the recipe's mode, `--conv-direct off`, and
-/// `--disable-image-metadata`. The first two are given though
-/// stable-diffusion.cpp defaults them to `auto`: that default came with
-/// master-995, and no recipe has drawn with it. The last keeps sd-server
-/// from writing the generation program into each picture, which at
-/// master-1141 holds the full paths of the model's files.
+/// `--flash-attn` with the recipe's mode, `--conv-direct off`,
+/// `--disable-image-metadata` and `--no-media-view`. The first two are
+/// given though stable-diffusion.cpp defaults them to `auto`: that default
+/// came with master-995, and no recipe has drawn with it. The third keeps
+/// sd-server from writing the generation program into each picture, which
+/// at master-1141 holds the full paths of the model's files. The last
+/// turns off the route that serves files from `input`, `output` and
+/// `assets` under sd-server's working directory: a picture is read from
+/// its job's answer, so nothing calls that route.
 ///
 /// The one list the spawn and `gglib model explain` both read, so the
 /// command a plan shows is the command a launch runs.
@@ -79,10 +82,12 @@ pub(crate) fn sd_server_tokens(
     }
     flag("--flash-attn", recipe.flash_attention.mode().into());
     flag("--conv-direct", "off".into());
-    tokens.push(Token {
-        flag: "--disable-image-metadata".to_owned(),
-        value: None,
-    });
+    for bare in ["--disable-image-metadata", "--no-media-view"] {
+        tokens.push(Token {
+            flag: bare.to_owned(),
+            value: None,
+        });
+    }
     tokens
 }
 

@@ -117,6 +117,7 @@ async fn each_runtime_runs_its_own_binary() {
         "--conv-direct",
         "off",
         "--disable-image-metadata",
+        "--no-media-view",
     ]
     .iter()
     .map(|s| (*s).to_owned())
