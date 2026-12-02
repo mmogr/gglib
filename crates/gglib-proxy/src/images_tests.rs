@@ -18,7 +18,7 @@ use gglib_core::ports::{
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
-use super::generations;
+use super::{Reader, generations};
 
 /// Sends its reports, then answers its result; keeps every request.
 #[derive(Debug)]
@@ -94,9 +94,19 @@ fn render(passes: u32) -> Vec<ImageProgress> {
     reports
 }
 
+/// A request at the endpoint's door.
 async fn post(port: Option<Arc<Scripted>>, body: &Value) -> (StatusCode, String) {
+    post_as(port, body, Reader::Elsewhere).await
+}
+
+/// A request at the door `reader` reads the answer of.
+async fn post_as(
+    port: Option<Arc<Scripted>>,
+    body: &Value,
+    reader: Reader,
+) -> (StatusCode, String) {
     let port = port.map(|p| p as Arc<dyn ImageGenerationPort>);
-    let response = generations(port, Bytes::from(body.to_string())).await;
+    let response = generations(port, Bytes::from(body.to_string()), reader).await;
     let status = response.status();
     let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
         .await
@@ -390,6 +400,63 @@ async fn a_failure_partway_ends_the_stream_with_its_error() {
     assert!(!all.iter().any(|(n, _)| n == "image_generation.completed"));
 }
 
+/// What sd-server master-1141 said of a file it could not use as the VAE,
+/// with a path in the place of the one it named.
+const SD_WORDS: &str =
+    "line 40, column 11: cannot load component from '/Users/someone/models/vae.gguf'";
+
+/// The `error` object a failed draw was answered with: a response's body,
+/// or a stream's last event.
+fn error_of(status: StatusCode, text: &str, stream: bool) -> Value {
+    if stream {
+        assert_eq!(status, StatusCode::OK, "the stream had started");
+        let all = events(text);
+        let (name, data) = all.last().expect("an event");
+        assert_eq!(name, "error");
+        return data["error"].clone();
+    }
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    serde_json::from_str::<Value>(text).unwrap()["error"].clone()
+}
+
+/// A draw the image runtime failed is answered at the endpoint with the
+/// kind of failure and none of the runtime's words, which can name a file
+/// by its full path: in a response's body and in a stream's last event.
+/// The daemon's own door answers the whole sentence. The code is the same
+/// at both.
+#[tokio::test]
+async fn a_failed_draws_words_stay_on_the_machine_that_drew() {
+    let failures = [
+        ImageError::Failed {
+            message: SD_WORDS.to_owned(),
+        },
+        ImageError::NotLoaded {
+            message: SD_WORDS.to_owned(),
+        },
+    ];
+    for failure in failures {
+        for stream in [false, true] {
+            let body = json!({"prompt": "a", "stream": stream});
+            let driver = || Some(Scripted::new(Vec::new(), Err(failure.clone())));
+
+            let (status, text) = post_as(driver(), &body, Reader::Elsewhere).await;
+            let elsewhere = error_of(status, &text, stream);
+            let said = elsewhere["message"].as_str().unwrap();
+            assert_eq!(said, failure.remote_sentence(), "stream {stream}");
+            for kept in ["/Users", "vae.gguf", "cannot load component", "line 40"] {
+                assert!(!said.contains(kept), "{said:?} holds {kept:?}");
+            }
+            assert_eq!(elsewhere["code"], "image_generation_failed");
+
+            let (status, text) = post_as(driver(), &body, Reader::ThisMachine).await;
+            let here = error_of(status, &text, stream);
+            assert_eq!(here["message"], failure.to_string(), "stream {stream}");
+            assert!(here["message"].as_str().unwrap().contains(SD_WORDS));
+            assert_eq!(here["code"], "image_generation_failed");
+        }
+    }
+}
+
 /// Partial images are spread across every pass, not each pass: one partial
 /// of a two-image render falls on the last step of the second pass.
 #[tokio::test]
@@ -422,6 +489,7 @@ async fn a_runtime_refusal_is_answered_as_the_proxy_answers_one() {
     let response = generations(
         Some(port as Arc<dyn ImageGenerationPort>),
         Bytes::from(r#"{"prompt":"a"}"#),
+        Reader::Elsewhere,
     )
     .await;
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
@@ -448,7 +516,7 @@ fn an_availability_refusal_carries_this_routes_code() {
             reason: "no image model".to_owned(),
         },
     ] {
-        let route = super::refusal_body(&error).error;
+        let route = super::refusal_body(&error, Reader::Elsewhere).error;
         let answer = drawing_refusal(&error);
         assert!(route.code.is_some(), "{error:?}");
         assert_eq!(answer.code, route.code, "{error:?}");

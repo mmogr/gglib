@@ -28,7 +28,12 @@ pub(crate) async fn generations(
     State(state): State<AppState>,
     body: Result<Bytes, BytesRejection>,
 ) -> Response {
-    gglib_proxy::images::generations_read(Some(Arc::clone(&state.images)), body).await
+    gglib_proxy::images::generations_read(
+        Some(Arc::clone(&state.images)),
+        body,
+        gglib_proxy::images::Reader::ThisMachine,
+    )
+    .await
 }
 
 /// Whether drawing is available, for the chat's model `far` and whether it

@@ -1,6 +1,7 @@
 //! `POST /v1/images/generations` on the real proxy: inside the bearer guard
 //! like every route a credential reaches, answered by the image driver the
-//! daemon hands the proxy, and refused as unavailable on a proxy with none.
+//! daemon hands the proxy, and refused as unavailable on a proxy with none. A
+//! draw the image runtime failed is answered without the runtime's words.
 //! `GET /v1/gglib/images/drawing` beside it: whether that driver can draw.
 
 use std::sync::Arc;
@@ -49,6 +50,33 @@ impl ImageGenerationPort for OneImage {
             model_id: chosen,
             ..gglib_core::contracts::http::images::DrawingAvailability::with("sdxl")
         }
+    }
+}
+
+/// What sd-server said of a file it could not use, with a path in it.
+const SD_WORDS: &str = "cannot load component from '/Users/someone/models/vae.gguf'";
+
+/// Fails every draw as the image runtime does, in [`SD_WORDS`].
+#[derive(Debug)]
+struct Fails;
+
+#[async_trait]
+impl ImageGenerationPort for Fails {
+    async fn generate(
+        &self,
+        _request: ImageRequest,
+        _progress: mpsc::Sender<ImageProgress>,
+    ) -> Result<ImageBatch, ImageError> {
+        Err(ImageError::NotLoaded {
+            message: SD_WORDS.to_owned(),
+        })
+    }
+
+    async fn drawing(
+        &self,
+        _chosen: Option<u32>,
+    ) -> gglib_core::contracts::http::images::DrawingAvailability {
+        gglib_core::contracts::http::images::DrawingAvailability::with("sdxl")
     }
 }
 
@@ -108,6 +136,46 @@ async fn a_proxy_with_no_driver_cannot_draw() {
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let body: Value = response.json().await.unwrap();
     assert_eq!(body["error"]["code"], "drawing_unavailable");
+    cancel.cancel();
+}
+
+/// The endpoint's clients can be another machine: a draw the image runtime
+/// failed is answered, as a response and as a stream's last event, with the
+/// kind of failure and its code, and nothing of what the runtime said.
+#[tokio::test]
+async fn a_failed_draw_is_answered_without_the_image_runtimes_words() {
+    let (base, cancel) = serve(Some(Arc::new(Fails))).await;
+    let post = |stream: bool| {
+        reqwest::Client::new()
+            .post(format!("{base}/v1/images/generations"))
+            .bearer_auth("secret123")
+            .json(&json!({"prompt": "a cat", "stream": stream}))
+            .send()
+    };
+
+    let refused = post(false).await.unwrap();
+    assert_eq!(refused.status(), StatusCode::BAD_GATEWAY);
+    let text = refused.text().await.unwrap();
+    let body: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(body["error"]["code"], "image_generation_failed");
+    assert_eq!(
+        body["error"]["message"],
+        "the image model could not be loaded on the hub"
+    );
+    assert!(
+        !text.contains("/Users") && !text.contains("cannot load"),
+        "{text}"
+    );
+
+    let streamed = post(true).await.unwrap();
+    assert_eq!(streamed.status(), StatusCode::OK);
+    let text = streamed.text().await.unwrap();
+    assert!(text.contains("event: error"), "{text}");
+    assert!(text.contains("image_generation_failed"), "{text}");
+    assert!(
+        !text.contains("/Users") && !text.contains("cannot load"),
+        "{text}"
+    );
     cancel.cancel();
 }
 

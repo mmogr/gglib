@@ -1,21 +1,83 @@
 //! `/api/images/generations` on the router a daemon builds: the proxy's
 //! handler over the daemon's own image driver. With nothing in the library,
 //! drawing is unavailable and says why, before anything queues.
-//! `/api/images/drawing` beside it says so before anything is sent.
+//! `/api/images/drawing` beside it says so before anything is sent. A draw
+//! the image runtime failed is answered here in the runtime's own words.
 //!
 //! That the route asks for the daemon's token is `daemon_token_door`'s
 //! sweep, which walks it with every other `/api` route.
 
 mod common;
 
+use std::sync::Arc;
+
+use async_trait::async_trait;
 use axum::body::Body;
 use axum::http::StatusCode;
 use http_body_util::BodyExt;
+use tokio::sync::mpsc;
 use tower::ServiceExt;
 
-use common::harness::test_app;
+use common::harness::{test_access, test_app, test_state};
 use common::origin::{HOST, authed};
 use gglib_core::CorsConfig;
+use gglib_core::contracts::http::images::DrawingAvailability;
+use gglib_core::ports::{ImageBatch, ImageError, ImageGenerationPort, ImageProgress, ImageRequest};
+
+/// What sd-server said of a file it could not use, with a path in it.
+const SD_WORDS: &str = "cannot load component from '/Users/someone/models/vae.gguf'";
+
+/// Fails every draw as the image runtime does, in [`SD_WORDS`].
+#[derive(Debug)]
+struct Fails;
+
+#[async_trait]
+impl ImageGenerationPort for Fails {
+    async fn generate(
+        &self,
+        _request: ImageRequest,
+        _progress: mpsc::Sender<ImageProgress>,
+    ) -> Result<ImageBatch, ImageError> {
+        Err(ImageError::NotLoaded {
+            message: SD_WORDS.to_owned(),
+        })
+    }
+
+    async fn drawing(&self, _chosen: Option<u32>) -> DrawingAvailability {
+        DrawingAvailability::with("sdxl")
+    }
+}
+
+/// The daemon's own door is this machine's: `gglib draw` here reads why
+/// the image runtime failed a draw in the runtime's own words, the file it
+/// names included, where the endpoint says only the kind of failure.
+#[tokio::test]
+async fn a_failed_draw_is_answered_in_the_image_runtimes_words() {
+    let mut state = Arc::into_inner(test_state().await).expect("the only holder");
+    state.images = Arc::new(Fails);
+    let app = gglib_axum::create_router(Arc::new(state), &CorsConfig::LocalOnly, test_access());
+    let response = app
+        .oneshot(
+            authed()
+                .method("POST")
+                .uri("/api/images/generations")
+                .header("host", HOST)
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"prompt":"a lighthouse"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = response.status();
+    let body: serde_json::Value =
+        serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
+    assert_eq!(body["error"]["code"], "image_generation_failed");
+    assert_eq!(
+        body["error"]["message"],
+        format!("the image model could not be loaded: {SD_WORDS}")
+    );
+}
 
 #[tokio::test]
 async fn an_empty_library_has_nothing_to_draw_with() {

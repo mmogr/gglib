@@ -148,3 +148,58 @@ fn each_message_says_what_to_do_next() {
         .contains("name an image model")
     );
 }
+
+/// What another machine is told of a draw the image runtime failed holds
+/// none of the runtime's words, and so no path of the machine that drew; a
+/// launch that failed says its own remote sentence; every other refusal is
+/// said as it is.
+#[test]
+fn the_remote_sentence_leaves_out_the_image_runtimes_words() {
+    use crate::domain::RuntimeKind;
+    use crate::ports::{LoadCause, LoadFailure};
+
+    let words = "cannot load component from '/Users/someone/models/vae.gguf'";
+    for failed in [
+        ImageError::Failed {
+            message: words.to_owned(),
+        },
+        ImageError::NotLoaded {
+            message: words.to_owned(),
+        },
+    ] {
+        assert!(failed.to_string().contains(words), "the whole sentence");
+        let said = failed.remote_sentence();
+        for kept in ["/Users", "vae.gguf", "cannot load component"] {
+            assert!(!said.contains(kept), "{said:?} holds {kept:?}");
+        }
+        assert!(said.contains("on the hub"), "{said}");
+    }
+
+    let launch = LoadFailure {
+        model: "z-image".to_owned(),
+        runtime: RuntimeKind::StableDiffusion,
+        cause: LoadCause::CannotDraw {
+            said: Some("tensor 'x' extends beyond /Users/someone/models/z.gguf".to_owned()),
+        },
+        fitted_context: None,
+    };
+    let error = ImageError::Runtime(ModelRuntimeError::LoadFailed(Box::new(launch.clone())));
+    assert_eq!(error.remote_sentence(), launch.remote_sentence());
+    assert!(!error.remote_sentence().contains("/Users"));
+
+    let rule = ImageFamily::Flux1.recipe().size;
+    for as_it_is in [
+        ImageError::InvalidSize {
+            width: 7,
+            height: 7,
+            rule,
+        },
+        ImageError::Unavailable {
+            reason: "no image model".to_owned(),
+        },
+        ImageError::Stopped,
+        ImageError::DeadlineExceeded,
+    ] {
+        assert_eq!(as_it_is.remote_sentence(), as_it_is.to_string());
+    }
+}

@@ -166,7 +166,7 @@ This crate is in the **Adapter Layer** — it exposes gglib functionality via HT
 | `POST` | `/api/chat` | A chat's title: the text the model on a port answers a title request with (messages, a temperature and a token cap, and no other key) |
 | `POST` | `/api/attachments` | Store an image, the raw body (a PNG or a JPEG of at most 8 MiB), and answer its id, type, size and estimated prompt tokens |
 | `GET` | `/api/attachments/{id}` | A stored image's bytes, as they were sent |
-| `POST` | `/api/images/generations` | Draw, as the proxy's `/v1/images/generations` does |
+| `POST` | `/api/images/generations` | Draw, as the proxy's `/v1/images/generations` does, but a failed draw's message carries the image runtime's own words |
 | `GET` | `/api/images/drawing` | Whether a message sent with Draw pressed can draw here, and this machine's image models; query `far`, `calls_tools`, `image_model` |
 | `GET` | `/api/version` | Which build of gglib is answering, and the machine it runs on (`host`: its OS, what it is called, its path separators) |
 | `POST` | `/api/benchmark/compare` | A compare run, streamed as SSE |
