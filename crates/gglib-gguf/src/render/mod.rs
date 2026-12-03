@@ -89,21 +89,26 @@ impl ChatTemplate {
     /// `low`, `medium`, `high`, `xhigh` and `max`, and at a level it cannot
     /// know. A level it raises on is out, and so is one it renders as it
     /// renders the unknown one. Levels it renders alike are one level, under
-    /// the highest name. A template that never reads the effort has none.
+    /// the highest name. A template that never reads the effort has none:
+    /// every render is of one moment, so only the effort differs between
+    /// them.
     ///
     /// Worked out the first time it is asked, and kept.
     pub fn reasoning_effort_levels(&self) -> &[String] {
-        self.effort_levels
-            .get_or_init(|| kwargs::effort_levels(|effort| self.probe(effort)))
+        self.effort_levels.get_or_init(|| {
+            let Ok(env) = env::environment(&self.source, Local::now()) else {
+                return Vec::new();
+            };
+            kwargs::effort_levels(|effort| Self::probe(&env, effort))
+        })
     }
 
-    /// The template's prompt for the probe's chat at `effort`, or `None`
-    /// when it raises: one user turn, no tools, empty `bos_token` and
-    /// `eos_token`, the generation prompt asked for and thinking on
-    /// (`caps_try_execute`, `common/jinja/caps.cpp:37-52, 598-622` at
-    /// `b12774`).
-    fn probe(&self, effort: &str) -> Option<String> {
-        let env = env::environment(&self.source, Local::now()).ok()?;
+    /// The prompt the template compiled in `env` renders for the probe's
+    /// chat at `effort`, or `None` when it raises: one user turn, no tools,
+    /// empty `bos_token` and `eos_token`, the generation prompt asked for
+    /// and thinking on (`caps_try_execute`,
+    /// `common/jinja/caps.cpp:37-52, 598-622` at `b12774`).
+    fn probe(env: &minijinja::Environment<'_>, effort: &str) -> Option<String> {
         let mut given: BTreeMap<String, Value> = BTreeMap::new();
         given.insert(
             "messages".to_owned(),

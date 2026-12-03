@@ -76,25 +76,57 @@ fn levels_that_render_alike_are_one_level_under_the_highest_name() {
     assert_eq!(levels(NONE_IS_MINIMAL), ["minimal"]);
 }
 
-/// The rule itself, on renders written out: `b` is the unknown level's
-/// render, `medium` raises, and `high`, `xhigh` and `max` share one.
+/// The rule itself, on renders written out: `low` renders as `none` does
+/// and takes its place, ahead of `minimal`; `medium` raises; `high` and
+/// `xhigh` share a render; and `max` renders as the unknown level does.
 #[test]
 fn the_list_keeps_first_seen_order_and_the_last_name_of_each_render() {
     let renders = |effort: &str| match effort {
-        "none" => Some("a"),
-        "minimal" | "REASONING_EFFORT_UNKNOWN" => Some("b"),
-        "low" => Some("c"),
+        "none" | "low" => Some("a"),
+        "minimal" => Some("b"),
         "medium" => None,
+        "high" | "xhigh" => Some("c"),
         _ => Some("d"),
     };
     let listed = effort_levels(|effort| renders(effort).map(str::to_owned));
-    assert_eq!(listed, ["none", "low", "max"]);
+    assert_eq!(listed, ["low", "minimal", "xhigh"]);
     // Nothing is a level of a template that raises on every level but the unknown one.
     let raises = |effort: &str| (effort == "REASONING_EFFORT_UNKNOWN").then(String::new);
     assert_eq!(effort_levels(raises), [] as [&str; 0]);
     // With the unknown level raising too, a level that renders is one.
     let only_low = |effort: &str| (effort == "low").then(String::new);
     assert_eq!(effort_levels(only_low), ["low"]);
+}
+
+/// The probe is llama-server's: one user turn `User message`, an empty list
+/// of tools, empty `bos_token` and `eos_token`, the generation prompt asked
+/// for and thinking on. Each template writes the effort only under one of
+/// those, so it has levels only if the probe gives it that.
+#[test]
+fn the_probe_gives_a_template_what_llama_servers_gives_it() {
+    let conditions = [
+        "enable_thinking",
+        "add_generation_prompt",
+        "bos_token == '' and eos_token == ''",
+        "tools is defined and tools | length == 0",
+        "messages | length == 1 and messages[0].role == 'user' and messages[0].content == 'User message'",
+    ];
+    for condition in conditions {
+        let source = format!("{{% if {condition} %}}{{{{ reasoning_effort }}}}{{% endif %}}");
+        assert_eq!(
+            levels(&source),
+            ["none", "minimal", "low", "medium", "high", "xhigh", "max"],
+            "{condition}"
+        );
+    }
+}
+
+/// Every render of the probe is of one moment, so a template that writes
+/// the time and never reads the effort has no levels, as llama-server's
+/// gate on a template that never reads it gives it none.
+#[test]
+fn a_template_that_writes_the_time_and_no_effort_has_no_levels() {
+    assert_eq!(levels("{{ strftime_now('%f') }}"), [] as [&str; 0]);
 }
 
 #[test]
@@ -155,6 +187,13 @@ fn inkling_2_renders_none_as_the_pinned_llama_server_renders_it() {
     assert_eq!(prompt(INKLING_2, &json!({})), INKLING_2_THINKING);
     assert_eq!(prompt(INKLING_2, &off), INKLING_2_THINKING);
     assert_eq!(prompt(INKLING_2, &none), INKLING_2_NONE);
+}
+
+/// Not a reading: llama-server was not asked this one. The template never
+/// reads `enable_thinking`, so `"none"` alone renders as it does beside the
+/// budget of 0.
+#[test]
+fn inkling_2_renders_none_alone_as_it_renders_it_beside_a_budget_of_zero() {
     assert_eq!(
         prompt(INKLING_2, &json!({"reasoning_effort": "none"})),
         INKLING_2_NONE

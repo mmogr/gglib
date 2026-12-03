@@ -60,7 +60,9 @@ const NO_THINKING: &str = include_str!(
 
 /// A request's `reasoning_effort: "none"` reaches a template that lists
 /// `none`, as the pinned llama-server hands it on: the prompts are what it
-/// rendered for this question under Inkling 2's template, without and with.
+/// rendered for this question under Inkling 2's template, with nothing about
+/// thinking, and with `"none"` beside a budget of 0 and `enable_thinking:
+/// false`.
 #[tokio::test]
 async fn none_reaches_a_template_that_lists_it() {
     let mut script = Script::new(["391."]);
@@ -75,6 +77,8 @@ async fn none_reaches_a_template_that_lists_it() {
     assert_eq!(json_of(&body)["prompt"], json!(prompt));
 
     let mut none = question.clone();
+    none["reasoning_budget_tokens"] = json!(0);
+    none["chat_template_kwargs"] = json!({"enable_thinking": false});
     none["reasoning_effort"] = json!("none");
     let off = prompt.replace("level: 0.9", "level: 0");
     let (status, body) = shim.post("/apply-template", &none).await;

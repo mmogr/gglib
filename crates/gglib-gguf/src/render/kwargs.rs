@@ -118,9 +118,11 @@ impl ChatKwargs {
         self.enable_thinking
     }
 
-    /// The kwargs, each given to the template as a variable of its name. A
-    /// `reasoning_effort` of `"none"` is not among them: whether it is one
-    /// depends on the template.
+    /// The kwargs, each given to the template as a variable of its name. The
+    /// request's own `reasoning_effort: "none"` is not among them: whether it
+    /// is one depends on the template. A `"none"` the request wrote inside
+    /// its `chat_template_kwargs` is a kwarg like any other, as llama-server
+    /// reads it.
     pub fn kwargs(&self) -> &Map<String, Value> {
         &self.kwargs
     }
@@ -164,9 +166,11 @@ const UNKNOWN: &str = "REASONING_EFFORT_UNKNOWN";
 /// does.
 ///
 /// llama-server works the list out only for a template its probe saw read
-/// the effort. That gate is not asked here: a template that never reads the
-/// effort renders every level as it renders the unknown one, and its list is
-/// empty either way.
+/// the effort (`common/jinja/caps.cpp:589-593` at `b12774`). That gate is not
+/// asked here. When `renders` differs between two efforts only by the effort,
+/// as [`ChatTemplate::reasoning_effort_levels`](super::ChatTemplate::reasoning_effort_levels)
+/// renders, a template that never reads the effort renders every level as it
+/// renders the unknown one, and its list is empty either way.
 pub(super) fn effort_levels(renders: impl Fn(&str) -> Option<String>) -> Vec<String> {
     let unknown = renders(UNKNOWN);
     let mut seen: Vec<String> = Vec::new();
@@ -198,7 +202,7 @@ pub(super) fn effort_variables(effort: &str) -> [(String, JinjaValue); 2] {
 
 /// The variables a `preserve_reasoning` boolean and a `reasoning_effort`
 /// string set before the kwargs are laid over them
-/// (`common/jinja/caps.cpp:22-33`, `common/chat.cpp:912-919`).
+/// (`common/jinja/caps.cpp:24-35`, `common/chat.cpp:912-919`).
 pub(super) fn reasoning_variables(kwargs: &Map<String, Value>) -> BTreeMap<String, JinjaValue> {
     let mut set = BTreeMap::new();
     if let Some(on) = kwargs.get("preserve_reasoning").and_then(Value::as_bool) {
