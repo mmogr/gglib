@@ -4,6 +4,7 @@
 //! mapping that is gglib's own: a reasoning budget of zero renders with
 //! thinking off.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use gglib_core::request_pipeline::budget_turns_thinking_off;
@@ -32,6 +33,8 @@ use super::RenderError;
 pub struct ChatKwargs {
     enable_thinking: bool,
     kwargs: Map<String, Value>,
+    /// The request's `reasoning_effort` was `"none"`.
+    none_asked: bool,
 }
 
 impl Default for ChatKwargs {
@@ -41,6 +44,7 @@ impl Default for ChatKwargs {
         Self {
             enable_thinking: true,
             kwargs,
+            none_asked: false,
         }
     }
 }
@@ -51,13 +55,15 @@ impl ChatKwargs {
     /// `chat_template_kwargs` are laid over the defaults, and a boolean
     /// `enable_thinking` among them sets the flag; a string one is refused,
     /// as llama-server refuses it. `reasoning_effort: "none"` turns thinking
-    /// off and is no kwarg, and another effort becomes the `reasoning_effort`
-    /// kwarg. llama-server turns thinking off for `"none"` too, and also hands
-    /// it to a template whose `reasoning_effort_levels` lists `none`
-    /// (`tools/server/server-common.cpp:1646-1653` at `b12774`). This engine
-    /// has no list of a template's levels, and some templates raise on
-    /// `none`, so it never hands `none` on. A request through the request
-    /// pipeline carries no `"none"`: the pipeline reads it as a budget of `0`.
+    /// off, and another effort becomes the `reasoning_effort` kwarg. As
+    /// llama-server does (`tools/server/server-common.cpp:1646-1653` at
+    /// `b12774`), `"none"` is also the `reasoning_effort` kwarg of a template
+    /// whose levels list `none`
+    /// ([`ChatTemplate::reasoning_effort_levels`](super::ChatTemplate::reasoning_effort_levels)),
+    /// and no kwarg of any other, since some templates raise on it: which it
+    /// is waits for the template, in [`render_chat`](super::render_chat). A
+    /// request through the request pipeline carries no `"none"`: the pipeline
+    /// reads it as a budget of `0`.
     ///
     /// Then gglib's own rule: a `reasoning_budget_tokens` (or
     /// `thinking_budget_tokens`) of 0 renders with thinking off, over
@@ -90,6 +96,7 @@ impl ChatKwargs {
             Some("none") => {
                 read.enable_thinking = false;
                 read.kwargs.remove("reasoning_effort");
+                read.none_asked = true;
             }
             Some(effort) if !effort.is_empty() => {
                 read.kwargs
@@ -111,22 +118,90 @@ impl ChatKwargs {
         self.enable_thinking
     }
 
-    /// The kwargs, each given to the template as a variable of its name.
+    /// The kwargs, each given to the template as a variable of its name. A
+    /// `reasoning_effort` of `"none"` is not among them: whether it is one
+    /// depends on the template.
     pub fn kwargs(&self) -> &Map<String, Value> {
         &self.kwargs
     }
+
+    /// The kwargs a template is given: [`kwargs`](Self::kwargs), and
+    /// `reasoning_effort: "none"` with them when the request asked for
+    /// `"none"` and the template `lists_none`, which is asked only then.
+    pub(super) fn for_template(
+        &self,
+        lists_none: impl FnOnce() -> bool,
+    ) -> Cow<'_, Map<String, Value>> {
+        if !self.none_asked || !lists_none() {
+            return Cow::Borrowed(&self.kwargs);
+        }
+        let mut kwargs = self.kwargs.clone();
+        kwargs.insert("reasoning_effort".to_owned(), Value::from(NONE));
+        Cow::Owned(kwargs)
+    }
+}
+
+/// The effort that also turns thinking off.
+pub(super) const NONE: &str = "none";
+
+/// The levels llama-server tries on a template, lowest first
+/// (`common/jinja/caps.cpp:596` at `b12774`).
+const CANDIDATES: [&str; 7] = [NONE, "minimal", "low", "medium", "high", "xhigh", "max"];
+
+/// A level no template knows, whose render is the template's fallback
+/// (`common/jinja/caps.cpp:628` at `b12774`).
+const UNKNOWN: &str = "REASONING_EFFORT_UNKNOWN";
+
+/// The effort levels a template honours, from what it `renders` for each:
+/// llama-server's `reasoning_effort_levels`, worked out as it works them out
+/// (`common/jinja/caps.cpp:596-655` at `b12774`).
+///
+/// `renders` is the template's prompt for one fixed chat at an effort, or
+/// `None` when the template raises on it. A level that raises is out, and so
+/// is one that renders as an unknown level does, which the template does not
+/// honour. Levels sharing a render are one level, kept under the highest
+/// name, so a lower name is listed only while no later one renders as it
+/// does.
+///
+/// llama-server works the list out only for a template its probe saw read
+/// the effort. That gate is not asked here: a template that never reads the
+/// effort renders every level as it renders the unknown one, and its list is
+/// empty either way.
+pub(super) fn effort_levels(renders: impl Fn(&str) -> Option<String>) -> Vec<String> {
+    let unknown = renders(UNKNOWN);
+    let mut seen: Vec<String> = Vec::new();
+    let mut levels: Vec<String> = Vec::new();
+    for level in CANDIDATES {
+        let Some(rendered) = renders(level) else {
+            continue;
+        };
+        if unknown.as_ref() == Some(&rendered) {
+            continue;
+        }
+        if let Some(at) = seen.iter().position(|earlier| *earlier == rendered) {
+            level.clone_into(&mut levels[at]);
+        } else {
+            seen.push(rendered);
+            levels.push(level.to_owned());
+        }
+    }
+    levels
+}
+
+/// The `reasoning_effort` variables of `effort`, as the probe and a render
+/// both set them (`caps_apply_reasoning_effort`, `common/jinja/caps.cpp:31-35`
+/// at `b12774`).
+pub(super) fn effort_variables(effort: &str) -> [(String, JinjaValue); 2] {
+    ["reasoning_effort", "reasoning_strength"]
+        .map(|name| (name.to_owned(), JinjaValue::from(effort)))
 }
 
 /// The variables a `preserve_reasoning` boolean and a `reasoning_effort`
 /// string set before the kwargs are laid over them
 /// (`common/jinja/caps.cpp:22-33`, `common/chat.cpp:912-919`).
-pub(super) fn reasoning_variables(kwargs: &ChatKwargs) -> BTreeMap<String, JinjaValue> {
+pub(super) fn reasoning_variables(kwargs: &Map<String, Value>) -> BTreeMap<String, JinjaValue> {
     let mut set = BTreeMap::new();
-    if let Some(on) = kwargs
-        .kwargs
-        .get("preserve_reasoning")
-        .and_then(Value::as_bool)
-    {
+    if let Some(on) = kwargs.get("preserve_reasoning").and_then(Value::as_bool) {
         set.insert("preserve_thinking".to_owned(), JinjaValue::from(on));
         for off in [
             "clear_thinking",
@@ -136,15 +211,10 @@ pub(super) fn reasoning_variables(kwargs: &ChatKwargs) -> BTreeMap<String, Jinja
             set.insert(off.to_owned(), JinjaValue::from(!on));
         }
     }
-    if let Some(effort) = kwargs
-        .kwargs
-        .get("reasoning_effort")
-        .and_then(Value::as_str)
+    if let Some(effort) = kwargs.get("reasoning_effort").and_then(Value::as_str)
         && !effort.is_empty()
     {
-        for name in ["reasoning_effort", "reasoning_strength"] {
-            set.insert(name.to_owned(), JinjaValue::from(effort));
-        }
+        set.extend(effort_variables(effort));
     }
     set
 }
