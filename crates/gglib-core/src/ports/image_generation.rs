@@ -321,25 +321,43 @@ impl ImageError {
     }
 
     /// The sentence anything that can be another machine is told: the
-    /// endpoint's clients and its `/mcp` callers. The kind of failure in
-    /// words, without the image runtime's own, which can name a file of the
-    /// machine that drew by its full path. A launch that failed says
+    /// endpoint's clients, its `/mcp` callers, and a chat, whose draw tool's
+    /// result a paired device can read. The kind of failure in words,
+    /// without the image runtime's own, which can name a file of the machine
+    /// that drew by its full path. A launch that failed says
     /// [`LoadFailure::remote_sentence`](super::LoadFailure::remote_sentence).
-    /// Every other refusal is gglib's own sentence about the request or
-    /// the library, and is said as it is.
+    /// A model that was not launched for a cause whose only words are a
+    /// path, a missing file, or are not gglib's own sentence is said not to
+    /// have loaded, and no more. Every other refusal is gglib's own
+    /// sentence about the request or the library, and is said as it is.
     #[must_use]
     pub fn remote_sentence(&self) -> String {
         match self {
             Self::Failed { .. } => "the image runtime on the hub could not draw this; try \
                                     another prompt or size, or retry"
                 .to_owned(),
-            Self::NotLoaded { .. } => "the image model could not be loaded on the hub".to_owned(),
+            Self::NotLoaded { .. }
+            | Self::Runtime(
+                ModelRuntimeError::ModelFileNotFound(_)
+                | ModelRuntimeError::SpawnFailed(_)
+                | ModelRuntimeError::HealthCheckFailed(_)
+                | ModelRuntimeError::Internal(_),
+            ) => "the image model could not be loaded on the hub".to_owned(),
             Self::Runtime(ModelRuntimeError::LoadFailed(failure)) => failure.remote_sentence(),
             Self::NotAnImageModel { .. }
             | Self::Unavailable { .. }
             | Self::InvalidSize { .. }
             | Self::Invalid { .. }
-            | Self::Runtime(_)
+            | Self::Runtime(
+                ModelRuntimeError::ModelNotFound(_)
+                | ModelRuntimeError::ModelLoading
+                | ModelRuntimeError::AdmissionTimeout(_)
+                | ModelRuntimeError::PinnedModelMismatch { .. }
+                | ModelRuntimeError::ImageModelCannotChat(_)
+                | ModelRuntimeError::ImageRuntimeNotInstalled
+                | ModelRuntimeError::ImageModelIncomplete { .. }
+                | ModelRuntimeError::ChatModelDoesNotFit { .. },
+            )
             | Self::Gate(_)
             | Self::Stopped
             | Self::Stalled { .. }

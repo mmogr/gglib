@@ -13,6 +13,15 @@
 //! what was drawn, and never the image. A refusal or a failed render is a
 //! result the model reads (`success: false`), not a fault of the loop.
 //!
+//! Of a draw the image runtime failed, or a model it could not load, a
+//! missing file's included, the result says the kind of failure
+//! ([`ImageError::remote_sentence`]), whoever's turn it is. The runtime's
+//! own words can name a file of this machine by its full path, and a
+//! result goes where another machine reads it: the run's events, which a
+//! paired device's own run streams to it; the chat's saved row, which a
+//! paired device that opens the chat is given; and the chat model's next
+//! request. The whole sentence is logged here.
+//!
 //! Whether the tool is offered at all is [`DrawArm`]'s: armed for a run sent
 //! with `draw: true`.
 //! Such a run does not leave drawing to the model: its first reply must
@@ -31,6 +40,7 @@ use gglib_core::services::AttachmentService;
 use gglib_core::{McpTool, ToolCall, ToolResult};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
+use tracing::warn;
 
 use super::BUILTIN_PREFIX;
 
@@ -177,7 +187,7 @@ impl DrawingTool {
         request.model = self.with.get().map(|id| id.to_string());
         match self.render(request, sink).await {
             Ok(batch) => self.store(call, &batch).await,
-            Err(e) => ToolResult::text(call.id.clone(), e.to_string(), false),
+            Err(e) => ToolResult::text(call.id.clone(), failed_sentence(&e), false),
         }
     }
 
@@ -223,6 +233,18 @@ impl DrawingTool {
             )
         }
     }
+}
+
+/// What a chat is told of a render that failed with `error`:
+/// [`ImageError::remote_sentence`], and what that leaves out is logged
+/// here, on the machine that drew.
+fn failed_sentence(error: &ImageError) -> String {
+    let whole = error.to_string();
+    let said = error.remote_sentence();
+    if said != whole {
+        warn!(error = %whole, "a draw failed in a chat; the chat is told only the kind of failure");
+    }
+    said
 }
 
 /// "Drew 1 image, 1024x1024 PNG, with flux in 76 s; the user can see it, you
