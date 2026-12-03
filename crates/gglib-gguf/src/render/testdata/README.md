@@ -16,4 +16,15 @@ move with them: fetch each from the new pin's `models/templates/`.
 - `Qwen-Qwen3-0.6B.jinja`
 - `ibm-granite-granite-4.0.jinja`
 
+One more is no recorder template, and does not move with the pin:
+
+- `thinkingmachines-Inkling-2-Mini.jinja` - the `tokenizer.chat_template` of
+  `unsloth/Inkling-2-Mini-GGUF` (Apache-2.0), with its one
+  `{%- generation -%}…{%- endgeneration -%}` pair taken out, which minijinja
+  does not compile. It lists `none` among its effort levels and never reads
+  `enable_thinking`. `effort_tests.rs` holds its levels and its render of
+  `reasoning_effort: "none"` to what llama-server b12774 answered for this
+  file (`GET /props`, `POST /apply-template`, stories260K loaded); the
+  template as the model carries it was answered the same.
+
 <!-- module-docs:end -->

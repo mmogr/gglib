@@ -6,15 +6,19 @@ mod messages;
 mod tojson;
 
 #[cfg(test)]
+mod effort_tests;
+#[cfg(test)]
 mod parity_tests;
 #[cfg(test)]
 mod tests;
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::sync::OnceLock;
 
 use chrono::{DateTime, Local};
 use minijinja::Value;
+use serde_json::json;
 
 pub use kwargs::ChatKwargs;
 
@@ -47,6 +51,8 @@ pub struct VocabTokens {
 pub struct ChatTemplate {
     source: String,
     vocab: VocabTokens,
+    /// [`reasoning_effort_levels`](Self::reasoning_effort_levels), once asked.
+    effort_levels: OnceLock<Vec<String>>,
 }
 
 impl ChatTemplate {
@@ -62,12 +68,59 @@ impl ChatTemplate {
     pub fn new(source: &str, vocab: VocabTokens) -> Result<Self, RenderError> {
         let source = served_source(source);
         env::environment(&source, Local::now())?;
-        Ok(Self { source, vocab })
+        Ok(Self {
+            source,
+            vocab,
+            effort_levels: OnceLock::new(),
+        })
     }
 
     /// The source rendered, after the fallback and patches.
     pub fn source(&self) -> &str {
         &self.source
+    }
+
+    /// The `reasoning_effort` levels the template honours, lowest first:
+    /// what the pinned llama-server serves as
+    /// `chat_template_caps.reasoning_effort_levels`, worked out as it works
+    /// them out (`common/jinja/caps.cpp:596-655` at `b12774`).
+    ///
+    /// The template renders one user turn at each of `none`, `minimal`,
+    /// `low`, `medium`, `high`, `xhigh` and `max`, and at a level it cannot
+    /// know. A level it raises on is out, and so is one it renders as it
+    /// renders the unknown one. Levels it renders alike are one level, under
+    /// the highest name. A template that never reads the effort has none:
+    /// every render is of one moment, so only the effort differs between
+    /// them.
+    ///
+    /// Worked out the first time it is asked, and kept.
+    pub fn reasoning_effort_levels(&self) -> &[String] {
+        self.effort_levels.get_or_init(|| {
+            let Ok(env) = env::environment(&self.source, Local::now()) else {
+                return Vec::new();
+            };
+            kwargs::effort_levels(|effort| Self::probe(&env, effort))
+        })
+    }
+
+    /// The prompt the template compiled in `env` renders for the probe's
+    /// chat at `effort`, or `None` when it raises: one user turn, no tools,
+    /// empty `bos_token` and `eos_token`, the generation prompt asked for
+    /// and thinking on (`caps_try_execute`,
+    /// `common/jinja/caps.cpp:37-52, 598-622` at `b12774`).
+    fn probe(env: &minijinja::Environment<'_>, effort: &str) -> Option<String> {
+        let mut given: BTreeMap<String, Value> = BTreeMap::new();
+        given.insert(
+            "messages".to_owned(),
+            Value::from_serialize(json!([{"role": "user", "content": "User message"}])),
+        );
+        given.insert("tools".to_owned(), Value::from_serialize(json!([])));
+        given.insert("bos_token".to_owned(), Value::from(""));
+        given.insert("eos_token".to_owned(), Value::from(""));
+        given.insert("add_generation_prompt".to_owned(), Value::from(true));
+        given.insert("enable_thinking".to_owned(), Value::from(true));
+        given.extend(kwargs::effort_variables(effort));
+        env.get_template(env::NAME).ok()?.render(given).ok()
     }
 }
 
@@ -130,8 +183,12 @@ impl From<minijinja::Error> for RenderError {
 /// gives it (`common/chat.cpp:877-951`): the messages, `bos_token` and
 /// `eos_token`, `enable_thinking`, `datetime` and `date_string`, every
 /// template kwarg, and `add_generation_prompt` only when it is true. No
-/// `tools` are given. A leading BOS or trailing EOS the tokenizer adds
-/// itself is dropped from the result.
+/// `tools` are given. A request's `reasoning_effort: "none"` is the
+/// `reasoning_effort` kwarg when the template's
+/// [levels](ChatTemplate::reasoning_effort_levels) list `none`, and no
+/// kwarg otherwise (`tools/server/server-common.cpp:1646-1653` at `b12774`).
+/// A leading BOS or trailing EOS the tokenizer adds itself is dropped from
+/// the result.
 pub fn render_chat(
     template: &ChatTemplate,
     messages: &[ChatMessage],
@@ -199,13 +256,17 @@ fn context(
         "date_string".to_owned(),
         Value::from(now.format("%d %b %Y").to_string()),
     );
-    for (key, value) in kwargs.kwargs() {
+    let kwargs = kwargs.for_template(|| {
+        let levels = template.reasoning_effort_levels();
+        levels.iter().any(|level| level == kwargs::NONE)
+    });
+    for (key, value) in kwargs.iter() {
         given.insert(key.clone(), Value::from_serialize(value));
     }
     if add_generation_prompt {
         given.insert("add_generation_prompt".to_owned(), Value::from(true));
     }
-    let mut context = kwargs::reasoning_variables(kwargs);
+    let mut context = kwargs::reasoning_variables(&kwargs);
     context.extend(given);
     // bos and eos come from the model, never a kwarg (chat.cpp:923-926).
     context.insert("bos_token".to_owned(), bos);

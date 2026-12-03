@@ -157,7 +157,8 @@ frees the model, stops the shim and ends the watch.
 - [`src/render.rs`](src/render.rs): a request's messages and template kwargs
   read as llama-server reads them, and rendered with
   `gglib_gguf::render_chat`; a reasoning budget of 0 renders with thinking
-  off. The generation prompt, which the reply is split after, is found as
+  off, and a `reasoning_effort` of `"none"` does too and reaches a template
+  that lists `none` among its effort levels. The generation prompt, which the reply is split after, is found as
   llama-server finds it.
 - [`src/shim/`](src/shim/): the server, its endpoints and the JSON they
   answer.

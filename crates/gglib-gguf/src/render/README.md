@@ -29,6 +29,18 @@ and it lives in [`ChatKwargs::from_request`]. Which budget is 0 is read by
 llama-server `enable_thinking: false` for the same requests, so both engines
 render them with thinking off.
 
+A request's `reasoning_effort: "none"` turns thinking off, and is handed to
+the template as its `reasoning_effort` only when the template lists `none`
+among its levels, as llama-server hands it on
+(`tools/server/server-common.cpp:1646-1653` at b12774): some templates
+raise on it. [`ChatTemplate::reasoning_effort_levels`] works the list out as
+llama-server's `chat_template_caps.reasoning_effort_levels` is worked out
+(`common/jinja/caps.cpp:596-655` at b12774): the template renders one user
+turn at each of seven levels and at one it cannot know, a level that raises
+or renders as the unknown one is out, and levels that render alike are one
+level under the highest name. `effort_tests.rs` holds the list and the
+render to what the pinned llama-server answered for Inkling 2's template.
+
 Deliberately left out, because each rests on llama's own analysis of which
 inputs a template reads: a system message merged into the next turn for a
 template with no system role (`common/chat.cpp:1339-1341`), text turned
@@ -53,12 +65,16 @@ wherever it comes from.
   with its `ChatML` fallback and two upstream patches), `VocabTokens`,
   `ChatMessage`, `RenderError`, and the variables in llama-server's order
 - `kwargs.rs` - `ChatKwargs`: a request's `chat_template_kwargs`,
-  `reasoning_effort`, and the zero-budget rule
+  `reasoning_effort`, and the zero-budget rule; and the rule a template's
+  effort levels are worked out by
 - `messages.rs` - each message as llama-server shapes it for a template
 - `env.rs` - the minijinja environment and `strftime_now`
 - `tojson.rs` - `tojson` as Python's `json.dumps`
 - `tests.rs` - the inputs, one at a time
+- `effort_tests.rs` - a template's effort levels, and `"none"` handed on
+  or left out
 - `parity_tests.rs` - the recorded renders, byte for byte
-- `testdata/` - the three dateless templates the recorder renders, at the pin
+- `testdata/` - the three dateless templates the recorder renders, at the
+  pin, and Inkling 2's
 
 <!-- module-docs:end -->

@@ -7,7 +7,9 @@
 //! `add_generation_prompt` defaulting to true, and the template kwargs,
 //! `reasoning_effort` and the reasoning budget through
 //! [`ChatKwargs::from_request`], where a budget of 0 renders with thinking
-//! off. What the engine cannot render is refused with the message a client
+//! off. A `reasoning_effort` of `"none"` renders with thinking off too, and
+//! is the effort of a template that lists `none` among its levels, as
+//! llama-server hands it on. What the engine cannot render is refused with the message a client
 //! is answered: tools, a tool call or tool result in the history, and any
 //! content part that is not text.
 //!
