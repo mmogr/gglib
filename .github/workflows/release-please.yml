@@ -276,6 +276,30 @@ jobs:
             echo "base=$BRANCH"
           } >> "$GITHUB_OUTPUT"
 
+      # What the run left, on the run's page: the release PR and the version
+      # it proposes, or that none is open. Allowed to fail, so it decides
+      # nothing, and a cancelled job writes no card.
+      - name: Say what the release PR is
+        if: ${{ success() || failure() }}
+        continue-on-error: true
+        env:
+          FOUND: ${{ steps.pr.outcome }}
+          NUMBER: ${{ steps.pr.outputs.number }}
+          PROPOSED: ${{ steps.choose.outputs.proposed }}
+          RELEASE_AS: ${{ steps.choose.outputs.release_as }}
+        run: |
+          version=${RELEASE_AS:-$PROPOSED}
+          if [ "$FOUND" != success ]; then
+            line="**This run named no release PR for \`$BRANCH\`.** The first failed step's log says why."
+          elif [ -n "$NUMBER" ]; then
+            line="**The release PR of \`$BRANCH\` is [#$NUMBER]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$NUMBER)**${version:+, proposing $version}."
+          elif [ -n "$version" ]; then
+            line="**No release PR is open on \`$BRANCH\`**, though $version was chosen for one: no open pull request carries \`autorelease: pending\`."
+          else
+            line="**No release PR is open on \`$BRANCH\`.** release-please proposed no version for one."
+          fi
+          echo "$line" >> "$GITHUB_STEP_SUMMARY"
+
   lock:
     name: Lock the release's version
     needs: release-pr
