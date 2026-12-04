@@ -76,9 +76,10 @@ FAILED_NAME = re.compile(r"^    \S")
 STATUSES = ("ok", "FAILED", "ignored")
 VARIANT = re.compile(r" - (?:should panic|compile fail|compile)$")
 LINE_NUMBER = re.compile(r" \(line \d+\)")
-# A build script's output folder, target/<profile>/build/<package>-<hash>/out,
-# which rustdoc names in full for a doctest in a file written there.
-BUILD_OUT = re.compile(r"^\S*/build/[^/ ]+-[0-9a-f]{16}/out/")
+# A build script's output folder, which rustdoc names in full for a doctest
+# in a file written there: target/<profile>/build/<package>-<hash>/out up to
+# cargo 1.99, and target/<profile>/build/<package>/<hash>/out from 1.100.
+BUILD_OUT = re.compile(r"^\S*/build/[^/ ]+[-/][0-9a-f]{16}/out/")
 DOCTESTS = "doctests"
 
 
@@ -148,6 +149,11 @@ def read_run(artifacts_path: str, output_path: str) -> tuple[list[Section], list
                     continue
                 current = Section(*owner)
                 sections.append(current)
+                continue
+            if split_output.RUNNING_UNREAD.match(plain):
+                block = None
+                current = None
+                unmapped.append(plain.strip())
                 continue
             if current is None:
                 continue
@@ -346,6 +352,8 @@ def planted_run(tests: dict[str, list[tuple[str, str]]], windows: bool = False, 
                 process's output runs into, so it does not start with `test`
       captured  {target: lines} a failing test wrote, shown in its block
       colour    True for a run with CARGO_TERM_COLOR=always
+      by_package  True for binaries where cargo 1.100 puts them
+      unread    a line for one more test binary, in a spelling nobody reads
     """
     sep, suffix, root = ("\\", ".exe", "D:\\a\\gglib\\gglib") if windows else ("/", "", "/home/runner/work/gglib/gglib")
     url = "path+file://" + ("" if root.startswith("/") else "/") + root.replace("\\", "/")
@@ -385,12 +393,16 @@ def planted_run(tests: dict[str, list[tuple[str, str]]], windows: bool = False, 
         return lines + (error_line(rerun) if failed or target in odd.get("crashed", ()) else [])
 
     for tail, kind, name, binary, (label, folder, source), rerun in PLANTED_BINARIES:
-        executable = sep.join([root, "target", "debug", "deps", binary + suffix])
+        place = ["build", tail.split("#")[0].split("/")[-1], binary.rsplit("-", 1)[1], "out"] if odd.get("by_package") else ["deps"]
+        executable = sep.join([root, "target", "debug"] + place + [binary + suffix])
         artifacts.append({"reason": "compiler-artifact", "package_id": f"{url}/{tail}",
                           "target": {"kind": [kind], "name": name}, "executable": executable})
-        shown = sep.join(["target", "debug", "deps", binary + suffix])
+        shown = sep.join(["target", "debug"] + place + [binary + suffix])
         for _ in range((name in tests) + (name in odd.get("twice", ()))):
             output += [status_line("Running", f"{label}{folder}{sep}{source} ({shown})")] + results(name, rerun)
+    if odd.get("unread"):
+        output += [status_line("Running", f"tests{sep}odd.rs (target{sep}debug{sep}somewhere{sep}odd_tests{suffix})"), "", "running 1 test", "test planted::unread ... ok", "",
+                   "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s", ""]
     if DOCS in tests:
         output += [status_line("Doc-tests", "gglib_core")] + results(DOCS, "-p gglib-core --doc")
     return "\n".join(json.dumps(message) for message in artifacts) + "\n", "\n".join(output) + "\n"
@@ -402,6 +414,7 @@ ROW_B = "gglib-core gglib_core paths::b"
 ROW_GUARD = "gglib-agent integration_guards guard"
 ROW_DOC = "gglib-core doctests crates/gglib-core/src/lib.rs - paths"
 BUILT_README = "target/debug/build/gglib-core-2f79a457bb12c34a/out/README_GENERATED.md"
+BUILT_README_BY_PACKAGE = "target/debug/build/gglib-core/2f79a457bb12c34a/out/README_GENERATED.md"
 
 
 def with_tests(changes: dict[str, list[tuple[str, str]]]) -> dict[str, list[tuple[str, str]]]:
@@ -472,6 +485,19 @@ PLANTED = [
         with_tests({DOCS: [("D:\\a\\gglib\\gglib\\" + BUILT_README.replace("/", "\\") + " - (line 122)", FAILED)]}),
         {}, True, ["gglib-core doctests README_GENERATED.md"], 101, [],
     ),
+    # cargo 1.100 puts a test binary, and a build script's output, in a
+    # folder of the package's own. The rows are the ones cargo 1.97 gives.
+    ("a listed failure, where cargo 1.100 puts the binaries", B_FAILS, {"by_package": True, "colour": True}, False, [ROW_B], 101, []),
+    ("an unlisted failure on Windows, where cargo 1.100 puts the binaries", B_FAILS, {"by_package": True}, True, [], 101, ["unlisted"]),
+    (
+        "a file a build script wrote, where cargo 1.100 puts it",
+        with_tests({DOCS: [(f"/home/runner/work/gglib/gglib/{BUILT_README_BY_PACKAGE} - (line 122)", FAILED)]}),
+        {"by_package": True}, False, ["gglib-core doctests README_GENERATED.md"], 101, [],
+    ),
+    # A test binary's line in a spelling nobody reads yet: its tests are in
+    # no count, so the run is not read as passing.
+    ("a test binary's line that is not read", BASE, {"unread": True}, False, [], 0, ["unmapped"]),
+    ("the same on Windows", BASE, {"unread": True}, True, [], 0, ["unmapped"]),
 ]
 
 
