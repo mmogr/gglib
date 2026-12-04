@@ -348,6 +348,15 @@ jobs:
         if: always()
         run: ./scripts/split_test_output.py cargo-test-artifacts.json rust-test-output.txt
 
+      # The run's card on the run's page: its counts in one line, and each
+      # failing test and each binary with no result by name. `cargo test`
+      # decides the job, so this step may fail, and a cancelled job writes
+      # no card: its run did not finish.
+      - name: Summarise the run
+        if: ${{ success() || failure() }}
+        continue-on-error: true
+        run: ./scripts/test_summary.py cargo-test-artifacts.json rust-test-output.txt
+
       - name: Upload test results
         uses: actions/upload-artifact@v7
         if: always()
@@ -489,8 +498,10 @@ jobs:
       - name: Check for dead files and undeclared dependencies
         run: npm run deadcode
 
+      # Naming a reporter replaces Vitest's own set, so `github-actions` is
+      # named too: it annotates each failure and writes the job summary.
       - name: Run TypeScript tests
-        run: npm run test:run -- --reporter=json --reporter=default --outputFile=ts-test-results.json 2>&1 | tee ts-test-output.txt
+        run: npm run test:run -- --reporter=json --reporter=default --reporter=github-actions --outputFile=ts-test-results.json 2>&1 | tee ts-test-output.txt
 
       - name: Upload test results
         uses: actions/upload-artifact@v7
@@ -1005,6 +1016,22 @@ jobs:
           "$PYTHON" scripts/known_failures.py check --list "$LIST" ${STATUS:+--cargo-status "$STATUS"} \
             cargo-test-artifacts.json rust-test-output.txt
 
+      # The run's card, held to the list: whether the run fails as the list
+      # says and each way it does not, judged as the step above judges it.
+      # That step decides the job, so this one may fail, and a cancelled job
+      # writes no card.
+      - name: Summarise the run
+        if: ${{ success() || failure() }}
+        continue-on-error: true
+        env:
+          PYTHON: ${{ matrix.python }}
+          PYTHONUTF8: "1"
+          LIST: scripts/known-failures/${{ matrix.list }}.txt
+          STATUS: ${{ steps.run.outputs.status }}
+        run: |
+          "$PYTHON" scripts/test_summary.py --list "$LIST" ${STATUS:+--cargo-status "$STATUS"} \
+            cargo-test-artifacts.json rust-test-output.txt
+
       # The two files known_failures.py reads, so a list can be checked or
       # rewritten from a finished run.
       - name: Upload the run
@@ -1327,7 +1354,8 @@ jobs:
   #
   # A skip is a pass only where its gate says `false`, so a gate that comes
   # out wrong, or empty because `scope` failed, cannot turn a run green with
-  # the job unrun. A matrix job reports one result for all its legs.
+  # the job unrun. A matrix job reports one result for all its legs. The
+  # rule is `scripts/ci_verdict.py`, which holds this table.
   #
   # The errors put the jobs that went wrong first. A cross-OS job skipped
   # because `clippy`, which it waits on, did not succeed is named last, with
@@ -1340,68 +1368,23 @@ jobs:
     if: always()
     needs: [scope, boundaries, bindings, enforcement, adr-readings, quality, rustdoc, test, test-frontend, playwright-image, test-browser, clippy, clippy-cross-os, test-cross-os, fmt, cli-cross-os, ios-check, ffi-apple, phone-llama]
     steps:
+      # The script and the one module it imports, and nothing else of the
+      # tree. Under `always()`, as the job is, so the script is on disk in
+      # every run this job starts in, a cancelled one included.
+      - name: Checkout the verdict's script
+        if: always()
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            scripts/ci_verdict.py
+            scripts/step_summary.py
+          sparse-checkout-cone-mode: false
+
+      # The verdict, and the same verdict as a card on the run's page.
       - name: Check every job did what its scope says
         env:
           NEEDS: ${{ toJSON(needs) }}
-        shell: python3 {0}
-        run: |
-          import json, os, sys
-
-          GATES = {
-              "cli-cross-os": "cross_os",
-              "clippy-cross-os": "cross_os",
-              "test-cross-os": "cross_os",
-              "ios-check": "ios",
-              "ffi-apple": "apple",
-              "phone-llama": "apple",
-          }
-          # The job each gated job waits on besides `scope`: GitHub skips the
-          # gated job when it does not succeed.
-          WAITS_ON = {
-              "cli-cross-os": "clippy",
-              "clippy-cross-os": "clippy",
-              "test-cross-os": "clippy",
-          }
-          OUTPUTS = ("version_only", "rust", "ffi", "ios", "lock", "cross_os", "apple")
-
-          needs = json.loads(os.environ["NEEDS"])
-          scope = needs.get("scope", {}).get("outputs", {})
-          bad = []
-          skipped_after = []
-          for name in OUTPUTS:
-              value = scope.get(name)
-              print(f"scope: {name}={value}")
-              if value not in ("true", "false"):
-                  bad.append(f"scope output {name} is {value!r}, not true or false")
-          for job in GATES:
-              if job not in needs:
-                  bad.append(f"{job} is gated here but missing from needs")
-          for job, waits_on in WAITS_ON.items():
-              if waits_on not in needs:
-                  bad.append(f"{job} waits on {waits_on} here, but {waits_on} is missing from needs")
-          for job, info in sorted(needs.items()):
-              gate = GATES.get(job)
-              want = "success" if gate is None or scope.get(gate) == "true" else "skipped"
-              got = info["result"]
-              print(f"{job}: {got}" + (f" ({gate}={scope.get(gate)})" if gate else ""))
-              if got == want:
-                  continue
-              waits_on = WAITS_ON.get(job)
-              cause = needs.get(waits_on, {}).get("result")
-              if got == "skipped" and waits_on and cause != "success":
-                  skipped_after.append(
-                      f"{job} is skipped because {waits_on} is {cause}; it runs once {waits_on} passes"
-                  )
-              elif got == "cancelled":
-                  bad.append(
-                      f"{job} is cancelled, and must be {want}: it ran past its "
-                      "timeout-minutes, or a newer run replaced this one"
-                  )
-              else:
-                  bad.append(f"{job} is {got}, and must be {want}")
-          for line in bad + skipped_after:
-              print(f"::error::{line}")
-          sys.exit(1 if bad or skipped_after else 0)
+        run: ./scripts/ci_verdict.py
 
   # On a push to main or to a maintenance line, release/X.Y.x: each cuts its
   # own candidates, and release-tag.yml holds each to its own versions.
