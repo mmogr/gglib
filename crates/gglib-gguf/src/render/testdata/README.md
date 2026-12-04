@@ -19,12 +19,13 @@ move with them: fetch each from the new pin's `models/templates/`.
 One more is no recorder template, and does not move with the pin:
 
 - `thinkingmachines-Inkling-2-Mini.jinja` - the `tokenizer.chat_template` of
-  `unsloth/Inkling-2-Mini-GGUF` (Apache-2.0), with its one
-  `{%- generation -%}…{%- endgeneration -%}` pair taken out, which minijinja
-  does not compile. It lists `none` among its effort levels and never reads
-  `enable_thinking`. `effort_tests.rs` holds its levels and its render of
-  `reasoning_effort: "none"` to what llama-server b12774 answered for this
-  file (`GET /props`, `POST /apply-template`, stories260K loaded); the
-  template as the model carries it was answered the same.
+  `unsloth/Inkling-2-Mini-GGUF` (Apache-2.0), byte for byte as the model
+  carries it. It lists `none` among its effort levels, never reads
+  `enable_thinking`, and wraps a model's turn in a
+  `{%- generation -%}…{%- endgeneration -%}` pair. `effort_tests.rs` holds
+  its levels and its render of `reasoning_effort: "none"`, and
+  `generation_tag_tests.rs` its render of a model's turn, to what
+  llama-server b12774 answered for this file (`GET /props`,
+  `POST /apply-template`, stories260K loaded).
 
 <!-- module-docs:end -->

@@ -126,7 +126,7 @@
     {%- endif -%}
     {%- endset -%}
     {%- if message.role == "assistant" -%}
-        {{- rendered -}}
+        {%- generation -%}{{- rendered -}}{%- endgeneration -%}
     {%- else -%}
         {{- rendered -}}
     {%- endif -%}
