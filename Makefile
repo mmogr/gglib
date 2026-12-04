@@ -388,6 +388,15 @@ enforce: ## Run the architecture enforcement checks
 	@# known_failures.py is the verdict of CI's macOS and Windows test job. Its
 	@# fixtures plant each way a run and its list can disagree.
 	@./scripts/known_failures.py --self-test
+	@# test_summary.py writes a test job's card from the run known_failures.py
+	@# reads, and a card is seen only on a run's page. Its fixtures pin the
+	@# cards here.
+	@./scripts/test_summary.py --self-test
+	@# ci_verdict.py is the verdict of the one required check, so a mistake in
+	@# it passes a run that should fail. Its fixtures plant a job that failed,
+	@# was skipped, was cancelled or is missing, and hold each to its errors
+	@# and its exit status.
+	@./scripts/ci_verdict.py --self-test
 	@# check_pe_imports.py reads Windows programs, which only Windows CI and a
 	@# release build make, so its planted images run here, on every OS.
 	@./scripts/check_pe_imports.py --self-test
