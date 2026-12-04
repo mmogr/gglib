@@ -311,6 +311,9 @@ pub(crate) fn frame(event: &AgentEvent) -> String {
 }
 
 #[cfg(test)]
+#[path = "compose_draw_failed_tests.rs"]
+mod draw_failed_tests;
+#[cfg(test)]
 #[path = "compose_draw_tests.rs"]
 mod draw_tests;
 #[cfg(test)]

@@ -10,7 +10,7 @@ use gglib_core::ToolCall;
 use gglib_core::domain::agent::{PreviewFrame, ToolProgressSink, ToolProgressUpdate, ToolStage};
 use gglib_core::ports::{
     GeneratedImage, IMAGE_JOB_DEADLINE, ImageBatch, ImageError, ImageGenerationPort, ImageProgress,
-    ImageRequest, ImageStage, ToolExecutorPort,
+    ImageRequest, ImageStage, ModelRuntimeError, ToolExecutorPort,
 };
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -315,10 +315,50 @@ fn the_pipelines_marks_of_a_drawn_picture_are_this_tools() {
     assert!(!reads_as_drawn(&refused.to_string()));
 }
 
-/// A refusal or a failed render is a result in the driver's words, not a
+/// A file of the machine that draws, as the image runtime names one.
+const PATH: &str = "/Users/someone/models/ae.safetensors";
+
+/// A draw the image runtime failed, or a model it could not load, a
+/// missing file's included, is a result that says the kind of failure. The
+/// runtime's own words, and the path in them, are not in what the model
+/// reads.
+#[tokio::test]
+async fn a_draw_the_runtime_failed_is_a_result_that_says_only_its_kind() {
+    let failures = [
+        (
+            ImageError::Failed {
+                message: format!("RUNTIME-WORDS cannot write '{PATH}'"),
+            },
+            "the image runtime on the hub could not draw this; try another prompt or size, or \
+             retry",
+        ),
+        (
+            ImageError::NotLoaded {
+                message: format!("RUNTIME-WORDS cannot load component from '{PATH}'"),
+            },
+            "the image model could not be loaded on the hub",
+        ),
+        (
+            ImageError::Runtime(ModelRuntimeError::ModelFileNotFound(PATH.to_owned())),
+            "the image model could not be loaded on the hub",
+        ),
+    ];
+    for (failure, kind) in failures {
+        assert!(failure.to_string().contains(PATH), "{failure}");
+        let driver = Scripted::new(Vec::new(), Err(failure));
+        let result = adapter(&driver, DrawArm::Fixed(true))
+            .execute(&call(json!({"prompt": "a fox"})))
+            .await
+            .unwrap();
+        assert!(!result.success);
+        assert_eq!(result.content, kind);
+    }
+}
+
+/// A refusal that is gglib's own sentence is a result in those words, not a
 /// fault of the loop.
 #[tokio::test]
-async fn a_refused_render_is_a_result_in_the_drivers_words() {
+async fn gglibs_own_refusal_is_a_result_in_its_words() {
     let driver = Scripted::new(
         Vec::new(),
         Err(ImageError::Unavailable {
