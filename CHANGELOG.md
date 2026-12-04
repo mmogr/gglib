@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.41.0-rc.8](https://github.com/mmogr/gglib/compare/v0.41.0-rc.7...v0.41.0-rc.8) (2026-12-04)
+
+
+### What it stopped getting wrong
+
+* **ci:** a compile error in the Rust test jobs reaches the log ([#2327](https://github.com/mmogr/gglib/issues/2327)) ([cd0a2bd](https://github.com/mmogr/gglib/commit/cd0a2bd0bf755c4bb9e527a7f1b65772c8fe186d))
+* **ci:** a test binary is read wherever cargo puts it, and a line that is not read fails the run ([#2333](https://github.com/mmogr/gglib/issues/2333)) ([7b19289](https://github.com/mmogr/gglib/commit/7b192891a33a7c63381d2acc148aa4e5d8205f15))
+* **core:** a chat template with a generation tag compiles in the in-process engine ([#2320](https://github.com/mmogr/gglib/issues/2320)) ([027a966](https://github.com/mmogr/gglib/commit/027a9665c9e942e15499e95f992ab98f46391681)), closes [#2312](https://github.com/mmogr/gglib/issues/2312)
+* **proxy:** the endpoint names a missing file's model, where it sent the file's full path ([#2319](https://github.com/mmogr/gglib/issues/2319)) ([bbf5646](https://github.com/mmogr/gglib/commit/bbf5646523d4745e80b7d567bef63c4f4792f3ab)), closes [#2314](https://github.com/mmogr/gglib/issues/2314)
+
+
+### Documentation
+
+* **adr:** ADR 0007's log records "none" alone on Inkling-2-Mini and gpt-oss-20b, and the docs say Inkling 2's thinking cannot be turned off ([#2318](https://github.com/mmogr/gglib/issues/2318)) ([220dbb3](https://github.com/mmogr/gglib/commit/220dbb30be568764c8cdec66beb8d980443320f0))
+
+
+### Internal
+
+* **gates:** a failed boundary, architecture or bindings check leaves an annotation ([#2331](https://github.com/mmogr/gglib/issues/2331)) ([2862a76](https://github.com/mmogr/gglib/commit/2862a76c3647d4664b1e52e118f31f0fbc97c68f))
+* **release:** a release run says what it did on its own page ([#2330](https://github.com/mmogr/gglib/issues/2330)) ([71c47f0](https://github.com/mmogr/gglib/commit/71c47f01676f470d8dfe74e359ec64e7baaaff4a))
+* **release:** the App token steps take the App's Client ID from a variable ([#2328](https://github.com/mmogr/gglib/issues/2328)) ([2b7bad4](https://github.com/mmogr/gglib/commit/2b7bad4af47b85c1eeb1a6971eeb7668d819a896))
+* **summary:** a change to the crate graph is drawn on the run's page ([#2336](https://github.com/mmogr/gglib/issues/2336)) ([684ac7f](https://github.com/mmogr/gglib/commit/684ac7f863eabec8c2883e752c9ae883008c6bb3))
+* **summary:** a clippy finding is annotated on its line and listed on the run's page ([#2337](https://github.com/mmogr/gglib/issues/2337)) ([5d4425e](https://github.com/mmogr/gglib/commit/5d4425ef0b1abb3bfaaca49ee7930f863f3bab8a))
+* **summary:** a run's page says what its jobs found ([#2329](https://github.com/mmogr/gglib/issues/2329)) ([5282e80](https://github.com/mmogr/gglib/commit/5282e80ab116be7361c001c9efa80ccf24f5c172))
+
 ## [0.41.0-rc.7](https://github.com/mmogr/gglib/compare/v0.41.0-rc.6...v0.41.0-rc.7) (2026-12-03)
 
 
