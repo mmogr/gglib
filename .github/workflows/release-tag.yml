@@ -172,6 +172,15 @@ jobs:
           git checkout --detach "$BUMP"
           scripts/check_rc_promotion.sh
 
+      # On the run's page, why this run releases nothing. Allowed to fail,
+      # so it decides nothing.
+      - name: Say that nothing is released
+        if: steps.version.outputs.changed == 'false'
+        continue-on-error: true
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: echo "**Nothing to release.** \`Cargo.toml\` reads $VERSION, and v$VERSION is tagged already." >> "$GITHUB_STEP_SUMMARY"
+
   create-release:
     name: Create Release
     runs-on: ubuntu-24.04
@@ -251,6 +260,7 @@ jobs:
       # page and the badges point at (GitHub's default weighs the date and
       # the version).
       - name: Create GitHub Release
+        id: release
         if: steps.tag.outputs.tagged == 'true'
         env:
           PRERELEASE: ${{ needs.check-version.outputs.is-prerelease }}
@@ -272,6 +282,7 @@ jobs:
       # candidate; it checks out the tag. A failed build is re-run with the
       # same command.
       - name: Dispatch the build
+        id: dispatch
         if: steps.tag.outputs.tagged == 'true'
         run: gh workflow run release.yml --ref main -f tag="v$VERSION"
 
@@ -286,6 +297,7 @@ jobs:
       # build: if it fails, release-please.yml stops with an error naming the
       # label.
       - name: Mark the release PR as tagged
+        id: mark
         if: steps.tag.outputs.tagged == 'true'
         continue-on-error: true
         env:
@@ -308,6 +320,7 @@ jobs:
                 owner, repo, issue_number: item.number, labels: ['autorelease: tagged'],
               });
               core.info(`#${item.number} is now labelled autorelease: tagged`);
+              core.setOutput('number', item.number);
             }
 
       # Run by hand there is no CI run for release-please.yml to follow, so
@@ -345,6 +358,7 @@ jobs:
       # the same join, made in a clone. Re-running the job would also move
       # the branch, and build the release again.
       - name: Move the stable branch
+        id: stable
         if: ${{ !cancelled() && steps.tag.outputs.tagged == 'true' && needs.check-version.outputs.is-prerelease != 'true' }}
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
@@ -395,3 +409,54 @@ jobs:
             exit 1
           fi
           echo "✓ stable is at v$VERSION"
+
+      # What this job did, on the run's page: the tag and its commit, the
+      # release, the build, the release PR and, for a stable version, the
+      # stable branch, each as its step left it. After every other step and
+      # allowed to fail, so it can stop nothing, and a cancelled job writes
+      # no card.
+      - name: Say what was released
+        if: ${{ success() || failure() }}
+        continue-on-error: true
+        env:
+          TAG_STEP: ${{ steps.tag.outcome }}
+          TAGGED: ${{ steps.tag.outputs.tagged }}
+          RELEASE_STEP: ${{ steps.release.outcome }}
+          DISPATCH_STEP: ${{ steps.dispatch.outcome }}
+          MARKED: ${{ steps.mark.outputs.number }}
+          STABLE_STEP: ${{ steps.stable.outcome }}
+          PRERELEASE: ${{ needs.check-version.outputs.is-prerelease }}
+        run: |
+          repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          {
+            if [ "$TAG_STEP" != success ]; then
+              echo "**This attempt did not reach the tag for v$VERSION**, and ran no step after it. The first failed step's log says why."
+            elif [ "$TAGGED" != true ]; then
+              echo "**Nothing was released here.** v$VERSION was tagged already, by another run or by hand, so this run makes no release and dispatches nothing."
+            else
+              echo "**v$VERSION is tagged at [\`${BUMP:0:7}\`]($repo/commit/$BUMP).**"
+              echo
+              if [ "$RELEASE_STEP" = success ]; then
+                echo "- The release: [Release v$VERSION]($repo/releases/tag/v$VERSION)."
+              else
+                echo "- **The release was not made.** Re-running this job makes it and dispatches the build."
+              fi
+              if [ "$DISPATCH_STEP" = success ]; then
+                echo "- The build was dispatched to [Release]($repo/actions/workflows/release.yml), for v$VERSION."
+              else
+                echo "- **The build was not dispatched.** Re-running this job dispatches it."
+              fi
+              if [ -n "$MARKED" ]; then
+                echo "- The release PR, [#$MARKED]($repo/pull/$MARKED), is marked \`autorelease: tagged\`."
+              else
+                echo "- This attempt marked no release PR \`autorelease: tagged\`: no merged one for $VERSION carried \`autorelease: pending\`, or the step did not finish."
+              fi
+              if [ "$PRERELEASE" != true ]; then
+                if [ "$STABLE_STEP" = success ]; then
+                  echo "- The \`stable\` branch holds v$VERSION, or a newer stable version."
+                else
+                  echo "- **The \`stable\` branch did not move.** The error on its step says how to move it by hand."
+                fi
+              fi
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
