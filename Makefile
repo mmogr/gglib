@@ -411,6 +411,11 @@ enforce: ## Run the architecture enforcement checks
 	@# turn to when the runner's mirror is slow, and it works on the day it is
 	@# written. Every install goes through the apt-packages action.
 	@./scripts/check_system_packages.sh
+	@# annotate_failure.py runs every gate of three CI jobs, so a status it
+	@# drops passes a check that failed. Its planted checks hold each status,
+	@# a signal's included, every byte passed through, and what an
+	@# annotation carries.
+	@./scripts/annotate_failure.py --self-test
 	@# engine_trial.py runs only on the owner's machine, when a pin pull request
 	@# is tried, so its readers and its refusals are held here, on every change.
 	@./scripts/engine_trial.py --self-test

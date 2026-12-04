@@ -111,8 +111,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      # Through annotate_failure.py, as every gate in this job and in
+      # `enforcement` and `bindings` is: a failed check's last lines become
+      # an annotation, so the run's page and the pull request say what it
+      # found. The check's output and its status are its own.
       - name: Check crate boundaries
-        run: make boundaries
+        run: ./scripts/annotate_failure.py "Crate boundaries" -- make boundaries
 
       # A dependency a manifest declares and none of that crate's targets
       # names. cargo-shear reads the source as text and compiles nothing, so
@@ -123,7 +127,7 @@ jobs:
           tool: cargo-shear
 
       - name: Check for unused dependencies
-        run: make unused-deps
+        run: ./scripts/annotate_failure.py "Unused dependencies" -- make unused-deps
 
       - name: Upload boundary results
         uses: actions/upload-artifact@v7
@@ -162,7 +166,7 @@ jobs:
       # parse, so `make pre-commit` is where that case is caught, before the
       # push.
       - name: Run the architecture checks
-        run: make enforce
+        run: ./scripts/annotate_failure.py "Architecture checks" -- make enforce
 
   # Each reading an ADR's criterion names, in contracts/upstream/llama's
   # observed.json, against its approval. It reads two committed
@@ -418,7 +422,41 @@ jobs:
       # `tauri::generate_context!()` embeds `frontendDist` when its
       # `custom-protocol` feature is on, and `make bindings` excludes it.
       - name: Check generated TypeScript bindings are current
-        run: make bindings-check
+        id: check
+        run: ./scripts/annotate_failure.py "Bindings freshness" -- make bindings-check
+
+      # The stale bindings' diff, on the run's page. The check leaves what
+      # the Rust types generate in the tree, so the tree against HEAD, with
+      # a new type's file counted in, is the diff to commit; a build that
+      # failed left the tree as it was, and nothing is written. Allowed to
+      # fail: the step above is the check.
+      - name: Show the stale bindings
+        if: ${{ failure() && steps.check.outcome == 'failure' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          changed=$(git status --porcelain -- src/types/generated)
+          if [[ -z $changed ]]; then exit 0; fi
+          {
+            echo "**The committed bindings are not what the Rust types generate.** Run \`make bindings\` and commit the result."
+            echo
+            echo '```'
+            echo "$changed"
+            echo '```'
+            echo
+            # A file git does not know is no part of a diff until it is
+            # named to the index.
+            git add --intent-to-add -- src/types/generated
+            git diff HEAD -- src/types/generated > "$RUNNER_TEMP/bindings.diff"
+            echo '```diff'
+            head -c 60000 "$RUNNER_TEMP/bindings.diff"
+            echo
+            echo '```'
+            if [[ $(wc -c < "$RUNNER_TEMP/bindings.diff") -gt 60000 ]]; then
+              echo
+              echo "The diff is cut at 60,000 bytes. \`make bindings\` writes all of it."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Disk left
         if: always()
