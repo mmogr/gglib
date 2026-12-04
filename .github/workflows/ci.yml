@@ -312,8 +312,13 @@ jobs:
       # distinguishable from a test failure, and the JSON is where the
       # binary-to-package map comes from. It cannot come from the text —
       # `integration_guards` belongs to gglib-agent and says so nowhere.
+      #
+      # `json-render-diagnostics`, never plain `json`: under `json` a compile
+      # error is a message on stdout, so it lands in the file and the log
+      # holds none of its text. This form prints each diagnostic to the log
+      # and writes the `compiler-artifact` messages the scripts read.
       - name: Build test binaries
-        run: cargo test --no-run --message-format=json > cargo-test-artifacts.json
+        run: cargo test --no-run --message-format=json-render-diagnostics > cargo-test-artifacts.json
 
       # `--no-fail-fast` is a deliberate change, not a transcription. Without
       # it cargo stops at the first failing binary, so on a red run every later
@@ -974,10 +979,11 @@ jobs:
           npm ci
           npm run build
 
-      # As in `test`: a compile failure stays apart from a test failure, and
-      # the JSON names each binary's package and target.
+      # As in `test`: a compile failure stays apart from a test failure, the
+      # JSON names each binary's package and target, and the compiler's
+      # errors go to the log.
       - name: Build test binaries
-        run: cargo test --no-run --message-format=json > cargo-test-artifacts.json
+        run: cargo test --no-run --message-format=json-render-diagnostics > cargo-test-artifacts.json
 
       # The same run as `test`'s, and never `--all-targets`, which drops the
       # doctests. The step passes whatever cargo says; the next one decides.
