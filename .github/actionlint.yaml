@@ -6,3 +6,14 @@
 self-hosted-runner:
   labels:
     - ubuntu-26.04
+
+# actionlint's own copy of `actions/create-github-app-token@v3`'s inputs, in
+# 1.7.12 and on its main branch, has `app-id` as required and no `client-id`.
+# The action takes the App's Client ID as `client-id` and warns on `app-id`
+# as deprecated. These two rules pass that one input on that one action;
+# drop them once a release knows it.
+paths:
+  .github/workflows/**/*.yml:
+    ignore:
+      - 'input "client-id" is not defined in action "actions/create-github-app-token@v3"'
+      - 'missing input "app-id" which is required by action "actions/create-github-app-token@v3"'

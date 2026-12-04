@@ -1425,5 +1425,4 @@ jobs:
       actions: write
     uses: ./.github/workflows/release-tag.yml
     secrets:
-      APP_ID: ${{ secrets.APP_ID }}
       APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
