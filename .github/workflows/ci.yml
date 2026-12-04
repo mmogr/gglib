@@ -636,8 +636,12 @@ jobs:
     # otherwise cost `test` five minutes of waiting for artifacts it could not
     # use.
     steps:
+      # Two commits: the change's own, and the one whose lines a finding's
+      # are compared with.
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
 
       # Its own shared-key, and only main saves; the rust-prelude action
       # says why.
@@ -665,8 +669,16 @@ jobs:
           npm ci
           npm run build
 
+      # Through clippy_report.py, which prints what cargo would and exits
+      # with its status. Each finding is also annotated on its line, the
+      # ones on lines the change touches first, and the job summary lists
+      # them. The lines are measured from the first parent, which is the
+      # branch a pull request merges into, and for a push the commit before
+      # its last; a nightly or hand-started run has nothing to measure from.
       - name: Run clippy
-        run: cargo clippy --all-targets --all-features -- -D warnings
+        env:
+          BASE: ${{ (github.event_name == 'pull_request' || github.event_name == 'push') && 'HEAD^1' || '' }}
+        run: ./scripts/clippy_report.py ${BASE:+--base "$BASE"} -- cargo clippy --all-targets --all-features -- -D warnings
 
       - name: Disk left
         if: always()

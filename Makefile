@@ -397,6 +397,10 @@ enforce: ## Run the architecture enforcement checks
 	@# was skipped, was cancelled or is missing, and hold each to its errors
 	@# and its exit status.
 	@./scripts/ci_verdict.py --self-test
+	@# clippy_report.py runs CI's clippy and passes its status on, so a
+	@# status it drops passes a finding. Its planted runs hold the status,
+	@# each finding once, and what is annotated and listed.
+	@./scripts/clippy_report.py --self-test
 	@# check_pe_imports.py reads Windows programs, which only Windows CI and a
 	@# release build make, so its planted images run here, on every OS.
 	@./scripts/check_pe_imports.py --self-test
