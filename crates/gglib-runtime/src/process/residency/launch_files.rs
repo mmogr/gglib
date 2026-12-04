@@ -7,6 +7,7 @@ use std::path::Path;
 
 use gglib_core::domain::RuntimeKind;
 use gglib_core::ports::{LoadCause, LoadFailure, ModelLaunchSpec, ModelRuntimeError};
+use tracing::warn;
 
 /// Fails with the first thing `spec`'s launch would lack: its weights, then
 /// its projector; and for an image model, `sd-server` itself
@@ -38,9 +39,7 @@ pub(in crate::process::residency) async fn preflight(
             .await
             .unwrap_or(false)
         {
-            return Err(ModelRuntimeError::ModelFileNotFound(
-                component.path.display().to_string(),
-            ));
+            return Err(file_gone(spec, &component.path));
         }
     }
     Ok(())
@@ -74,6 +73,18 @@ pub(in crate::process::residency) async fn engine_works(
     })
 }
 
+/// The refusal of `spec`'s launch for `file`, which is not on disk. The path
+/// is logged here, on the machine that has it, because another machine that
+/// asked is told only which model ([`ModelRuntimeError::file_missing_remote_sentence`]).
+fn file_gone(spec: &ModelLaunchSpec, file: &Path) -> ModelRuntimeError {
+    let path = file.display().to_string();
+    warn!(model = %spec.name, file = %path, "a model's file is missing; its launch is refused");
+    ModelRuntimeError::ModelFileNotFound {
+        model: spec.name.clone(),
+        path,
+    }
+}
+
 /// Fails with the first of `spec`'s files that is not on disk: the weights,
 /// then the projector.
 ///
@@ -84,9 +95,7 @@ pub(in crate::process::residency) async fn engine_works(
 pub(super) async fn ensure_present(spec: &ModelLaunchSpec) -> Result<(), ModelRuntimeError> {
     for file in std::iter::once(&spec.file_path).chain(&spec.projector) {
         if !tokio::fs::try_exists(file).await.unwrap_or(false) {
-            return Err(ModelRuntimeError::ModelFileNotFound(
-                file.display().to_string(),
-            ));
+            return Err(file_gone(spec, file));
         }
     }
     Ok(())

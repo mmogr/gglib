@@ -10,6 +10,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use gglib_core::ports::{
     GeneratedImage, ImageBatch, ImageError, ImageGenerationPort, ImageProgress, ImageRequest,
+    ModelRuntimeError,
 };
 use gglib_core::{CorsConfig, DevicePorts, ProxyAccessConfig};
 use reqwest::StatusCode;
@@ -174,6 +175,75 @@ async fn a_failed_draw_is_answered_without_the_image_runtimes_words() {
     assert!(text.contains("image_generation_failed"), "{text}");
     assert!(
         !text.contains("/Users") && !text.contains("cannot load"),
+        "{text}"
+    );
+    cancel.cancel();
+}
+
+/// Refuses every draw for an image model's missing file, by its path.
+#[derive(Debug)]
+struct FileGone;
+
+#[async_trait]
+impl ImageGenerationPort for FileGone {
+    async fn generate(
+        &self,
+        _request: ImageRequest,
+        _progress: mpsc::Sender<ImageProgress>,
+    ) -> Result<ImageBatch, ImageError> {
+        Err(ImageError::Runtime(ModelRuntimeError::ModelFileNotFound {
+            model: "z-image".to_owned(),
+            path: "/Users/someone/models/vae.gguf".to_owned(),
+        }))
+    }
+
+    async fn drawing(
+        &self,
+        _chosen: Option<u32>,
+    ) -> gglib_core::contracts::http::images::DrawingAvailability {
+        gglib_core::contracts::http::images::DrawingAvailability::with("z-image")
+    }
+}
+
+/// An image model whose file is missing is answered, as a response and as a
+/// stream's last event, with the model's name and the code, and no part of
+/// the file's path.
+#[tokio::test]
+async fn a_missing_file_is_answered_by_its_models_name_and_not_its_path() {
+    let (base, cancel) = serve(Some(Arc::new(FileGone))).await;
+    let post = |stream: bool| {
+        reqwest::Client::new()
+            .post(format!("{base}/v1/images/generations"))
+            .bearer_auth("secret123")
+            .json(&json!({"prompt": "a cat", "stream": stream}))
+            .send()
+    };
+
+    let refused = post(false).await.unwrap();
+    assert_eq!(refused.status(), StatusCode::NOT_FOUND);
+    let text = refused.text().await.unwrap();
+    let body: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(body["error"]["code"], "model_file_not_found");
+    assert_eq!(
+        body["error"]["message"],
+        "a file of z-image is missing on the hub"
+    );
+    assert!(
+        !text.contains("/Users") && !text.contains("vae.gguf"),
+        "{text}"
+    );
+
+    let streamed = post(true).await.unwrap();
+    assert_eq!(streamed.status(), StatusCode::OK);
+    let text = streamed.text().await.unwrap();
+    assert!(text.contains("event: error"), "{text}");
+    assert!(text.contains("model_file_not_found"), "{text}");
+    assert!(
+        text.contains("a file of z-image is missing on the hub"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("/Users") && !text.contains("vae.gguf"),
         "{text}"
     );
     cancel.cancel();

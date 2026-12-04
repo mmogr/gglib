@@ -491,3 +491,23 @@ async fn a_launch_that_failed_is_told_without_the_line_the_engine_printed() {
         "{said}"
     );
 }
+
+/// An image model whose file is missing is told as the endpoint's HTTP door
+/// tells it: the model's name, and no part of the file's path.
+#[tokio::test]
+async fn a_missing_file_is_told_by_its_models_name_and_not_its_path() {
+    let port = Draws::new(
+        true,
+        Err(ImageError::Runtime(ModelRuntimeError::ModelFileNotFound {
+            model: "z-image".to_owned(),
+            path: "/Users/someone/models/vae.gguf".to_owned(),
+        })),
+    );
+    let gateway = Gateway::open(Some(true), Some(Arc::clone(&port))).await;
+
+    let failed = gateway.invoke(json!({"prompt": "a fox"}), None).await;
+    assert_eq!(failed[0]["result"]["isError"], true);
+    let said = failed[0]["result"]["content"][0]["text"].as_str().unwrap();
+    assert_eq!(said, "a file of z-image is missing on the hub");
+    assert!(!failed[0].to_string().contains("/Users"), "{}", failed[0]);
+}

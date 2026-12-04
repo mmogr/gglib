@@ -485,8 +485,11 @@ impl From<ModelRuntimeError> for ErrorResponse {
                 "server_error",
                 "model_load_failed",
             ),
-            ModelRuntimeError::ModelFileNotFound(path) => Self::with_code(
-                format!("Model file not found: {path}"),
+            // Which model, and not the file's path (#2314): the endpoint
+            // cannot tell this machine's clients from another's, and the
+            // path is logged where the launch was refused.
+            ModelRuntimeError::ModelFileNotFound { model, .. } => Self::with_code(
+                ModelRuntimeError::file_missing_remote_sentence(&model),
                 "invalid_request_error",
                 "model_file_not_found",
             ),

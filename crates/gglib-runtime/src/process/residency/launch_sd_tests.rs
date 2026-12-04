@@ -207,7 +207,10 @@ async fn preflight_names_a_linked_component_that_is_not_on_disk() {
     let refused = preflight(&spec, &sd).await.unwrap_err();
 
     match refused {
-        ModelRuntimeError::ModelFileNotFound(path) => assert_eq!(path, vae.display().to_string()),
+        ModelRuntimeError::ModelFileNotFound { model, path } => {
+            assert_eq!(path, vae.display().to_string());
+            assert_eq!(model, spec.name);
+        }
         other => panic!("expected ModelFileNotFound, got {other:?}"),
     }
 }
@@ -270,7 +273,7 @@ async fn a_refused_image_model_leaves_the_resident_running() {
         match (case, &refused) {
             ("not installed", ModelRuntimeError::ImageRuntimeNotInstalled)
             | ("incomplete", ModelRuntimeError::ImageModelIncomplete { .. })
-            | ("missing VAE", ModelRuntimeError::ModelFileNotFound(_)) => {}
+            | ("missing VAE", ModelRuntimeError::ModelFileNotFound { .. }) => {}
             _ => panic!("{case}: refused with {refused:?}"),
         }
         let primary = set.queue().slot(PRIMARY_SLOT).expect("still resident");
@@ -336,7 +339,7 @@ async fn a_launch_whose_files_vanished_still_stops_the_displaced_model() {
         .unwrap_err();
 
     assert!(
-        matches!(refused, ModelRuntimeError::ModelFileNotFound(ref p) if *p == weights.display().to_string()),
+        matches!(refused, ModelRuntimeError::ModelFileNotFound { ref path, .. } if *path == weights.display().to_string()),
         "{refused:?}"
     );
     assert!(

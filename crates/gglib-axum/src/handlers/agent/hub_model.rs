@@ -252,7 +252,7 @@ pub(super) fn unavailable(e: ModelRuntimeError, for_device: bool) -> HttpError {
     let message = match (&e, for_device) {
         (ModelRuntimeError::LoadFailed(failure), true) => failure.remote_sentence(),
         (ModelRuntimeError::LoadFailed(failure), false) => failure.sentence(),
-        (ModelRuntimeError::ModelFileNotFound(_), false) => e.to_string(),
+        (ModelRuntimeError::ModelFileNotFound { .. }, false) => e.to_string(),
         // Anything else is not a cause the user can act on, and is left in
         // the log.
         _ => UNSAID.to_owned(),

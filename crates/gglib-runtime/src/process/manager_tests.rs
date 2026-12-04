@@ -53,7 +53,7 @@ async fn a_pinned_endpoint_admits_its_own_id() {
     for model in ["3", "qwen2.5"] {
         let err = admit(&pinned_manager(), model).await;
         assert!(
-            matches!(err, ModelRuntimeError::ModelFileNotFound(_)),
+            matches!(err, ModelRuntimeError::ModelFileNotFound { .. }),
             "{model} should pass the pin and reach the launch, got {err:?}"
         );
     }
@@ -100,7 +100,7 @@ async fn an_unpinned_manager_admits_any_model() {
     let err = admit(&manager(), "llama-3-8b").await;
 
     assert!(
-        matches!(err, ModelRuntimeError::ModelFileNotFound(_)),
+        matches!(err, ModelRuntimeError::ModelFileNotFound { .. }),
         "unpinned manager must not reject on identity, got {err:?}"
     );
 }

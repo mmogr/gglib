@@ -326,10 +326,12 @@ impl ImageError {
     /// without the image runtime's own, which can name a file of the machine
     /// that drew by its full path. A launch that failed says
     /// [`LoadFailure::remote_sentence`](super::LoadFailure::remote_sentence).
-    /// A model that was not launched for a cause whose only words are a
-    /// path, a missing file, or are not gglib's own sentence is said not to
-    /// have loaded, and no more. Every other refusal is gglib's own
-    /// sentence about the request or the library, and is said as it is.
+    /// A model with a missing file is named, and the file's path is not
+    /// ([`ModelRuntimeError::file_missing_remote_sentence`]). A model that
+    /// was not launched for a cause whose words are not gglib's own sentence
+    /// is said not to have loaded, and no more. Every other refusal is
+    /// gglib's own sentence about the request or the library, and is said
+    /// as it is.
     #[must_use]
     pub fn remote_sentence(&self) -> String {
         match self {
@@ -338,11 +340,13 @@ impl ImageError {
                 .to_owned(),
             Self::NotLoaded { .. }
             | Self::Runtime(
-                ModelRuntimeError::ModelFileNotFound(_)
-                | ModelRuntimeError::SpawnFailed(_)
+                ModelRuntimeError::SpawnFailed(_)
                 | ModelRuntimeError::HealthCheckFailed(_)
                 | ModelRuntimeError::Internal(_),
             ) => "the image model could not be loaded on the hub".to_owned(),
+            Self::Runtime(ModelRuntimeError::ModelFileNotFound { model, .. }) => {
+                ModelRuntimeError::file_missing_remote_sentence(model)
+            }
             Self::Runtime(ModelRuntimeError::LoadFailed(failure)) => failure.remote_sentence(),
             Self::NotAnImageModel { .. }
             | Self::Unavailable { .. }

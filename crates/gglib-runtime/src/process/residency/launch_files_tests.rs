@@ -30,9 +30,13 @@ fn file(dir: &tempfile::TempDir, name: &str) -> PathBuf {
     path
 }
 
+/// The path of the file a refusal names, held to naming `spec`'s model too.
 fn missing_file(error: ModelRuntimeError) -> String {
     match error {
-        ModelRuntimeError::ModelFileNotFound(path) => path,
+        ModelRuntimeError::ModelFileNotFound { model, path } => {
+            assert_eq!(model, "qwen", "the refusal names the model");
+            path
+        }
         other => panic!("expected ModelFileNotFound, got {other:?}"),
     }
 }
@@ -160,4 +164,51 @@ async fn a_launch_starts_the_server_with_the_models_projector() {
     assert_eq!(args[flag + 1], projector.to_string_lossy());
     let model = args.iter().position(|arg| *arg == "-m").expect("-m");
     assert_eq!(args[model + 1], weights.to_string_lossy());
+}
+
+/// What a capture's writer has been given.
+#[derive(Clone, Default)]
+struct Captured(Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for Captured {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A refused launch leaves the model and the missing file's path in the
+/// log, on the machine that has the file: another machine that asked is
+/// told only the model.
+#[tokio::test]
+async fn a_refused_launch_logs_the_model_and_the_missing_path() {
+    let captured = Captured::default();
+    let writer = captured.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    // As in `exit_report_tests.rs`: a second registered dispatcher makes a
+    // callsite another thread hit first consult this capture too.
+    let capture = tracing::Dispatch::new(subscriber);
+    let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
+    let _default = tracing::dispatcher::set_default(&capture);
+    tracing::callsite::rebuild_interest_cache();
+
+    let dir = tempfile::tempdir().unwrap();
+    let weights = dir.path().join("qwen.Q8_0.gguf");
+    ensure_present(&spec(&weights, None)).await.unwrap_err();
+
+    let log = String::from_utf8_lossy(&captured.0.lock().unwrap()).into_owned();
+    let line = log
+        .lines()
+        .find(|line| line.contains("a model's file is missing"))
+        .unwrap_or_else(|| panic!("no line for the refusal in {log:?}"));
+    assert!(line.contains(" WARN "), "{line}");
+    assert!(line.contains("model=qwen"), "{line}");
+    assert!(line.contains(&weights.display().to_string()), "{line}");
 }

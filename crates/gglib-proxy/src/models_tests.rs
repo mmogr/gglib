@@ -171,11 +171,20 @@ fn a_spawn_failure_is_not_said_to_be_a_failed_connection() {
     assert_eq!(err.error.code.as_deref(), Some("upstream_error"));
 }
 
+/// A missing file is answered with the model's name. The file's path is the
+/// serving machine's, and no part of it is in the answer.
 #[test]
-fn from_model_file_not_found_error() {
-    let err: ErrorResponse =
-        ModelRuntimeError::ModelFileNotFound("/models/missing.gguf".into()).into();
-    assert!(err.error.message.contains("/models/missing.gguf"));
+fn a_missing_file_is_named_by_its_model_and_not_its_path() {
+    let err: ErrorResponse = ModelRuntimeError::ModelFileNotFound {
+        model: "qwen".into(),
+        path: "/Users/someone/models/missing.gguf".into(),
+    }
+    .into();
+    assert_eq!(err.error.message, "a file of qwen is missing on the hub");
+    for kept in ["/Users", "someone", "missing.gguf"] {
+        assert!(!err.error.message.contains(kept), "{:?}", err.error.message);
+    }
+    assert_eq!(err.error.r#type, "invalid_request_error");
     assert_eq!(err.error.code.as_deref(), Some("model_file_not_found"));
 }
 
