@@ -71,9 +71,21 @@ ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # and then the line ends. That anchoring is what keeps `--verbose`'s thousands
 # of rustc invocations out: they carry `/deps/` too, in
 # `--extern foo=…/deps/libfoo-<hash>.rmeta`, but they do not end there.
+#
+# The folder is cargo's to choose: `deps/` up to 1.99, and
+# `build/<package>/<hash>/out/` from 1.100. The plain form is printed for a
+# test binary and nothing else, so it is read from any folder, and the JSON
+# decides whose it is. The `--verbose` form is also how cargo shows a build
+# script it runs, so it is read from those two folders alone; a build script
+# there has no hash after its name.
 BINARY = r"[A-Za-z0-9_.\-]+-[0-9a-f]{8,}(?:\.exe)?"
-RUNNING_PLAIN = re.compile(rf"^\s+Running\s+[^(]*\((?P<path>[^)]*[/\\]deps[/\\]{BINARY})\)\s*$")
-RUNNING_VERBOSE = re.compile(rf"^\s+Running\s+`(?P<path>[^`]*[/\\]deps[/\\]{BINARY})`\s*$")
+PLACE = r"(?:deps|build[/\\][^/\\`]+[/\\][0-9a-f]{8,}[/\\]out)"
+RUNNING_PLAIN = re.compile(rf"^\s+Running\s+[^(`]*\((?P<path>[^)]*[/\\]{BINARY})\)\s*$")
+RUNNING_VERBOSE = re.compile(rf"^\s+Running\s+`(?P<path>[^`]*[/\\]{PLACE}[/\\]{BINARY})`\s*$")
+# The plain form with a path RUNNING_PLAIN does not read: a test binary named
+# some other way. It belongs to no package here, so the run fails where a
+# skipped line would leave that binary's tests out of every count.
+RUNNING_UNREAD = re.compile(r"^\s+Running\s+[^(`]*\([^)]*\)\s*$")
 
 # Doctests are attributed by lib name, not by binary — there is no executable.
 DOC_TESTS = re.compile(r"^\s+Doc-tests\s+(?P<lib>[A-Za-z0-9_]+)\s*$")
@@ -181,6 +193,10 @@ def split(output_path: str, by_binary: dict[str, str], by_lib: dict[str, str]):
                 if current is None:
                     unmapped.append(f"Doc-tests {lib}")
                     continue
+            elif RUNNING_UNREAD.match(plain):
+                current = None
+                unmapped.append(plain.strip())
+                continue
             elif BUILD_STATUS.match(plain):
                 current = None
                 continue
@@ -276,27 +292,43 @@ SELF_TEST_BINARIES = [
 SELF_TEST_EXPECTED = {"gglib-core": 2 + 4, "gglib-agent": 3, "gglib-cli": 1}
 
 # One case per spelling: the checkout's root as cargo's JSON names it, the
-# path separator, the suffix of an executable, and whether the run was
-# `--verbose`.
+# path separator, the suffix of an executable, whether the run was
+# `--verbose`, and whether the binaries are where cargo 1.100 puts them.
 SELF_TEST_CASES = [
-    ("Linux", "/home/runner/work/gglib/gglib", "/", "", False),
-    ("Linux, --verbose", "/home/runner/work/gglib/gglib", "/", "", True),
-    ("Windows", "D:\\a\\gglib\\gglib", "\\", ".exe", False),
+    ("Linux", "/home/runner/work/gglib/gglib", "/", "", False, False),
+    ("Linux, --verbose", "/home/runner/work/gglib/gglib", "/", "", True, False),
+    ("Windows", "D:\\a\\gglib\\gglib", "\\", ".exe", False, False),
+    ("Linux, cargo 1.100", "/home/runner/work/gglib/gglib", "/", "", False, True),
+    ("Linux, cargo 1.100, --verbose", "/home/runner/work/gglib/gglib", "/", "", True, True),
+    ("Windows, cargo 1.100", "D:\\a\\gglib\\gglib", "\\", ".exe", False, True),
 ]
 
 
-def self_test_run(root: str, sep: str, suffix: str, verbose: bool) -> tuple[str, str]:
+def self_test_run(root: str, sep: str, suffix: str, verbose: bool, by_package: bool) -> tuple[str, str]:
     """The JSON stream and the test output of one planted run."""
-    deps = sep.join([root, "target", "debug", "deps"])
+    target = [root, "target", "debug"]
+
+    def place(tail: str, binary: str) -> list[str]:
+        """The folder of a test binary, from the target directory: `deps`,
+        or the package's own with the binary's hash."""
+        if not by_package:
+            return ["deps"]
+        return ["build", tail.split("#")[0].split("/")[-1], binary.rsplit("-", 1)[1], "out"]
+
     url = "path+file://" + ("/" if not root.startswith("/") else "") + root.replace("\\", "/")
+    # A build script, which every package with one names alike.
+    script = ["build", "gglib-core", "00aa11bb22cc33dd", "out", "build_script_build"] if by_package else ["build", "gglib-core-00", "build-script-build"]
+    script_path = sep.join(target + script) + suffix
     artifacts = [
-        # A build script, which every package with one names alike.
         {"reason": "compiler-artifact", "package_id": f"{url}/crates/gglib-core#0.37.0",
          "target": {"kind": ["custom-build"], "name": "build-script-build"},
-         "executable": sep.join([root, "target", "debug", "build", "gglib-core-00", "build-script-build" + suffix])},
+         "executable": script_path},
         {"reason": "build-finished", "success": True},
     ]
     output = ["   Compiling gglib-core v0.37.0", "    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.00s"]
+    if verbose:
+        # `--verbose` shows a build script it runs as it shows a test binary.
+        output.insert(1, f"     Running `{script_path}`")
 
     def results(count: int) -> list[str]:
         return (
@@ -306,13 +338,13 @@ def self_test_run(root: str, sep: str, suffix: str, verbose: bool) -> tuple[str,
         )
 
     for tail, kind, name, binary, (label, folder, source), count in SELF_TEST_BINARIES:
-        executable = sep.join([deps, binary + suffix])
+        executable = sep.join(target + place(tail, binary) + [binary + suffix])
         artifacts.append({"reason": "compiler-artifact", "package_id": f"{url}/{tail}",
                           "target": {"kind": [kind], "name": name}, "executable": executable})
         if verbose:
             output.append(f"     Running `{executable}`")
         else:
-            shown = sep.join(["target", "debug", "deps", binary + suffix])
+            shown = sep.join(["target", "debug"] + place(tail, binary) + [binary + suffix])
             output.append(f"     Running {label}{folder}{sep}{source} ({shown})")
         output += results(count)
     output += ["   Doc-tests gglib_core"] + results(4)
@@ -322,8 +354,8 @@ def self_test_run(root: str, sep: str, suffix: str, verbose: bool) -> tuple[str,
 def self_test() -> int:
     failures: list[str] = []
     with tempfile.TemporaryDirectory() as tmp:
-        for name, root, sep, suffix, verbose in SELF_TEST_CASES:
-            artifacts, output = self_test_run(root, sep, suffix, verbose)
+        for name, root, sep, suffix, verbose, by_package in SELF_TEST_CASES:
+            artifacts, output = self_test_run(root, sep, suffix, verbose, by_package)
             artifacts_path = os.path.join(tmp, "artifacts.json")
             output_path = os.path.join(tmp, "output.txt")
             with open(artifacts_path, "w", encoding="utf-8") as handle:
@@ -351,6 +383,19 @@ def self_test() -> int:
                 )
             if passed != SELF_TEST_EXPECTED:
                 failures.append(f"{name}: split into {passed}, planted {SELF_TEST_EXPECTED}")
+
+        # A test binary's line in a spelling nobody reads yet is named as one
+        # no package owns, and what was read is counted as before.
+        odd = "     Running tests/odd.rs (target/debug/somewhere/odd_tests)"
+        artifacts, output = self_test_run("/home/runner/work/gglib/gglib", "/", "", False, False)
+        with open(artifacts_path, "w", encoding="utf-8") as handle:
+            handle.write(artifacts)
+        with open(output_path, "w", encoding="utf-8") as handle:
+            handle.write(output + odd + "\n\nrunning 1 test\ntest planted::unread ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n")
+        sections, unmapped, test_sections, _ = split(output_path, *build_maps(artifacts_path))
+        counted = sum(line.startswith("test planted::") for lines in sections.values() for line in lines)
+        if unmapped != [odd.strip()] or test_sections != len(SELF_TEST_BINARIES) or counted != sum(SELF_TEST_EXPECTED.values()):
+            failures.append(f"a line for a test binary in an unread spelling: named {unmapped}, with {test_sections} binaries and {counted} tests read")
 
     if failures:
         print("❌ self-test: a planted run did not split as planted:")
