@@ -258,9 +258,18 @@ error: invalid value 'none' for '--reasoning-effort <REASONING_EFFORT>':
 ```
 
 **"Stop thinking" is `--reasoning-budget-tokens 0`** — sampler-enforced,
-range-validated upstream, and true on every model rather than on the ones whose
-template happens to cooperate. A request whose budget resolves to `0` is also
-sent `enable_thinking: false`, and no `"none"`.
+range-validated upstream, and not left to a template that happens to
+cooperate. A request whose budget resolves to `0` is also sent
+`enable_thinking: false`, and no `"none"`.
+
+**gglib cannot turn Inkling 2's thinking off.** Its template opens a thinking
+message whatever it is told, the budget of `0` closes that message at once,
+and the model opens another: on Inkling-2-Mini seven of ten thinking-off
+replies were the template's thinking markers repeated to the token limit.
+Leave thinking on for it. `"none"` alone, the template's own switch, answers
+cleanly there and still thinks on every reply, and on gpt-oss-20b it thinks
+where the budget does not, so gglib does not send it
+([ADR 0007's log](adr/log-0007.md), 2026-12-03 and 2026-12-04).
 
 A client that sends `reasoning_effort: "none"` (the OpenAI way to ask for no
 thinking), in any case, has it read as a budget of `0` in its own layer, over
