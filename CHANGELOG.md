@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.41.0-rc.7](https://github.com/mmogr/gglib/compare/v0.41.0-rc.6...v0.41.0-rc.7) (2026-12-03)
+
+
+### What gglib now does
+
+* **core:** the phone engine hands "none" to a template that lists it, where it never handed it on ([#2310](https://github.com/mmogr/gglib/issues/2310)) ([d139ea1](https://github.com/mmogr/gglib/commit/d139ea1c3b3394584302980dadd6134cd29d732f))
+
+
+### What it stopped getting wrong
+
+* **proxy:** a failed draw's words stay on the machine that drew, where the endpoint sent them with a file's path ([#2308](https://github.com/mmogr/gglib/issues/2308)) ([4a3859e](https://github.com/mmogr/gglib/commit/4a3859eb0dc172d77d73ca9646bc3e9dc4c912ed)), closes [#2305](https://github.com/mmogr/gglib/issues/2305)
+* **runtime:** a stopped picture holds the GPU until sd-server has stopped drawing, and its model stays loaded ([#2306](https://github.com/mmogr/gglib/issues/2306)) ([e2be867](https://github.com/mmogr/gglib/commit/e2be867e34ccaea85da2169a30acfe5602143ff1))
+
 ## [0.41.0-rc.6](https://github.com/mmogr/gglib/compare/v0.41.0-rc.5...v0.41.0-rc.6) (2026-12-02)
 
 
