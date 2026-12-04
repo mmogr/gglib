@@ -2,10 +2,9 @@
 //! what the pinned llama-server works out and renders.
 //!
 //! The Inkling 2 readings are what llama-server `b12774` answered on
-//! stories260K with `testdata/thinkingmachines-Inkling-2-Mini.jinja` given
-//! as a file: `GET /props` for the levels, and `POST /apply-template` for
-//! one user turn asked three ways. It answered the same for the template as
-//! the model carries it, with its `generation` tag.
+//! stories260K with `testdata/thinkingmachines-Inkling-2-Mini.jinja`, the
+//! template as the model carries it, given as a file: `GET /props` for the
+//! levels, and `POST /apply-template` for one user turn asked three ways.
 
 use serde_json::{Value, json};
 
@@ -13,7 +12,7 @@ use super::kwargs::effort_levels;
 use super::{ChatKwargs, ChatMessage, ChatTemplate, VocabTokens, render_chat};
 
 /// Inkling-2-Mini's template, which reads the effort and never
-/// `enable_thinking`, less the one `generation` tag minijinja does not know.
+/// `enable_thinking`.
 const INKLING_2: &str = include_str!("testdata/thinkingmachines-Inkling-2-Mini.jinja");
 
 /// The pin's `chat_template_caps.reasoning_effort_levels` for it: `xhigh`
