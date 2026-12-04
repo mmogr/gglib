@@ -820,6 +820,8 @@ A job installs a system package through the `apt-packages` action and nowhere el
 
 A run's page says what its jobs found, in the job summaries under its graph. `CI Success` writes its verdict (`scripts/ci_verdict.py`): one line when every job did what its scope says, with the jobs `scope` skipped and the output that skipped each, and the jobs that did not, first, when any did not. `test` and each `test-cross-os` leg write the Rust run's counts (`scripts/test_summary.py`): `test` names each failing test and each test binary with no result, and a `test-cross-os` leg says whether its run fails as its list says, and each way it does not. `test-frontend` and `test-browser` write Vitest's own report. A card is one line on a green run with its table folded. The Rust card is written by a step of its own, which cannot fail its job and does not run in a cancelled one.
 
+`clippy` runs cargo through `scripts/clippy_report.py`, which prints what cargo would and exits with its status. A finding is annotated on its line, so it shows in a pull request's "Files changed" where the line is part of the diff, and the job summary lists the findings, those on lines the change touches first and 50 at most. GitHub shows 10 annotations of a level from one step, so the summary is the fuller list. Under `-D warnings` cargo checks no target that depends on one that failed, so a red run lists what failed first.
+
 When a CI or Coverage run on `main` completes, `badges.yml` downloads its artifacts and pushes badge JSON to the `badges` branch, where the shields.io badges in crate READMEs read it.
 
 Coverage is measured on every push to `main` with `cargo-llvm-cov` and feeds into the same badge pipeline.
