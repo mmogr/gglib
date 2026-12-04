@@ -262,10 +262,11 @@ range-validated upstream, and not left to a template that happens to
 cooperate. A request whose budget resolves to `0` is also sent
 `enable_thinking: false`, and no `"none"`.
 
-**gglib cannot turn Inkling 2's thinking off.** Its template opens a thinking
-message whatever it is told, the budget of `0` closes that message at once,
-and the model opens another: on Inkling-2-Mini seven of ten thinking-off
-replies were the template's thinking markers repeated to the token limit.
+**gglib cannot turn Inkling 2's thinking off.** The model opens a thinking
+message whatever its prompt says, the budget of `0` closes that message at
+once, and the model opens another: on Inkling-2-Mini seven of ten
+thinking-off replies were the template's thinking markers repeated to the
+token limit.
 Leave thinking on for it. `"none"` alone, the template's own switch, answers
 cleanly there and still thinks on every reply, and on gpt-oss-20b it thinks
 where the budget does not, so gglib does not send it
