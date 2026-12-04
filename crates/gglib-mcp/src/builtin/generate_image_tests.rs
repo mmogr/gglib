@@ -339,8 +339,11 @@ async fn a_draw_the_runtime_failed_is_a_result_that_says_only_its_kind() {
             "the image model could not be loaded on the hub",
         ),
         (
-            ImageError::Runtime(ModelRuntimeError::ModelFileNotFound(PATH.to_owned())),
-            "the image model could not be loaded on the hub",
+            ImageError::Runtime(ModelRuntimeError::ModelFileNotFound {
+                model: "z-image".to_owned(),
+                path: PATH.to_owned(),
+            }),
+            "a file of z-image is missing on the hub",
         ),
     ];
     for (failure, kind) in failures {

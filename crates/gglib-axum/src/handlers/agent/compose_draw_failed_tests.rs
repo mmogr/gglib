@@ -159,9 +159,10 @@ async fn a_failed_draw_is_said_by_its_kind_and_its_words_are_only_in_the_log() {
         ImageError::NotLoaded {
             message: format!("RUNTIME-WORDS cannot load component from '{PATH}'"),
         },
-        ImageError::Runtime(ModelRuntimeError::ModelFileNotFound(format!(
-            "{PATH}.RUNTIME-WORDS"
-        ))),
+        ImageError::Runtime(ModelRuntimeError::ModelFileNotFound {
+            model: "z-image".to_owned(),
+            path: format!("{PATH}.RUNTIME-WORDS"),
+        }),
     ];
     for failure in failures {
         let kind = failure.remote_sentence();

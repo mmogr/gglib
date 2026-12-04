@@ -151,9 +151,10 @@ fn each_message_says_what_to_do_next() {
 
 /// What another machine is told of a draw the image runtime failed holds
 /// none of the runtime's words, and so no path of the machine that drew; a
-/// launch that failed says its own remote sentence; a model not launched
-/// for a missing file, or in words that are not gglib's own sentence, is
-/// said not to have loaded; every other refusal is said as it is.
+/// launch that failed says its own remote sentence; a model with a missing
+/// file is named, and the file is not; a model not launched in words that
+/// are not gglib's own sentence is said not to have loaded; every other
+/// refusal is said as it is.
 #[test]
 fn the_remote_sentence_leaves_out_the_image_runtimes_words() {
     use crate::domain::RuntimeKind;
@@ -189,8 +190,17 @@ fn the_remote_sentence_leaves_out_the_image_runtimes_words() {
     assert!(!error.remote_sentence().contains("/Users"));
 
     let path = "/Users/someone/models/vae.gguf".to_owned();
+    let missing = ImageError::Runtime(ModelRuntimeError::ModelFileNotFound {
+        model: "z-image".to_owned(),
+        path: path.clone(),
+    });
+    assert!(missing.to_string().contains(&path), "the whole sentence");
+    assert_eq!(
+        missing.remote_sentence(),
+        "a file of z-image is missing on the hub"
+    );
+
     for not_launched in [
-        ModelRuntimeError::ModelFileNotFound(path.clone()),
         ModelRuntimeError::SpawnFailed(path.clone()),
         ModelRuntimeError::HealthCheckFailed(path.clone()),
         ModelRuntimeError::Internal(path.clone()),

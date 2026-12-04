@@ -208,7 +208,10 @@ fn retryable_predicate_agrees_with_the_error_itself() {
         ModelRuntimeError::ModelLoading,
         ModelRuntimeError::AdmissionTimeout("contended".to_string()),
         ModelRuntimeError::ModelNotFound("m".to_string()),
-        ModelRuntimeError::ModelFileNotFound("f".to_string()),
+        ModelRuntimeError::ModelFileNotFound {
+            model: "m".to_string(),
+            path: "f".to_string(),
+        },
         pinned_mismatch(),
         ModelRuntimeError::SpawnFailed("boom".to_string()),
         ModelRuntimeError::HealthCheckFailed("unhealthy".to_string()),

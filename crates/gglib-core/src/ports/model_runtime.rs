@@ -376,9 +376,18 @@ pub enum ModelRuntimeError {
     #[error("Health check failed: {0}")]
     HealthCheckFailed(String),
 
-    /// The model file was not found on disk.
-    #[error("Model file not found: {0}")]
-    ModelFileNotFound(String),
+    /// A file of the model was not found on disk.
+    ///
+    /// Its own sentence names the file by its path, for the machine that
+    /// has it. Anything that can be another machine is told
+    /// [`Self::file_missing_remote_sentence`].
+    #[error("Model file not found: {path}")]
+    ModelFileNotFound {
+        /// The model whose launch was refused, by its name.
+        model: String,
+        /// The file that is missing, by its full path on this machine.
+        path: String,
+    },
 
     /// A model other than the pinned one was requested.
     ///
@@ -461,6 +470,15 @@ impl ModelRuntimeError {
         matches!(self, Self::ModelLoading | Self::AdmissionTimeout(_))
     }
 
+    /// What anything that can be another machine is told of `model`'s
+    /// missing file: the endpoint's clients, its `/mcp` callers, and a chat,
+    /// whose draw tool's result a paired device can read. Which model, and
+    /// not the file's path, which is the serving machine's own.
+    #[must_use]
+    pub fn file_missing_remote_sentence(model: &str) -> String {
+        format!("a file of {model} is missing on the hub")
+    }
+
     /// Returns a suggested HTTP status code for this error.
     #[must_use]
     pub const fn suggested_status_code(&self) -> u16 {
@@ -469,7 +487,7 @@ impl ModelRuntimeError {
             // A pinned mismatch is 404, not 403: from the client's point of
             // view the model it asked for does not exist on this endpoint.
             Self::ModelNotFound(_)
-            | Self::ModelFileNotFound(_)
+            | Self::ModelFileNotFound { .. }
             | Self::PinnedModelMismatch { .. } => 404,
             // The model exists; the request named the wrong kind of model,
             // or one that is missing a file it needs.
@@ -534,7 +552,7 @@ impl From<&ModelRuntimeError> for RuntimeErrorEnvelope {
                 error_type::SERVICE_UNAVAILABLE
             }
             ModelRuntimeError::ModelNotFound(_)
-            | ModelRuntimeError::ModelFileNotFound(_)
+            | ModelRuntimeError::ModelFileNotFound { .. }
             | ModelRuntimeError::PinnedModelMismatch { .. }
             | ModelRuntimeError::ImageModelCannotChat(_)
             | ModelRuntimeError::ImageModelIncomplete { .. } => error_type::INVALID_REQUEST,

@@ -2,7 +2,8 @@
 //! handler over the daemon's own image driver. With nothing in the library,
 //! drawing is unavailable and says why, before anything queues.
 //! `/api/images/drawing` beside it says so before anything is sent. A draw
-//! the image runtime failed is answered here in the runtime's own words.
+//! the image runtime failed is answered here in the runtime's own words. A
+//! model that was not launched is answered as the endpoint answers it.
 //!
 //! That the route asks for the daemon's token is `daemon_token_door`'s
 //! sweep, which walks it with every other `/api` route.
@@ -22,7 +23,9 @@ use common::harness::{test_access, test_app, test_state};
 use common::origin::{HOST, authed};
 use gglib_core::CorsConfig;
 use gglib_core::contracts::http::images::DrawingAvailability;
-use gglib_core::ports::{ImageBatch, ImageError, ImageGenerationPort, ImageProgress, ImageRequest};
+use gglib_core::ports::{
+    ImageBatch, ImageError, ImageGenerationPort, ImageProgress, ImageRequest, ModelRuntimeError,
+};
 
 /// What sd-server said of a file it could not use, with a path in it.
 const SD_WORDS: &str = "cannot load component from '/Users/someone/models/vae.gguf'";
@@ -76,6 +79,58 @@ async fn a_failed_draw_is_answered_in_the_image_runtimes_words() {
     assert_eq!(
         body["error"]["message"],
         format!("the image model could not be loaded: {SD_WORDS}")
+    );
+}
+
+/// Refuses every draw for an image model's missing file, by its path.
+#[derive(Debug)]
+struct FileGone;
+
+#[async_trait]
+impl ImageGenerationPort for FileGone {
+    async fn generate(
+        &self,
+        _request: ImageRequest,
+        _progress: mpsc::Sender<ImageProgress>,
+    ) -> Result<ImageBatch, ImageError> {
+        Err(ImageError::Runtime(ModelRuntimeError::ModelFileNotFound {
+            model: "z-image".to_owned(),
+            path: "/Users/someone/models/vae.gguf".to_owned(),
+        }))
+    }
+
+    async fn drawing(&self, _chosen: Option<u32>) -> DrawingAvailability {
+        DrawingAvailability::with("z-image")
+    }
+}
+
+/// A runtime error is the endpoint's own mapping at this door too: a missing
+/// file is answered by its model's name, and not its path.
+#[tokio::test]
+async fn a_missing_file_is_answered_as_the_endpoint_answers_it() {
+    let mut state = Arc::into_inner(test_state().await).expect("the only holder");
+    state.images = Arc::new(FileGone);
+    let app = gglib_axum::create_router(Arc::new(state), &CorsConfig::LocalOnly, test_access());
+    let response = app
+        .oneshot(
+            authed()
+                .method("POST")
+                .uri("/api/images/generations")
+                .header("host", HOST)
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"prompt":"a lighthouse"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = response.status();
+    let body: serde_json::Value =
+        serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["error"]["code"], "model_file_not_found");
+    assert_eq!(
+        body["error"]["message"],
+        "a file of z-image is missing on the hub"
     );
 }
 
