@@ -108,8 +108,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      # Two commits: the change's own, and the one the last step measures
+      # the crate graph from.
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
 
       # Through annotate_failure.py, as every gate in this job and in
       # `enforcement` and `bindings` is: a failed check's last lines become
@@ -135,6 +139,23 @@ jobs:
         with:
           name: boundary-results
           path: boundary-status.json
+
+      # The crate graph's change, on the run's page: one line when no
+      # dependency between the crates changed, and a diagram of the crates
+      # around the change when one did, one points up a layer, or the
+      # change edits what draws the diagram. An added dependency is also
+      # annotated on its manifest line, so the diff says the summary has a
+      # drawing, and so is every dependency that points up a layer.
+      # Measured from the first parent, which is the branch a pull request
+      # merges into, and for a push the commit before its last; a nightly
+      # or hand-started run has nothing to measure from. Allowed to fail:
+      # the checks above are the job.
+      - name: Draw the crate graph's change
+        if: ${{ success() || failure() }}
+        continue-on-error: true
+        env:
+          BASE: ${{ (github.event_name == 'pull_request' || github.event_name == 'push') && 'HEAD^1' || '' }}
+        run: ./scripts/boundary_card.py --base "$BASE"
 
   enforcement:
     name: Enforce Architecture

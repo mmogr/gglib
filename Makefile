@@ -416,6 +416,10 @@ enforce: ## Run the architecture enforcement checks
 	@# a signal's included, every byte passed through, and what an
 	@# annotation carries.
 	@./scripts/annotate_failure.py --self-test
+	@# boundary_card.py draws a change to the crate graph on a run's page,
+	@# where a wrong picture is seen by a reviewer and by no check. Its
+	@# fixtures pin the cards and the annotations.
+	@./scripts/boundary_card.py --self-test
 	@# engine_trial.py runs only on the owner's machine, when a pin pull request
 	@# is tried, so its readers and its refusals are held here, on every change.
 	@./scripts/engine_trial.py --self-test
