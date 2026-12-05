@@ -190,8 +190,13 @@ updates:
   # that releases, so a version is first used by the next update of the
   # release PR, which shows what it did before anything ships. A major is
   # bumped by hand, as the actions only a release runs are below.
+  #
+  # The package is under scripts/, not .github/: GitHub refuses a Dependabot
+  # pull request that changes a file under .github/ unless the ecosystem is
+  # github-actions. The run fails as it opens the pull request, with "The
+  # request contains invalid or unauthorized changes".
   - package-ecosystem: npm
-    directory: "/.github/release-please"
+    directory: "/scripts/release-please"
     schedule:
       interval: cron
       cronjob: "0 6 * * 5"
