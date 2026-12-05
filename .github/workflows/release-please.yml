@@ -170,11 +170,11 @@ jobs:
           path: tools
           sparse-checkout: |
             scripts/release_lines.py
-            .github/release-please
+            scripts/release-please
             .nvmrc
           sparse-checkout-cone-mode: false
 
-      # The release-please CLI, pinned in .github/release-please with a
+      # The release-please CLI, pinned in scripts/release-please with a
       # lockfile that Dependabot keeps current. The action is not used: it
       # ignores its `release-as` input once the config comes from a manifest
       # file, and the step after next needs that input.
@@ -184,7 +184,7 @@ jobs:
           node-version-file: tools/.nvmrc
 
       - name: Install release-please
-        run: npm ci --prefix tools/.github/release-please --no-audit --no-fund
+        run: npm ci --prefix tools/scripts/release-please --no-audit --no-fund
 
       # What release-please would propose, and whether the release lines take
       # it: scripts/release_lines.py `choose` prints `release_as`, empty when
@@ -197,7 +197,7 @@ jobs:
         env:
           TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
-          tools/.github/release-please/node_modules/.bin/release-please release-pr --dry-run \
+          tools/scripts/release-please/node_modules/.bin/release-please release-pr --dry-run \
             --token "$TOKEN" --repo-url "$GITHUB_REPOSITORY" --target-branch "$BRANCH" \
             --config-file release-please-config.json --manifest-file .release-please-manifest.json \
             > "$RUNNER_TEMP/dry-run.txt"
@@ -241,7 +241,7 @@ jobs:
             force=(--release-as "$RELEASE_AS")
             echo "::notice::release-please would propose $PROPOSED, which the release lines put right; the release PR proposes $RELEASE_AS"
           fi
-          tools/.github/release-please/node_modules/.bin/release-please release-pr \
+          tools/scripts/release-please/node_modules/.bin/release-please release-pr \
             --token "$TOKEN" --repo-url "$GITHUB_REPOSITORY" --target-branch "$BRANCH" \
             --config-file release-please-config.json --manifest-file .release-please-manifest.json \
             "${force[@]}"
