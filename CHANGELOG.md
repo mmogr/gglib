@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.41.1-rc.2](https://github.com/mmogr/gglib/compare/v0.41.1-rc.1...v0.41.1-rc.2) (2026-12-05)
+
+
+### Internal
+
+* **deps:** bump glob ([#2345](https://github.com/mmogr/gglib/issues/2345)) ([ff82504](https://github.com/mmogr/gglib/commit/ff8250400e4a5f9a5c7dd0aae18d87fbb02d8a6d))
+* **deps:** bump globals from 17.14.0 to 17.15.0 in the eslint group ([#2346](https://github.com/mmogr/gglib/issues/2346)) ([84d21e8](https://github.com/mmogr/gglib/commit/84d21e8cf0780d4cf6bca05db4f0dd2eddf462d4))
+* **deps:** bump taiki-e/install-action ([#2349](https://github.com/mmogr/gglib/issues/2349)) ([9769eeb](https://github.com/mmogr/gglib/commit/9769eeb3d31bd4b365e5aac4980d3c4a5ec04672))
+* **deps:** bump the cargo-compatible group across 1 directory with 14 updates ([#2351](https://github.com/mmogr/gglib/issues/2351)) ([20763f4](https://github.com/mmogr/gglib/commit/20763f4d91ad3ce21f437bad185b908e986bb7f5))
+* **deps:** bump the npm-compatible group with 5 updates ([#2348](https://github.com/mmogr/gglib/issues/2348)) ([35c6509](https://github.com/mmogr/gglib/commit/35c650993b474e593b2b3443ca8c8cffb9818004))
+* **deps:** minimatch 11.0.10 in the root lockfile, past GHSA-3924-r96c-gp9w ([#2343](https://github.com/mmogr/gglib/issues/2343)) ([1af172b](https://github.com/mmogr/gglib/commit/1af172bdf12deb73d030d74c25b8d31cedba780b))
+* **deps:** the release-please CLI is pinned under scripts/, where Dependabot can open a pull request ([#2342](https://github.com/mmogr/gglib/issues/2342)) ([2ce85c5](https://github.com/mmogr/gglib/commit/2ce85c57f5ed6aa8b091cea62fdc4f837d902026))
+* **deps:** the release-please CLI resolves minimatch 11.0.10, past GHSA-3924-r96c-gp9w ([#2352](https://github.com/mmogr/gglib/issues/2352)) ([caf8d68](https://github.com/mmogr/gglib/commit/caf8d68daab443fa80671a9ad8a9c93b8dccf1d5))
+* **proxy:** the marker tests build their header values by bytes ([#2354](https://github.com/mmogr/gglib/issues/2354)) ([ee6db01](https://github.com/mmogr/gglib/commit/ee6db01fed833851606c02dffd8d1696f0f3f05e))
+
 ## [0.41.1-rc.1](https://github.com/mmogr/gglib/compare/v0.41.0-rc.8...v0.41.1-rc.1) (2026-12-05)
 
 
