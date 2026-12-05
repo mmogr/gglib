@@ -9,7 +9,9 @@ fn headers(pairs: &[(&str, &str)]) -> HeaderMap {
     for (name, value) in pairs {
         map.append(
             axum::http::HeaderName::from_bytes(name.as_bytes()).unwrap(),
-            HeaderValue::from_str(value).unwrap(),
+            // By bytes, as a request arrives: a value's bytes need not be
+            // ASCII, and the malformed device name below has one that is not.
+            HeaderValue::from_bytes(value.as_bytes()).unwrap(),
         );
     }
     map
