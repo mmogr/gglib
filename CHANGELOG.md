@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.41.1-rc.1](https://github.com/mmogr/gglib/compare/v0.41.0-rc.8...v0.41.1-rc.1) (2026-12-05)
+
+
+### Internal
+
+* **deps:** move llama.cpp's pin from b12774 to b12977 ([#2339](https://github.com/mmogr/gglib/issues/2339)) ([7969f35](https://github.com/mmogr/gglib/commit/7969f354e06dc26154e60ab277ff556717c9539d))
+
 ## [0.41.0-rc.8](https://github.com/mmogr/gglib/compare/v0.41.0-rc.7...v0.41.0-rc.8) (2026-12-04)
 
 
