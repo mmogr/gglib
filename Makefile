@@ -415,6 +415,12 @@ enforce: ## Run the architecture enforcement checks
 	@# turn to when the runner's mirror is slow, and it works on the day it is
 	@# written. Every install goes through the apt-packages action.
 	@./scripts/check_system_packages.sh
+	@# `tauri build` refuses a Tauri crate and its npm twin on different
+	@# minors, and only a release runs it, after the tag. #2355 split both
+	@# pairs in the lockfiles and passed every PR job. The lockfiles hold both
+	@# versions, so the pairs are read here.
+	@./scripts/check_tauri_pairs.py --self-test
+	@./scripts/check_tauri_pairs.py
 	@# annotate_failure.py runs every gate of three CI jobs, so a status it
 	@# drops passes a check that failed. Its planted checks hold each status,
 	@# a signal's included, every byte passed through, and what an
