@@ -131,9 +131,13 @@ uuid = { version = "1.11", features = ["v4"] }
 sqlx = "0.8"
 
 # Tauri
-tauri = "2.8.5"
+# `tauri` and `tauri-plugin-dialog` are held to one minor, as package.json
+# holds @tauri-apps/api and @tauri-apps/plugin-dialog: `tauri build` refuses a
+# crate and its npm twin on different minors, so a minor is a change to both
+# manifests in one PR and no `cargo update` or `npm update` moves one half.
+tauri = "~2.12"
 tauri-build = { version = "2.4.1", features = [] }
-tauri-plugin-dialog = "2.6"
+tauri-plugin-dialog = "~2.8"
 tauri-plugin-autostart = "2"
 # Exact: 2.5.5 is the release built against the Tauri 2.12 in Cargo.lock.
 tauri-plugin-single-instance = "=2.5.5"
