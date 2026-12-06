@@ -1052,6 +1052,7 @@ jobs:
           path: collected
 
       - name: Build SHA256SUMS
+        id: sums
         run: |
           set -euo pipefail
           mkdir assets
@@ -1076,6 +1077,7 @@ jobs:
           fi
 
       - name: Upload the assets, SHA256SUMS last
+        id: upload
         if: inputs.test_run != true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1088,6 +1090,74 @@ jobs:
           fi
           gh release upload "$TAG" assets/* --clobber
           gh release upload "$TAG" SHA256SUMS --clobber
+
+      # What this job attached, on the run's page: each file with its size
+      # and the start of its hash, the total, and SHA256SUMS whole under a
+      # fold. A test run lists what it built and says none was uploaded, and
+      # a failed upload says the release may hold only some of the files.
+      # After every other step and allowed to fail, so it can stop nothing;
+      # the log gets the card too.
+      - name: Say what was attached
+        if: ${{ success() || failure() }}
+        continue-on-error: true
+        env:
+          TAG: ${{ inputs.tag }}
+          TEST_RUN: ${{ inputs.test_run }}
+          SUMS_STEP: ${{ steps.sums.outcome }}
+          UPLOAD_STEP: ${{ steps.upload.outcome }}
+        run: |
+          repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          card=$(mktemp)
+          size() {
+            awk -v bytes="$1" 'BEGIN { if (bytes < 1000000) printf "%.1f kB", bytes / 1000; else printf "%.1f MB", bytes / 1000000 }'
+          }
+          {
+            if [ "$SUMS_STEP" != success ]; then
+              echo "**\`SHA256SUMS\` was not built, and nothing was uploaded.** The failed step's error says why."
+            else
+              rows=$(mktemp)
+              files=0
+              total=0
+              while read -r hash name; do
+                bytes=$(wc -c < "assets/$name" | tr -d ' ')
+                files=$((files + 1))
+                total=$((total + bytes))
+                echo "| \`$name\` | $(size "$bytes") | \`${hash:0:16}…\` |"
+              done < SHA256SUMS > "$rows"
+              if [ "$files" = 1 ]; then built="1 file"; else built="$files files"; fi
+              release="[Release $TAG]($repo/releases/tag/$TAG)"
+              if [ "$TEST_RUN" = true ]; then
+                echo "## Test run: $built built, $(size "$total"), none uploaded"
+                echo
+                echo "They are this run's \`dryrun-*\` artifacts, kept 7 days."
+              elif [ "$UPLOAD_STEP" = success ]; then
+                echo "## $built attached to $release, $(size "$total")"
+                echo
+                echo "\`SHA256SUMS\` was attached last, and lists each file's whole hash."
+              else
+                echo "## The upload to $release did not finish"
+                echo
+                echo "The release may hold only some of the $built below. Re-running this job uploads them all again."
+              fi
+              echo
+              echo "| File | Size | SHA-256 |"
+              echo "|---|---|---|"
+              cat "$rows"
+              echo
+              echo "<details>"
+              echo "<summary>SHA256SUMS</summary>"
+              echo
+              echo '```text'
+              cat SHA256SUMS
+              echo '```'
+              echo
+              echo "</details>"
+            fi
+          } > "$card"
+          cat "$card" >> "$GITHUB_STEP_SUMMARY"
+          echo "::group::The card on the run's page"
+          cat "$card"
+          echo "::endgroup::"
 
   # gglib-bin and gglib-gui-bin, rendered from packaging/aur with the
   # release's own SHA256SUMS and built. The same packages go two ways: the
