@@ -1,18 +1,17 @@
-stable-diffusion.cpp version unknown, commit e637c7b
+stable-diffusion.cpp version unknown, commit c4adf9c
 Usage: sd-server [options]
 
 Svr Options:
   -l, --listen-ip <string>         server listen ip (default: 127.0.0.1)
   --serve-html-path <string>       path to HTML file to serve at root (optional)
   --dgl-dir <string>               Web UI script directory (default: dgl)
+  --output-dir <string>            directory for DGL writes and output previews (default: <working directory>/output)
   --listen-port <int>              server listen port (default: 1234)
   --max-pending-jobs <int>         maximum number of pending async jobs (default: 64)
   --completed-ttl-seconds <int>    retention time for completed async jobs in seconds (default: 600)
   --color                          colors the logging tags according to level
   --no-media-view                  disable media file viewing
   -h, --help                       show this help message and exit
-  --weight-staging-ttl             idle seconds before releasing GPU staging copies of RAM weights (-1 disabled, 0
-                                   immediate; default: -1)
   --weight-residency-ttl           idle seconds before unloading model components from RAM and VRAM (-1 disabled, 0
                                    immediate; default: -1)
   --model-dir                      model root; repeat to search multiple directories (default: models)
@@ -49,7 +48,8 @@ Context Options:
   --taesd <string>                         path to taesd. Using Tiny AutoEncoder for fast decoding (low quality)
   --tae <string>                           alias of --taesd
   --control-net <string>                   path to control net model
-  --embd-dir <string>                      embeddings directory
+  --embd-dir <string>                      textual inversion embeddings directory (SD 1.x/2.x/SDXL only, see
+                                           docs/embeddings.md)
   --lora-model-dir <string>                lora model directory
   --hires-upscalers-dir <string>           highres fix upscaler model directory
   --tensor-type-rules <string>             weight type per tensor pattern (example: "^vae\.=f16,model\.=q8_0")
@@ -66,10 +66,10 @@ Context Options:
                                            single mode or per-module assignments, e.g. row or diffusion=row,te=layer
   --rpc-servers <string>                   comma-separated list of RPC servers to connect to for offloading, in the
                                            format host:port, e.g. localhost:50052,192.168.1.3:50052
-  --max-vram <string>                      optional per-device budget in GiB for managed weights and runner buffers
-                                           during automatic graph-cut execution. Accepts a single value or assignments
-                                           by backend/device, e.g. 6 or cuda0=6,vulkan0=4. 0 uses live free VRAM without
-                                           an explicit budget; a negative value reserves that much free VRAM
+  --max-vram <string>                      optional per-device budget in GiB for managed weights, runner buffers, and
+                                           idle backend buffers. Accepts a single value or assignments by
+                                           backend/device, e.g. 6 or cuda0=6,vulkan0=4. 0 uses live free VRAM without an
+                                           explicit budget; a negative value reserves that much free VRAM
   -t, --threads <int>                      positive number of computation threads; unset uses the library CPU core
                                            selection
   --conditioning-cache-size <int>          maximum cached conditioning results; unset uses the library default, 0
@@ -80,8 +80,8 @@ Context Options:
   --disable-prefetch                       disable asynchronous next-segment weight prefetch (defaults to false)
   --disable-segmented-compute              force monolithic graph execution even when automatic graph cutting is needed
                                            (defaults to false)
-  --eager-load                             load all params into the params backend at model-load time instead of lazily
-                                           on first use (defaults to false)
+  --eager-load                             read params at model-load time into the highest residency location with free
+                                           capacity instead of on first use (defaults to false)
   --force-sdxl-vae-conv-scale              force use of conv scale on sdxl vae
   --offload-to-cpu                         place the weights in RAM to save VRAM, and automatically load them into VRAM
                                            when needed
@@ -99,16 +99,18 @@ Context Options:
                                            scaling); applies when flash attention is selected
   --diffusion-conv-direct                  deprecated; use --conv-direct auto,diffusion=on,controlnet=on
   --vae-conv-direct                        deprecated; use --conv-direct auto,vae=on
+  --linear-type                            auto|i8|raw or module assignments, e.g. dit=i8 or i8,te=raw. Default: auto
+                                           (currently equivalent to raw)
   --conv-direct                            on|off|auto or diffusion/vae/controlnet assignments (default: auto), e.g.
                                            auto,vae=off. Overrides legacy convolution flags
   --flash-attn                             on|off|auto or module assignments (default: auto), e.g. auto,te=off,vae=on.
                                            Last repeated option wins
   --fa                                     deprecated; use --flash-attn on
   --diffusion-fa                           deprecated; use --flash-attn off,diffusion=on
-  --auto-fit                               on|off (default: on). Preserve --backend (otherwise select one GPU) and place
-                                           weights on the compute GPU, RAM, another GPU, or disk in that order,
-                                           according to available memory (--max-vram limits GPU budgets). Disabled by
-                                           explicit --params-backend; uses automatic graph segmentation when needed
+  --auto-fit                               on|off (default: on). Preserve --backend (otherwise select one GPU) and move
+                                           components to another GPU when the weights do not fit the main GPU and RAM
+                                           (--max-vram limits GPU budgets). Disabled by explicit --params-backend; uses
+                                           automatic graph segmentation when needed
   --batched-cfg                            on|off (default: on). Run the conditional and unconditional CFG branches in
                                            one batched UNet forward when supported
   --type                                   weight type (examples: f32, f16, q4_0, q4_1, q5_0, q5_1, q8_0, q2_K, q3_K,
@@ -214,9 +216,9 @@ Default Generation Options:
                                         times)
   --ref-video                           MiniMax-H3 Ref2VA reference video file or frame directory, sampled at 24 fps
                                         (can be used multiple times)
-  --ref-video-audio                     WAV soundtrack overriding embedded audio, paired by index with --ref-video (can
-                                        be used multiple times)
-  --ref-audio                           standalone WAV reference for MiniMax-H3 Ref2VA (can be used multiple times)
+  --ref-video-audio                     soundtrack overriding embedded audio, paired by index with --ref-video (can be
+                                        used multiple times)
+  --ref-audio                           standalone audio reference for MiniMax-H3 Ref2VA (can be used multiple times)
   --audio                               driving audio track (Wan2.2 S2V; can be used once)
   --cache-mode                          caching method: 'easycache' (DiT), 'ucache' (UNET),
                                         'dbcache'/'taylorseer'/'cache-dit' (DiT condition-level), 'spectrum' (UNET/DiT
