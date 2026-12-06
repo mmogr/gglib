@@ -232,7 +232,7 @@ jobs:
               elif [ "$PRERELEASE" = true ]; then
                 echo "| Goes to | The [GitHub prerelease]($repo/releases/tag/$TAG), once every build has passed its smoke test, and nowhere else. |"
               else
-                echo "| Goes to | The [GitHub release]($repo/releases/tag/$TAG), once every build has passed its smoke test; then, each once approved, the apt, dnf and pacman repositories with the docs site (\`apt\`), the AUR (\`aur\`) and the Homebrew tap (\`homebrew\`). |"
+                echo "| Goes to | The [GitHub release]($repo/releases/tag/$TAG), once every build has passed its smoke test. Then three jobs wait for an approval each: the apt, dnf and pacman repositories with the docs site (\`apt\`), the AUR (\`aur\`) and the Homebrew tap (\`homebrew\`). |"
               fi
             fi
           } > "$card"
@@ -1108,8 +1108,15 @@ jobs:
         run: |
           repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           card=$(mktemp)
+          # A size as the release's own page writes it: three figures, and
+          # 1 MB is 1,048,576 bytes.
           size() {
-            awk -v bytes="$1" 'BEGIN { if (bytes < 1000000) printf "%.1f kB", bytes / 1000; else printf "%.1f MB", bytes / 1000000 }'
+            awk -v bytes="$1" 'BEGIN {
+              if (bytes < 1024) printf "%d Bytes", bytes
+              else if (bytes < 1048576) printf "%.3g KB", bytes / 1024
+              else if (bytes < 1073741824) printf "%.3g MB", bytes / 1048576
+              else printf "%.3g GB", bytes / 1073741824
+            }'
           }
           {
             if [ "$SUMS_STEP" != success ]; then
