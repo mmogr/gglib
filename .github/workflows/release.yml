@@ -22,6 +22,10 @@
 
 name: Release
 
+# What the run list calls a run: the tag it builds, or that it is a test run,
+# of which ref, and of which target when it builds one alone.
+run-name: ${{ inputs.test_run && format('Test run of {0}{1}', inputs.tag || github.ref_name, inputs.only != '' && format(', {0} alone', inputs.only) || '') || format('Release {0}', inputs.tag || 'with no tag') }}
+
 on:
   workflow_dispatch:
     inputs:
