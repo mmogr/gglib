@@ -170,6 +170,77 @@ jobs:
             exit 1
           fi
 
+      # What this run builds, on its page: the version and its commit, each
+      # target, the toolchain and the engine pins as the built tree holds
+      # them, and where the files go. A pin that tree does not give this way
+      # reads "unknown". After every other step and allowed to fail, so it
+      # can stop nothing; the log gets the card too.
+      - name: Say what this run builds
+        if: ${{ success() || failure() }}
+        continue-on-error: true
+        env:
+          JOB: ${{ job.status }}
+          TAG: ${{ inputs.tag }}
+          TEST_RUN: ${{ inputs.test_run }}
+          ONLY: ${{ inputs.only }}
+          VERSION: ${{ steps.version.outputs.version }}
+          SHA: ${{ steps.version.outputs.sha }}
+          PRERELEASE: ${{ steps.version.outputs.is-prerelease }}
+          CLI: ${{ steps.legs.outputs.cli }}
+          GUI: ${{ steps.legs.outputs.gui }}
+          PHONE: ${{ steps.legs.outputs.phone }}
+        run: |
+          repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          card=$(mktemp)
+          {
+            if [ "$JOB" != success ]; then
+              echo "**This run builds nothing.** Its first job failed, and every other job waits for it; the failed step's error says why."
+            else
+              if [ "$TEST_RUN" = true ]; then
+                echo "## Test run of ${TAG:-$GITHUB_REF_NAME}${ONLY:+, \`$ONLY\` alone}"
+              else
+                echo "## Release $TAG"
+              fi
+              echo
+              case "$VERSION" in
+                *-rc*) kind="a release candidate" ;;
+                *-*) kind="a prerelease" ;;
+                *) kind="a stable version" ;;
+              esac
+              echo "| Version | $VERSION, $kind |"
+              echo "|---|---|"
+              echo "| Commit | [\`${SHA:0:7}\`]($repo/commit/$SHA) |"
+              # The macOS command line is built and packaged by the macOS
+              # leg of the desktop app.
+              tick='`'
+              cli=$(jq -rn --arg q "$tick" --argjson cli "$CLI" --argjson gui "$GUI" '$cli + ($gui | map(select(.os | startswith("macos")))) | map($q + .target + $q) | join(", ")')
+              gui=$(jq -rn --arg q "$tick" --argjson gui "$GUI" '$gui | map($q + .target + $q) | join(", ")')
+              echo "| Command line | $cli |"
+              echo "| Desktop app | $gui |"
+              if [ "$PHONE" = true ]; then
+                echo "| Swift framework | iOS, iOS simulator and macOS |"
+              else
+                echo "| Swift framework | not built |"
+              fi
+              rust=$(sed -nE 's/^channel = "([^"]+)".*/\1/p' rust-toolchain.toml 2> /dev/null || true)
+              llama=$(scripts/llama_pin.sh 2> /dev/null || true)
+              sd=$(sed -nE 's/.*PINNED_SD_RELEASE: &str = "([^"]+)".*/\1/p' crates/gglib-runtime/src/sd/install/release.rs 2> /dev/null || true)
+              echo "| Built with | Rust ${rust:-unknown} |"
+              echo "| Engine pins | llama.cpp ${llama:-unknown}, stable-diffusion.cpp ${sd:-unknown} |"
+              if [ "$TEST_RUN" = true ]; then
+                echo "| Goes to | Nowhere: a test run publishes nothing. Its files are this run's \`dryrun-*\` artifacts, kept 7 days. |"
+              elif [ "$PRERELEASE" = true ]; then
+                echo "| Goes to | The [GitHub prerelease]($repo/releases/tag/$TAG), once every build has passed its smoke test, and nowhere else. |"
+              else
+                echo "| Goes to | The [GitHub release]($repo/releases/tag/$TAG), once every build has passed its smoke test; then, each once approved, the apt, dnf and pacman repositories with the docs site (\`apt\`), the AUR (\`aur\`) and the Homebrew tap (\`homebrew\`). |"
+              fi
+            fi
+          } > "$card"
+          cat "$card" >> "$GITHUB_STEP_SUMMARY"
+          echo "::group::The card on the run's page"
+          cat "$card"
+          echo "::endgroup::"
+
   build:
     name: Build ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
