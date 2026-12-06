@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.41.3-rc.1](https://github.com/mmogr/gglib/compare/v0.41.2-rc.1...v0.41.3-rc.1) (2026-12-06)
+
+
+### What it stopped getting wrong
+
+* **tauri:** the npm Tauri packages go back to 2.12, and each pair is held to its minor ([#2361](https://github.com/mmogr/gglib/issues/2361)) ([9e1f508](https://github.com/mmogr/gglib/commit/9e1f5083f67ee508ad355ee9c826695b0c4ad96a))
+
+
+### Internal
+
+* **enforce:** a Tauri crate and its npm twin on different minors fail a PR ([#2363](https://github.com/mmogr/gglib/issues/2363)) ([ab44621](https://github.com/mmogr/gglib/commit/ab44621e573b45973118d92534e8aea2aad33a13))
+* **release:** a Release run is named for its tag, and its page says what it builds and what it attached ([#2358](https://github.com/mmogr/gglib/issues/2358)) ([8ee2f96](https://github.com/mmogr/gglib/commit/8ee2f96ddfbf8292154d3ea3f3024eb572b387ed))
+
 ## [0.41.2-rc.1](https://github.com/mmogr/gglib/compare/v0.41.1-rc.2...v0.41.2-rc.1) (2026-12-06)
 
 
