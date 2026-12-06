@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.41.2-rc.1](https://github.com/mmogr/gglib/compare/v0.41.1-rc.2...v0.41.2-rc.1) (2026-12-06)
+
+
+### Internal
+
+* **deps:** bump the cargo and npm dependencies to the newest versions their ranges allow ([#2355](https://github.com/mmogr/gglib/issues/2355)) ([6639ea5](https://github.com/mmogr/gglib/commit/6639ea534c8f59748cc453482df3097d96c8608b))
+
 ## [0.41.1-rc.2](https://github.com/mmogr/gglib/compare/v0.41.1-rc.1...v0.41.1-rc.2) (2026-12-05)
 
 
