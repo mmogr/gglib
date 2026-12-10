@@ -10,13 +10,14 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use futures_util::StreamExt;
-use reqwest::header::{AUTHORIZATION, CONTENT_RANGE, HeaderMap, LOCATION, RANGE};
-use reqwest::{Client, Response, StatusCode, Url};
+use reqwest::header::{CONTENT_RANGE, HeaderMap};
+use reqwest::{Client, StatusCode, Url};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 use tokio_util::sync::CancellationToken;
 
-use super::limited::{self, Limited};
+use super::address::{Address, Answer};
+use super::limited::Limited;
 use super::part_writer::PartWriter;
 use super::progress::{RawCallback, RawProgress};
 use crate::cli_exec::NoticeCallback;
@@ -35,9 +36,6 @@ const PART_SUFFIX: &str = ".part";
 /// and so indistinguishable from a SHA-256 by shape, but is *not* the hash of
 /// the file's bytes. Comparing against it fails every download.
 const X_LINKED_ETAG: &str = "x-linked-etag";
-
-/// Redirect hops to follow before giving up.
-const MAX_REDIRECTS: usize = 10;
 
 /// How long a connection may send nothing before it is dropped and the
 /// transfer carries on over a new one, from the bytes it has.
@@ -132,6 +130,14 @@ pub(crate) enum NativeError {
     #[error("download cancelled by user")]
     Cancelled,
 
+    /// A server on another origin than the one asked, a CDN, refused a
+    /// request for now (429). It is not the Hub's rate limit: the transfer
+    /// reconnects as after a lost connection, and this never leaves
+    /// [`download_gated`], whose count of reconnects ends it in
+    /// [`NativeError::Stalled`].
+    #[error("{0}")]
+    Busy(String),
+
     /// One connection sent nothing for the quiet time. The transfer drops it
     /// and carries on over another; this never leaves [`download_gated`].
     #[error("the connection sent nothing for {0:?}")]
@@ -224,8 +230,10 @@ pub(crate) async fn download_file(
 /// had bytes or a quiet connection, a connection that breaks or will not
 /// open is lost the same way (see [`Lost::after`]).
 ///
-/// No connection is opened while `gate` holds the allowance the file counts
-/// against closed, and a refusal for the rate limit is waited out, with the
+/// No request goes to the Hub while `gate` holds the allowance the file
+/// counts against closed (one to a signed address [`Address`] remembers on
+/// another origin is not the Hub's, and does not wait), and a refusal for
+/// the rate limit is waited out, with the
 /// time left on the row, and asked again, spending no reconnect; after
 /// [`LIMITED_IN_A_ROW`] in a row it fails with [`NativeError::KeptLimited`]
 /// (see [`Limited`]).
@@ -251,6 +259,7 @@ pub(crate) async fn download_gated(
     let mut lost = Lost::default();
     let mut limited = Limited::default();
     let mut started_over = false;
+    let address = Address::new(client, req, gate);
     let outcome = loop {
         let resume_from = existing_len(&part_path);
         // A resume reads the part through the hasher before any connection
@@ -267,9 +276,9 @@ pub(crate) async fn download_gated(
             let hasher = hash_part(&part_path, resume_from, req.cancel.as_ref()).await?;
             carry.hashed = Some((hasher, resume_from));
         }
-        Limited::admit(req, gate).await?;
+        address.admit().await?;
         let began = tokio::time::Instant::now();
-        let streamed = stream_to_part(client, req, gate, &part_path, resume_from, &mut carry).await;
+        let streamed = stream_to_part(&address, req, &part_path, resume_from, &mut carry).await;
         let cause = match streamed {
             Ok(outcome) => break outcome,
             Err(NativeError::RateLimited(limit)) => {
@@ -277,6 +286,12 @@ pub(crate) async fn download_gated(
                 continue;
             }
             Err(NativeError::Quiet(_)) => Cause::Quiet,
+            // Another origin refused for now: reconnected after, on the
+            // first connection too, since the host answered.
+            Err(NativeError::Busy(why)) => {
+                tracing::warn!(url = req.url, why, "download refused for now; reconnecting");
+                Cause::Failed
+            }
             // A connection that did not open, or broke, once this download
             // has had bytes or a quiet connection: the network dropped for a
             // while, as Wi-Fi does. The first connection of a download that
@@ -491,14 +506,17 @@ struct Digested {
 /// or between two chunks, ends in [`NativeError::Quiet`], with what arrived
 /// flushed to the part and its hash and count left in `carry`.
 async fn stream_to_part(
-    client: &Client,
+    address: &Address<'_>,
     req: &NativeDownload<'_>,
-    gate: &HubGate,
     part_path: &Path,
     resume_from: u64,
     carry: &mut Carry,
 ) -> Result<TransferOutcome, NativeError> {
-    let (response, expected) = send_following_redirects(client, req, gate, resume_from).await?;
+    let Answer {
+        response,
+        digest: expected,
+        size,
+    } = address.open(resume_from).await?;
 
     let status = response.status();
 
@@ -525,7 +543,9 @@ async fn stream_to_part(
         check_range(response.headers(), resume_from, req.expected_size)?;
     }
 
-    let reported_total = total_size(response.headers(), start_at);
+    // From another origin, the size the Hub gave on the redirect, so a
+    // reconnect is compared with what the lookup said, not with the CDN.
+    let reported_total = size.or_else(|| total_size(response.headers(), start_at));
     carry.same_file(expected.as_ref(), reported_total)?;
     let total = reported_total.or(req.expected_size);
 
@@ -687,9 +707,9 @@ fn check_range(
 
 /// Build the HTTP client this module requires.
 ///
-/// Automatic redirect following **must** be off: [`send_following_redirects`]
-/// walks the chain itself so the `X-Linked-Etag` on `HuggingFace`'s 302 survives
-/// to be compared against. A client that follows redirects on its own hands this
+/// Automatic redirect following **must** be off: [`Address`] walks the chain
+/// itself so the `X-Linked-Etag` on `HuggingFace`'s 302 survives to be
+/// compared against. A client that follows redirects on its own hands this
 /// module only the CDN's headers, where no trustworthy digest exists — and
 /// verification silently turns into a no-op.
 ///
@@ -708,110 +728,11 @@ pub(super) fn build_client() -> Client {
         .expect("default reqwest client builds")
 }
 
-/// Send the request, following redirects by hand, and return the final response
-/// together with any `X-Linked-Etag` seen along the way.
-///
-/// Each hop's `RateLimit` header is noted in `gate`. A hop the Hub refused
-/// for its rate limit (429) ends it in [`NativeError::RateLimited`], before
-/// anything is written to the part.
-///
-/// Redirects are followed manually rather than by `reqwest` because the digest
-/// lives on a hop that automatic following would consume and discard:
-/// `HuggingFace`'s `resolve/` endpoint answers with a 302 carrying
-/// `X-Linked-Etag`, and only the `Location` it points at serves the bytes. With
-/// `reqwest` following the chain itself, the only headers left are the CDN's —
-/// whose `ETag` is a Xet block hash, not a content hash.
-async fn send_following_redirects(
-    client: &Client,
-    req: &NativeDownload<'_>,
-    gate: &HubGate,
-    resume_from: u64,
-) -> Result<(Response, Option<String>), NativeError> {
-    let mut url = Url::parse(req.url)
-        .map_err(|e| NativeError::Refused(format!("invalid URL {}: {e}", req.url)))?;
-    let origin_host = url.host_str().map(str::to_owned);
-    let asked = url.path().to_owned();
-    let mut linked_etag: Option<String> = None;
-
-    for _ in 0..MAX_REDIRECTS {
-        let mut request = client.get(url.clone()).header("User-Agent", "gglib");
-
-        // The token authenticates us to HuggingFace, not to its CDN. The
-        // redirect target is a pre-signed URL that needs no credentials, and
-        // forwarding a bearer token to a different host would leak it.
-        if let Some(token) = req.token {
-            if url.host_str().map(str::to_owned) == origin_host {
-                request = request.header(AUTHORIZATION, format!("Bearer {token}"));
-            }
-        }
-        if resume_from > 0 {
-            request = request.header(RANGE, format!("bytes={resume_from}-"));
-        }
-
-        let response = send_unless_cancelled(request, req.cancel.as_ref(), req.stall_after).await?;
-        if let Some(refused) = limited::heard(gate, &response, &asked) {
-            return Err(NativeError::RateLimited(refused));
-        }
-
-        // Capture the digest from the first hop that offers one — later hops
-        // (the CDN) do not carry it.
-        if linked_etag.is_none() {
-            linked_etag = expected_digest(response.headers());
-        }
-
-        if !response.status().is_redirection() {
-            return Ok((response, linked_etag));
-        }
-
-        let location = response
-            .headers()
-            .get(LOCATION)
-            .and_then(|v| v.to_str().ok())
-            .ok_or_else(|| {
-                NativeError::Refused(format!("redirect from {url} carried no Location"))
-            })?;
-
-        url = url
-            .join(location)
-            .map_err(|e| NativeError::Refused(format!("bad redirect target {location}: {e}")))?;
-    }
-
-    Err(NativeError::TooManyRedirects(req.url.to_string()))
-}
-
-/// Send `request`, unless `cancel` fires first or the server answers
-/// nothing for `stall_after`. A cancel while the server is still
-/// deciding what to answer is then as prompt as one mid-transfer, and
-/// nothing is on disk yet to flush.
-async fn send_unless_cancelled(
-    request: reqwest::RequestBuilder,
-    cancel: Option<&CancellationToken>,
-    stall_after: Duration,
-) -> Result<Response, NativeError> {
-    let send = async {
-        // A connection that does not open fails by the client's own error,
-        // its connect timeout running out before this clock does: only a
-        // server that opened and then said nothing is quiet.
-        tokio::time::timeout(stall_after, request.send())
-            .await
-            .map_err(|_| NativeError::Quiet(stall_after))?
-            .map_err(|e| NativeError::Network(describe(&e)))
-    };
-    let Some(cancel) = cancel else {
-        return send.await;
-    };
-    tokio::select! {
-        biased;
-        () = cancel.cancelled() => Err(NativeError::Cancelled),
-        response = send => response,
-    }
-}
-
 /// A transport error in plain words: what failed, then the cause at the
 /// bottom of its chain (`could not connect to huggingface.co: Network is
 /// unreachable (os error 51)`), rather than reqwest's own `error sending
 /// request for url (…)`, which names the address and not what went wrong.
-fn describe(e: &reqwest::Error) -> String {
+pub(super) fn describe(e: &reqwest::Error) -> String {
     let mut cause: &dyn std::error::Error = e;
     while let Some(next) = cause.source() {
         cause = next;
@@ -1005,7 +926,7 @@ fn seed_hasher(
 /// file's contents against a block hash fails every single download. A response
 /// with no `X-Linked-Etag` yields `None`, and verification falls back to the
 /// size check.
-fn expected_digest(headers: &HeaderMap) -> Option<String> {
+pub(super) fn expected_digest(headers: &HeaderMap) -> Option<String> {
     headers
         .get(X_LINKED_ETAG)
         .and_then(|v| v.to_str().ok())
