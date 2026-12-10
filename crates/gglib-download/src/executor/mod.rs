@@ -252,6 +252,9 @@ fn to_download_error(e: NativeError) -> DownloadError {
 }
 
 #[cfg(test)]
+pub(crate) mod hub_pair;
+
+#[cfg(test)]
 #[path = "native_progress_tests.rs"]
 mod native_progress_tests;
 
