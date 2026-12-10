@@ -253,6 +253,7 @@ impl ModelOps {
             token: self.deps.core.hf_token(),
             on_limit: self.deps.core.on_hub_limit(),
             gate: self.deps.core.hub_gate(),
+            connections: self.deps.core.download_connections(),
         };
 
         let download = download(request, rows);

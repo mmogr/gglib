@@ -6,9 +6,10 @@
 //! remaining is taken from the bytes on disk and the size.
 //!
 //! The bytes on disk are no measure of speed. The accelerator writes them in
-//! steps of hundreds of megabytes while the network runs flat, a resume
-//! starts with a file's worth of them already there, and a file found on
-//! disk arrives all at once.
+//! steps of hundreds of megabytes while the network runs flat, the built-in
+//! downloader's ranges in steps of whole chunks while a slow one holds the
+//! rest back, a resume starts with a file's worth of them already there,
+//! and a file found on disk arrives all at once.
 //!
 //! Nor did the bytes found on disk take any time to arrive. The time
 //! remaining leaves them out of its rate, and counts only what is left.

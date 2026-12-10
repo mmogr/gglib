@@ -36,6 +36,7 @@ fn plan(dir: &Path, expected_size: Option<u64>) -> (DownloadPlan<'_>, Seen) {
         expected_size,
         cancel: None,
         gate: &GATE,
+        connections: 1,
     };
     (plan, seen)
 }
@@ -190,4 +191,45 @@ async fn a_forced_fetch_skips_the_accelerator() {
 
     assert!(!ran.load(std::sync::atomic::Ordering::Relaxed));
     assert_eq!(std::fs::read(&dest).unwrap(), body);
+}
+
+/// A plan's connections reach the native transport: with seven, a file
+/// with more than the least left is asked for in bounded ranges; with one,
+/// in one open-ended request.
+#[tokio::test]
+async fn a_plans_connections_reach_the_native_transport() {
+    use super::hub_pair::{HubPair, Options};
+
+    // The least left for ranges is 32 MiB, so a file just past it.
+    let body = body_of(33 << 20);
+    let pair = HubPair::start(body.clone(), Options::default()).await;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (mut seven, _) = plan(dir.path(), Some(body.len() as u64));
+    seven.connections = 7;
+
+    fetch(&seven, NO_ACCELERATOR, &pair.resolve_url())
+        .await
+        .expect("the file arrives");
+
+    assert_eq!(std::fs::read(dir.path().join("model.gguf")).unwrap(), body);
+    let ranges = pair.cdn_ranges();
+    assert_eq!(ranges.len(), 5, "{ranges:?}");
+    assert!(
+        ranges
+            .iter()
+            .all(|range| range.as_deref().is_some_and(|range| !range.ends_with('-'))),
+        "{ranges:?}"
+    );
+
+    let pair = HubPair::start(body.clone(), Options::default()).await;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (mut one, _) = plan(dir.path(), Some(body.len() as u64));
+    one.connections = 1;
+
+    fetch(&one, NO_ACCELERATOR, &pair.resolve_url())
+        .await
+        .expect("the file arrives");
+
+    assert_eq!(std::fs::read(dir.path().join("model.gguf")).unwrap(), body);
+    assert_eq!(pair.cdn_ranges(), [None]);
 }

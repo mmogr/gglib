@@ -12,6 +12,11 @@
 //! together, the lookup is tried once: the others take the address it
 //! found, or, when it found none, are refused.
 //!
+//! A transfer that may ask for ranges ([`Address::find`]) learns where the
+//! file is from the same walk that would answer one connection: a file on
+//! the asked origin is answered there, and one on another is remembered
+//! with nothing sent to it, so no file is looked up twice.
+//!
 //! A redirect that stays on the asked origin (scheme, host and port), as
 //! the Hub's own answer for a small file does, is followed, and walked
 //! again on every request: nothing is remembered for it.
@@ -70,8 +75,9 @@ pub(super) struct Answer {
     pub(super) size: Option<u64>,
 }
 
-/// Where a walk ended.
-enum Walked {
+/// Where the file's bytes are: where a walk ended, or the address
+/// remembered.
+pub(super) enum Found {
     /// On the asked origin, with this answer.
     Here(Answer),
     /// At an address on another origin, which no request has been sent to.
@@ -97,36 +103,37 @@ impl<'a> Address<'a> {
         Limited::admit(self.req, self.gate).await
     }
 
-    /// The address on another origin the file's bytes are at, with its
-    /// size and digest, walking to it when none is remembered; `None` when
-    /// the walk ends on the asked origin, whose answer is dropped. No
-    /// request is sent to the address found.
-    ///
-    /// For a transfer that asks for several ranges at once, which decides
-    /// by this whether to; only the tests call it until there is one.
-    #[cfg(test)]
-    pub(super) async fn locate(&self) -> Result<Option<Located>, NativeError> {
+    /// Where the file's bytes are, for a transfer that decides by it
+    /// whether to ask for ranges: the remembered address, with nothing
+    /// sent; else, walking from the asked address for the file from byte
+    /// `from`, the asked origin's own answer, for one connection to read,
+    /// or the address on another origin the walk ends at, remembered, with
+    /// nothing sent to it yet.
+    pub(super) async fn find(&self, from: u64) -> Result<Found, NativeError> {
         let mut held = self.held.lock().await;
-        if held.there.is_none() {
-            if let Walked::There(there) = self.walk(None).await? {
-                held.remember(there);
-            }
+        if let Some(there) = held.there.clone() {
+            return Ok(Found::There(there));
         }
-        Ok(held.there.clone())
+        let found = self.walk(from_byte(from).as_deref()).await;
+        if let Ok(Found::There(there)) = &found {
+            held.remember(there.clone());
+        }
+        drop(held);
+        found
     }
 
     /// The file from byte `from` (all of it from 0), for one connection:
     /// from the remembered address when there is one, else walking from the
     /// asked address.
     pub(super) async fn open(&self, from: u64) -> Result<Answer, NativeError> {
-        let range = (from > 0).then(|| format!("bytes={from}-"));
+        let range = from_byte(from);
         let range = range.as_deref();
         let mut held = self.held.lock().await;
         let Some(there) = held.there.clone() else {
             let walked = self.walk(range).await;
             return match walked? {
-                Walked::Here(answer) => Ok(answer),
-                Walked::There(there) => {
+                Found::Here(answer) => Ok(answer),
+                Found::There(there) => {
                     held.remember(there.clone());
                     drop(held);
                     self.fetch(&there, range).await
@@ -142,9 +149,6 @@ impl<'a> Address<'a> {
     /// remembered address: refused, with nothing sent, when none is.
     /// Several callers may ask at once; a lapse among them is looked up
     /// once.
-    ///
-    /// Only the tests call it until a transfer asks for ranges.
-    #[cfg(test)]
     pub(super) async fn range(&self, first: u64, last: u64) -> Result<Answer, NativeError> {
         let (there, generation) = {
             let held = self.held.lock().await;
@@ -173,8 +177,8 @@ impl<'a> Address<'a> {
         }
         drop(answer);
         match self.relocate(generation, range).await? {
-            Walked::Here(answer) => Ok(answer),
-            Walked::There(fresh) => self.fetch(&fresh, range).await,
+            Found::Here(answer) => Ok(answer),
+            Found::There(fresh) => self.fetch(&fresh, range).await,
         }
     }
 
@@ -182,10 +186,10 @@ impl<'a> Address<'a> {
     /// walk again, unless another caller has tried since: then the address
     /// its walk found is the fresh one, and when it found none this caller
     /// is refused rather than walking again.
-    async fn relocate(&self, generation: u64, range: Option<&str>) -> Result<Walked, NativeError> {
+    async fn relocate(&self, generation: u64, range: Option<&str>) -> Result<Found, NativeError> {
         let mut held = self.held.lock().await;
         if held.generation != generation {
-            return held.there.clone().map(Walked::There).ok_or_else(|| {
+            return held.there.clone().map(Found::There).ok_or_else(|| {
                 NativeError::Network(
                     "the file's address lapsed and could not be looked up again".to_string(),
                 )
@@ -194,7 +198,7 @@ impl<'a> Address<'a> {
         held.there = None;
         held.generation += 1;
         let walked = self.walk(range).await;
-        if let Ok(Walked::There(there)) = &walked {
+        if let Ok(Found::There(there)) = &walked {
             held.there = Some(there.clone());
         }
         drop(held);
@@ -213,7 +217,7 @@ impl<'a> Address<'a> {
     ///
     /// Redirects are followed here rather than by `reqwest` because the
     /// digest lives on the hop that automatic following would consume.
-    async fn walk(&self, range: Option<&str>) -> Result<Walked, NativeError> {
+    async fn walk(&self, range: Option<&str>) -> Result<Found, NativeError> {
         let req = self.req;
         Limited::admit(req, self.gate).await?;
         let mut url = Url::parse(req.url)
@@ -241,7 +245,7 @@ impl<'a> Address<'a> {
                 size = linked_size(&response);
             }
             if !response.status().is_redirection() {
-                return Ok(Walked::Here(Answer {
+                return Ok(Found::Here(Answer {
                     response,
                     digest,
                     size: None,
@@ -249,7 +253,7 @@ impl<'a> Address<'a> {
             }
             url = next_hop(&url, &response)?;
             if url.origin() != origin {
-                return Ok(Walked::There(Located { url, digest, size }));
+                return Ok(Found::There(Located { url, digest, size }));
             }
         }
 
@@ -305,6 +309,11 @@ impl Held {
         self.there = Some(there);
         self.generation += 1;
     }
+}
+
+/// The `Range` that asks for the file from byte `from`: none from 0.
+fn from_byte(from: u64) -> Option<String> {
+    (from > 0).then(|| format!("bytes={from}-"))
 }
 
 /// A signed address answers this when it has lapsed. The Hub's own origin

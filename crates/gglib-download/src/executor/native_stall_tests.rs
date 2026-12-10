@@ -15,6 +15,7 @@ use tokio::io::AsyncWriteExt as _;
 
 use super::tests::{Fixture, Reply, TestServer, body_of, sha256_of};
 use super::*;
+use crate::executor::RawProgress;
 use crate::executor::to_download_error;
 
 /// The quiet time the tests run with.
@@ -62,6 +63,7 @@ fn quiet_request<'a>(
             notices.notices.lock().unwrap().push(note.to_string());
         })),
         stall_after: QUIET,
+        ranges: RangePlan::one_connection(),
     }
 }
 

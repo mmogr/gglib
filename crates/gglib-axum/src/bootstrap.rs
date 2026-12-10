@@ -16,7 +16,8 @@ use gglib_app_services::{
 };
 use gglib_bootstrap::{BootstrapConfig, BuiltCore, CoreBootstrap};
 use gglib_core::ports::{
-    AppEventEmitter, HfClientPort, ImageGenerationPort, ModelCatalogPort, ModelRuntimePort,
+    AppEventEmitter, DESKTOP_DOWNLOAD_CONNECTIONS, HfClientPort, ImageGenerationPort,
+    ModelCatalogPort, ModelRuntimePort,
 };
 use gglib_core::services::AppCore;
 use gglib_db::{
@@ -149,7 +150,7 @@ pub async fn bootstrap(config: ServerConfig) -> Result<AxumContext> {
     let sse = Arc::new(SseBroadcaster::with_defaults());
 
     // 2. Shared infrastructure via gglib-bootstrap.
-    let bootstrap_config = BootstrapConfig::for_db(db_path);
+    let bootstrap_config = core_config(db_path);
     let emitter: Arc<dyn AppEventEmitter> = sse.clone();
     let BuiltCore {
         app: core,
@@ -270,6 +271,15 @@ pub async fn bootstrap(config: ServerConfig) -> Result<AxumContext> {
         images,
         daemon_shutdown: None,
     })
+}
+
+/// The config the daemon builds its core from: the database at `db_path`,
+/// and a large file fetched over the desktop's connections.
+fn core_config(db_path: std::path::PathBuf) -> BootstrapConfig {
+    BootstrapConfig {
+        download_connections: DESKTOP_DOWNLOAD_CONNECTIONS,
+        ..BootstrapConfig::for_db(db_path)
+    }
 }
 
 #[cfg(test)]

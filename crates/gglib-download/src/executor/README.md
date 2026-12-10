@@ -11,7 +11,7 @@ bytes are read from, which the Hub the download was resolved on gives
 
 | Backend | When | Implementation |
 |---------|------|----------------|
-| Native Rust HTTP | Default | `native.rs` — `reqwest` streaming |
+| Native Rust HTTP | Default | `native.rs` — `reqwest`, over one connection or, where the plan asks for more, as ranges at once (`ranges.rs`) |
 | `hf_xet` accelerator | Only when its environment is **already** provisioned | [`crate::cli_exec::run_fast_download`] |
 
 The accelerator is never provisioned implicitly. Building a Python environment
@@ -61,19 +61,19 @@ The native path (`native.rs`) is responsible for:
   for the next chunk, is bounded by `STALL_AFTER` (30 s; a parameter of the
   transfer, so tests run it in a second). A quiet connection is dropped and
   the transfer carries on from the bytes on disk over a new one, keeping its
-  hash and its count of bytes received, up to `STALL_RECONNECTS` (3) times in
-  a row with nothing arriving; a connection that takes the part past the
+  hash and its count of bytes received, up to `STALL_RECONNECTS` (3) in a row
+  with the part getting no further; a connection that takes the part past the
   furthest it has reached starts the count again. Once a download has had
-  bytes or a quiet connection, a connection that breaks (a reset) or does
-  not open (`CONNECT_TIMEOUT`, 20 s) is lost the same way and counts the
-  same: a reset that brought bytes is reconnected at once, and one that
-  brought nothing is tried again a quiet time after it began, so a network
-  that is down has the reconnects' whole span, about 2 minutes, to come back
-  in. Then it fails with `DownloadError::Interrupted`, whose sentence says
-  for how long nothing arrived and that trying again carries on from the
-  part. The first connection of a download that has had nothing ends the
-  download when it fails, spending no reconnects, and its error names the
-  cause (`could not connect to <host>: …`).
+  bytes or a quiet connection, a connection that breaks (a reset) or does not
+  open (`CONNECT_TIMEOUT`, 20 s) is lost the same way and counts the same: a
+  reset that brought bytes is reconnected at once, and one that brought
+  nothing is tried again a quiet time after it began, so a network that is
+  down has the reconnects' whole span, about 2 minutes, to come back in. Then
+  it fails with `DownloadError::Interrupted`, whose sentence says for how long
+  nothing arrived and that trying again carries on from the part. The first
+  connection of a download that has had nothing ends the download when it
+  fails, spending no reconnects, and its error names the cause (`could not
+  connect to <host>: …`).
 - **One file, not two spliced.** The first connection's digest and size are
   kept, and a later connection that gives another is of a changed file: the
   part is removed and the file started over, once, with a note on the row.
@@ -120,6 +120,35 @@ The bytes reach the `.part` file through `part_writer.rs`: one blocking thread
 that takes them strictly in order, hashes them and appends them through a 4 MiB
 buffer, fed by a queue of at most 32 pieces of at most 1 MiB, and that is
 finished on every exit, so what arrived is flushed and the part stays resumable.
+`source.rs` decides how each pass fetches, `one_connection.rs` and `ranges.rs`
+fetch, and both hand their bytes over through `feed.rs`, which holds the writer
+and the counts the row is told.
+
+**Several connections at once** (`ranges.rs`). A `DownloadPlan` carries how
+many connections a file may be fetched over: one by default and on the phone,
+16 where the daemon and the CLI ask (`DESKTOP_DOWNLOAD_CONNECTIONS`, which the
+bootstrap hands the download manager and the upgrade). With more than one,
+a pass finds where the file is with the walk that would answer one connection
+(`Address::find`): a file the Hub serves itself is read from that answer, and
+one on the CDN with more than 32 MiB left after the part is asked for in 8 MiB
+ranges of its remembered signed address, 16 under way at once. A finished
+chunk waits in memory until every chunk before it is handed to the writer; none
+is started 16 or more chunks past the first not yet handed over, and the
+requests under way are read while a chunk is written, so a slow disk holds new
+requests back without being taken for a quiet connection. Each answer must be
+a `206` that says exactly the bytes asked, bring exactly that many, and be of
+the file the pass started with (a lookup after a lapse can find a changed one,
+which starts the file over). A `200` means ranges are not honoured: the rest
+of the call goes over one connection, spending no reconnect. A request that
+goes quiet or breaks, or that the CDN refuses for now (429) or fails (5xx),
+ends the pass as a lost connection does, once the chunks finished and next in
+line are written, and the reconnect carries on from the part; any other
+refusal ends the download as it does over one connection. The only request
+asked again inside a pass is the chunk the writer waits on, once, when every
+other chunk is in and it has taken three times the median chunk and at least
+2 s; while one of its two requests is under way, the other's failure is
+passed over. The row is told the bytes on disk at the in-order front edge and
+every byte received.
 
 It is **not** responsible for resolving quantizations to files (`resolver`),
 queueing (`queue`), or emitting

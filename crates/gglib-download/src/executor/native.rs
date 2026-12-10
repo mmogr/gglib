@@ -1,28 +1,34 @@
 //! Native Rust HTTP downloader.
 //!
-//! Streams a file over HTTPS with `reqwest`, resuming an interrupted transfer
-//! with a ranged GET, hashing as it goes, and renaming into place only once the
-//! bytes have been verified. This is the default download path — it needs
-//! nothing on the machine beyond the gglib binary itself.
+//! Streams a file over HTTPS with `reqwest`, over one connection or, for a
+//! large file on the Hub's CDN when the plan allows, as several ranges at
+//! once (`ranges.rs`); resumes an interrupted transfer with a ranged GET,
+//! hashes as it goes, and renames into place only once the bytes have been
+//! verified. This is the default download path — it needs nothing on the
+//! machine beyond the gglib binary itself.
 
 use std::io::{BufRead, Read};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use futures_util::StreamExt;
 use reqwest::header::{CONTENT_RANGE, HeaderMap};
-use reqwest::{Client, StatusCode, Url};
+use reqwest::{Client, Url};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 use tokio_util::sync::CancellationToken;
 
-use super::address::{Address, Answer};
+use super::address::Address;
+use super::feed::Feed;
 use super::limited::Limited;
+use super::one_connection;
 use super::part_writer::PartWriter;
-use super::progress::{RawCallback, RawProgress};
+use super::progress::RawCallback;
+use super::ranges::{self, RangePlan};
+use super::source::{self, Feeder, Pass};
 use crate::cli_exec::NoticeCallback;
-use gglib_core::download::{ProgressThrottle, format_duration, format_size};
+use gglib_core::download::{format_duration, format_size};
 use gglib_core::hub_limit::{HubGate, HubLimit, LIMITED_IN_A_ROW};
+use gglib_core::ports::DESKTOP_DOWNLOAD_CONNECTIONS;
 
 /// Suffix for the in-progress file that sits beside the final destination.
 const PART_SUFFIX: &str = ".part";
@@ -131,7 +137,9 @@ pub(crate) enum NativeError {
     Cancelled,
 
     /// A server on another origin than the one asked, a CDN, refused a
-    /// request for now (429). It is not the Hub's rate limit: the transfer
+    /// request for now (429), or failed a request for a range (5xx), one of
+    /// thousands a large file is asked in. It is not the Hub's rate limit:
+    /// the transfer
     /// reconnects as after a lost connection, and this never leaves
     /// [`download_gated`], whose count of reconnects ends it in
     /// [`NativeError::Stalled`].
@@ -148,6 +156,12 @@ pub(crate) enum NativeError {
     /// [`download_gated`].
     #[error("{0}")]
     Changed(String),
+
+    /// A server answered a request for a range with the whole file (200):
+    /// it does not honour ranges. The rest of the file comes over one
+    /// connection; this never leaves [`download_gated`].
+    #[error("the server answered a range with the whole file")]
+    RangeIgnored,
 
     /// Hugging Face refused a request for its rate limit, as this limit
     /// states. The transfer waits it out and asks again; this never leaves
@@ -208,6 +222,9 @@ pub(crate) struct NativeDownload<'a> {
     /// How long a connection may send nothing before it is dropped:
     /// [`STALL_AFTER`] in production, shorter in tests.
     pub stall_after: Duration,
+    /// How many connections a large file is fetched over at once, and how
+    /// (`ranges.rs`): one connection, unless the caller asks for more.
+    pub ranges: RangePlan,
 }
 
 /// [`download_gated`] with a gate of its own, for a test that meets no
@@ -229,6 +246,11 @@ pub(crate) async fn download_file(
 /// with [`NativeError::Stalled`], keeping the part. Once the download has
 /// had bytes or a quiet connection, a connection that breaks or will not
 /// open is lost the same way (see [`Lost::after`]).
+///
+/// Each pass fetches over one connection or, when `req.ranges` allows and
+/// the file is on another origin, as ranges at once; a server that answers
+/// a range with the whole file is asked over one connection for the rest of
+/// the call, spending no reconnect.
 ///
 /// No request goes to the Hub while `gate` holds the allowance the file
 /// counts against closed (one to a signed address [`Address`] remembers on
@@ -259,6 +281,7 @@ pub(crate) async fn download_gated(
     let mut lost = Lost::default();
     let mut limited = Limited::default();
     let mut started_over = false;
+    let mut plan = req.ranges;
     let address = Address::new(client, req, gate);
     let outcome = loop {
         let resume_from = existing_len(&part_path);
@@ -278,9 +301,18 @@ pub(crate) async fn download_gated(
         }
         address.admit().await?;
         let began = tokio::time::Instant::now();
-        let streamed = stream_to_part(&address, req, &part_path, resume_from, &mut carry).await;
+        let streamed =
+            stream_to_part(&address, req, plan, &part_path, resume_from, &mut carry).await;
         let cause = match streamed {
             Ok(outcome) => break outcome,
+            Err(NativeError::RangeIgnored) => {
+                tracing::info!(
+                    url = req.url,
+                    "ranges are not honoured; one connection from here"
+                );
+                plan = RangePlan::one_connection();
+                continue;
+            }
             Err(NativeError::RateLimited(limit)) => {
                 limited.after(req, gate, limit, carry.received).await?;
                 continue;
@@ -359,20 +391,10 @@ impl Carry {
         digest: Option<&String>,
         total: Option<u64>,
     ) -> Result<(), NativeError> {
-        if let (Some(was), Some(now)) = (self.digest.as_ref(), digest) {
-            if !was.eq_ignore_ascii_case(now) {
-                return Err(NativeError::Changed(
-                    "the file changed on the server".to_string(),
-                ));
-            }
-        }
-        if let (Some(was), Some(now)) = (self.total, total) {
-            if was != now {
-                return Err(NativeError::Changed(format!(
-                    "the file on the server is now {now} bytes, not {was}"
-                )));
-            }
-        }
+        unchanged(
+            (self.digest.as_deref(), self.total),
+            (digest.map(String::as_str), total),
+        )?;
         self.digest = self.digest.take().or_else(|| digest.cloned());
         self.total = self.total.or(total);
         self.answered = true;
@@ -386,6 +408,30 @@ impl Carry {
         let no_digest = self.answered && self.digest.is_none();
         len > 0 && !no_digest && self.hashed.as_ref().is_none_or(|(_, at)| *at != len)
     }
+}
+
+/// Refuse what an answer says of the file, its digest and size, when it is
+/// not what was said before (`was`): the file changed on the server. Each
+/// is compared only when both say it.
+pub(super) fn unchanged(
+    was: (Option<&str>, Option<u64>),
+    now: (Option<&str>, Option<u64>),
+) -> Result<(), NativeError> {
+    if let (Some(was), Some(now)) = (was.0, now.0) {
+        if !was.eq_ignore_ascii_case(now) {
+            return Err(NativeError::Changed(
+                "the file changed on the server".to_string(),
+            ));
+        }
+    }
+    if let (Some(was), Some(now)) = (was.1, now.1) {
+        if was != now {
+            return Err(NativeError::Changed(format!(
+                "the file on the server is now {now} bytes, not {was}"
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// How a connection of a download in progress was lost.
@@ -500,152 +546,73 @@ struct Digested {
     actual: String,
 }
 
-/// Stream the response body of one connection into the `.part` file.
+/// Feed the `.part` file one pass's bytes, from one connection or from
+/// ranges asked at once (`ranges.rs`), as `source.rs` decides.
 ///
-/// A connection that sends nothing for `req.stall_after`, before its headers
-/// or between two chunks, ends in [`NativeError::Quiet`], with what arrived
-/// flushed to the part and its hash and count left in `carry`.
+/// Either way the bytes reach the one in-order writer through a [`Feed`],
+/// set up here once. A connection that sends nothing for `req.stall_after`,
+/// before its headers or between two reads, ends the pass in
+/// [`NativeError::Quiet`], and one that breaks in
+/// [`NativeError::Network`]; on these and every other end but a cancel,
+/// what was handed over is flushed to the part, and its hash and the count
+/// of bytes received are left in `carry`.
 async fn stream_to_part(
     address: &Address<'_>,
     req: &NativeDownload<'_>,
+    plan: RangePlan,
     part_path: &Path,
     resume_from: u64,
     carry: &mut Carry,
 ) -> Result<TransferOutcome, NativeError> {
-    let Answer {
-        response,
-        digest: expected,
-        size,
-    } = address.open(resume_from).await?;
-
-    let status = response.status();
-
-    // The server has all of it already: nothing left to transfer, go verify.
-    if status == StatusCode::RANGE_NOT_SATISFIABLE && resume_from > 0 {
-        return finish_without_transfer(req, part_path, expected).await;
-    }
-
-    if status == StatusCode::NOT_FOUND {
-        return Err(NativeError::NotFound(req.url.to_string()));
-    }
-    if !status.is_success() {
-        return Err(NativeError::Http {
-            status: status.as_u16(),
-            message: format!("download failed for {}", req.url),
-        });
-    }
-
-    // A 200 to a ranged request means the server ignored the range: the body is
-    // the whole file, so anything already on disk is stale.
-    let appending = resume_from > 0 && status == StatusCode::PARTIAL_CONTENT;
-    let start_at = if appending { resume_from } else { 0 };
-    if appending {
-        check_range(response.headers(), resume_from, req.expected_size)?;
-    }
-
-    // From another origin, the size the Hub gave on the redirect, so a
-    // reconnect is compared with what the lookup said, not with the CDN.
-    let reported_total = size.or_else(|| total_size(response.headers(), start_at));
-    carry.same_file(expected.as_ref(), reported_total)?;
-    let total = reported_total.or(req.expected_size);
-
-    // Network bytes count over every connection of this call, from what the
-    // earlier ones received: a reconnect does not start the speed again.
-    let received_before = carry.received;
-    let report = |written: u64| {
-        if let Some(cb) = req.progress.as_ref() {
-            cb(RawProgress::new(
-                written,
-                received_before + (written - start_at),
-                total,
-            ));
-        }
+    let placed = match source::place(address, req, plan, resume_from).await? {
+        // The part holds the whole file already: nothing to transfer, go verify.
+        Pass::Whole(digest) => return finish_without_transfer(req, part_path, digest).await,
+        Pass::Feed(placed) => placed,
     };
-    // The initial report is unconditional: it says where a resume stands.
-    report(start_at);
+    carry.same_file(placed.digest.as_ref(), placed.total)?;
+    let total = placed.total.or(req.expected_size);
+    let appending = placed.start_at > 0;
 
     let carried = carry.hashed.take();
-    let hasher = match (expected.is_some(), appending) {
+    let hasher = match (placed.digest.is_some(), appending) {
         (false, _) => None,
         (true, false) => Some(Sha256::new()),
         (true, true) => Some(hasher_for_resume(req, part_path, resume_from, carried).await?),
     };
 
-    // Every exit path below finishes the writer, which flushes whatever
-    // arrived; on errors and cancellation that keeps the `.part` file
+    // Every exit below finishes the writer, which flushes whatever was
+    // handed over; on errors and cancellation that keeps the `.part` file
     // resumable.
     let part = PartWriter::open(part_path, appending, hasher)?;
+    let mut feed = Feed::new(req, part, placed.start_at, carry.received, total);
 
-    let mut downloaded = start_at;
-
-    // Per-chunk reporting hammered the watch channel thousands of times a
-    // second; consumers sample every 250ms anyway. 100ms keeps the final
-    // display one tick fresh while shedding ~99% of the sends.
-    let mut throttle = ProgressThrottle::default_interval();
-
-    let mut stream = response.bytes_stream();
-    loop {
-        // Only the wait on the socket is timed: a send to the sink that
-        // waits is a slow disk, not a quiet connection.
-        let next = tokio::time::timeout(req.stall_after, stream.next());
-        let chunk = if let Some(cancel) = req.cancel.as_ref() {
-            tokio::select! {
-                biased;
-                () = cancel.cancelled() => {
-                    let _ = part.finish().await;
-                    return Err(NativeError::Cancelled);
-                }
-                chunk = next => chunk,
-            }
-        } else {
-            next.await
-        };
-
-        let lost = match chunk {
-            Ok(Some(Ok(chunk))) => Ok(chunk),
-            Ok(None) => break,
-            // Quiet, or broken: either way the connection is lost.
-            Err(_) => Err(NativeError::Quiet(req.stall_after)),
-            Ok(Some(Err(e))) => Err(NativeError::Network(describe(&e))),
-        };
-        let chunk = match lost {
-            Ok(chunk) => chunk,
-            Err(lost) => {
-                // Keep what arrived, its hash and its count for the next
-                // connection. Dropping the stream drops this one.
-                drop(stream);
-                let hasher = part.finish().await?;
-                report(downloaded);
-                carry.hashed = hasher.map(|h| (h, downloaded));
-                carry.received = received_before + (downloaded - start_at);
-                return Err(lost);
-            }
-        };
-
-        let len = chunk.len() as u64;
-        if part.write(chunk).await.is_err() {
-            // The sink died; finishing the writer gives the real I/O error.
-            break;
+    let ended = match placed.feeder {
+        Feeder::One(response) => one_connection::feed(response, req, &mut feed).await,
+        Feeder::Ranges { there, size } => {
+            ranges::fetch(address, req, plan, &there, size, &mut feed).await
         }
+    };
 
-        downloaded += len;
-        if throttle.should_emit() {
-            report(downloaded);
+    if matches!(ended, Err(NativeError::Cancelled)) {
+        feed.abandon().await;
+        return Err(NativeError::Cancelled);
+    }
+    let pass = feed.finish().await?;
+    match ended {
+        Ok(()) => Ok(TransferOutcome {
+            digest: pass.hasher.map(|h| Digested {
+                expected: placed.digest.unwrap_or_default(),
+                actual: hex(&h.finalize()),
+            }),
+        }),
+        // Keep what was handed over, its hash and its count, for the next
+        // pass.
+        Err(lost) => {
+            carry.hashed = pass.hasher.map(|h| (h, pass.written));
+            carry.received += pass.received;
+            Err(lost)
         }
     }
-
-    let hasher = part.finish().await?;
-
-    // Unconditional final report so the last sample lands on the exact final
-    // byte count instead of wherever the throttle last let one through.
-    report(downloaded);
-
-    Ok(TransferOutcome {
-        digest: hasher.map(|h| Digested {
-            expected: expected.unwrap_or_default(),
-            actual: hex(&h.finalize()),
-        }),
-    })
 }
 
 /// The hasher for a resume from `resume_from`: the bytes already on disk are
@@ -677,7 +644,7 @@ async fn hasher_for_resume(
 /// it says how long the file is and the size is known, say the same size.
 /// Anything else would put its bytes at a place in the file nobody can
 /// vouch for.
-fn check_range(
+pub(super) fn check_range(
     headers: &HeaderMap,
     asked: u64,
     expected_size: Option<u64>,
@@ -720,9 +687,11 @@ pub(super) fn build_client() -> Client {
         // Bound connection establishment, but no overall request timeout:
         // multi-GB bodies legitimately stream for hours.
         .connect_timeout(CONNECT_TIMEOUT)
-        // Sharded models fetch one file after another from the same hosts;
-        // keeping a few connections warm skips a TLS handshake per shard.
-        .pool_max_idle_per_host(4)
+        // The desktop fetches a large file over as many connections to one
+        // host at once (`ranges.rs`), and sharded models one file after
+        // another from the same hosts: keeping them all warm skips a TLS
+        // handshake per chunk and per shard.
+        .pool_max_idle_per_host(DESKTOP_DOWNLOAD_CONNECTIONS)
         .pool_idle_timeout(std::time::Duration::from_secs(90))
         .build()
         .expect("default reqwest client builds")
@@ -753,8 +722,9 @@ pub(super) fn describe(e: &reqwest::Error) -> String {
     }
 }
 
-/// Nothing to transfer (HTTP 416): hash whatever is on disk so verification can
-/// still run against it.
+/// Nothing to transfer: the server answered a range past the end (416), or
+/// the part is as long as the file found. Hash whatever is on disk so
+/// verification can still run against it.
 async fn finish_without_transfer(
     req: &NativeDownload<'_>,
     part_path: &Path,
@@ -949,7 +919,7 @@ fn is_sha256_hex(value: &str) -> bool {
 /// Total size of the whole file, from `Content-Range` if present (which is
 /// authoritative on a partial response) or `Content-Length` plus what is already
 /// on disk.
-fn total_size(headers: &HeaderMap, start_at: u64) -> Option<u64> {
+pub(super) fn total_size(headers: &HeaderMap, start_at: u64) -> Option<u64> {
     if let Some(total) = headers
         .get(CONTENT_RANGE)
         .and_then(|v| v.to_str().ok())

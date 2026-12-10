@@ -71,7 +71,9 @@ pub use attachment_store::{AttachmentError, AttachmentStore};
 pub use benchmark::BenchmarkRepositoryPort;
 pub use chat_history::{ChatHistoryError, ChatHistoryRepository};
 pub use download::{QuantizationResolver, Resolution, ResolvedFile};
-pub use download_manager::{DownloadManagerConfig, DownloadManagerPort};
+pub use download_manager::{
+    DESKTOP_DOWNLOAD_CONNECTIONS, DownloadManagerConfig, DownloadManagerPort,
+};
 #[cfg(any(test, feature = "test-utils"))]
 pub use download_manager_fixture::AskedDownloads;
 pub use event_emitter::{AppEventEmitter, NoopEmitter};

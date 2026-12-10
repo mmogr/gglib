@@ -1,9 +1,13 @@
 #![doc = include_str!("README.md")]
 mod address;
+mod feed;
 mod limited;
 pub(crate) mod native;
+mod one_connection;
 mod part_writer;
 mod progress;
+mod ranges;
+mod source;
 
 use std::future::Future;
 use std::path::Path;
@@ -60,6 +64,9 @@ pub(crate) struct DownloadPlan<'a> {
     /// Where the Hub's rate limit is kept: the native transport opens no
     /// connection while the allowance the file counts against is closed.
     pub gate: &'a HubGate,
+    /// How many connections the native transport fetches a large file over
+    /// at once (`ranges.rs`); one, or zero, fetches it over one.
+    pub connections: usize,
 }
 
 /// Fetch the file `plan` names, whose bytes the native transport reads from
@@ -132,7 +139,7 @@ where
     Ok(())
 }
 
-/// One-time (per process) hint that the parallel accelerator exists.
+/// One-time (per process) hint that the optional `hf_xet` accelerator exists.
 ///
 /// Once per process, not per plan: a sharded model runs one plan per shard,
 /// and repeating the hint on every shard would read as nagging.
@@ -144,7 +151,7 @@ fn suggest_accelerator_once(plan: &DownloadPlan<'_>) {
     }
 
     let hint = "using the built-in downloader — `gglib config fast-downloads \
-                enable` turns on the parallel accelerator";
+                enable` turns on the optional hf_xet accelerator";
     tracing::info!("{hint}");
     notify(plan, hint);
 }
@@ -202,6 +209,7 @@ async fn run_native(
         cancel: plan.cancel.clone(),
         notice: plan.notice.clone(),
         stall_after: native::STALL_AFTER,
+        ranges: ranges::RangePlan::for_connections(plan.connections),
     };
 
     native::download_gated(http_client(), &request, plan.gate)
@@ -246,10 +254,12 @@ fn to_download_error(e: NativeError) -> DownloadError {
             DownloadError::network_with_status(e.to_string(), 429)
         }
         // A single quiet connection, or a CDN's refusal for now, is answered
-        // with a reconnect inside the transfer, and never reaches here.
-        e @ (NativeError::Quiet(_) | NativeError::Changed(_) | NativeError::Busy(_)) => {
-            DownloadError::network(e.to_string())
-        }
+        // with a reconnect inside the transfer, and a range answered whole
+        // with one connection: none reaches here.
+        e @ (NativeError::Quiet(_)
+        | NativeError::Changed(_)
+        | NativeError::Busy(_)
+        | NativeError::RangeIgnored) => DownloadError::network(e.to_string()),
     }
 }
 

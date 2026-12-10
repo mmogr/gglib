@@ -263,6 +263,7 @@ pub(super) fn plan_for<'a>(
         expected_size: job.expected_size,
         cancel: Some(job.cancel.clone()),
         gate: &deps.config.hub_gate,
+        connections: deps.config.download_connections,
     }
 }
 

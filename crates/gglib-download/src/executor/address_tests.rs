@@ -13,7 +13,7 @@ use futures_util::future::join_all;
 use gglib_core::hub_limit::{HubBucket, HubGate};
 use reqwest::StatusCode;
 
-use super::Address;
+use super::{Address, Found};
 use crate::executor::hub_pair::{Fault, HubPair, Options, Refusal, Rule};
 use crate::executor::native::tests::{Fixture, body_of, request};
 use crate::executor::native::{
@@ -308,11 +308,9 @@ async fn ranges_that_meet_a_lapse_together_look_it_up_once() {
     let address = Address::new(&client, &req, &gate);
     shared(&address);
 
-    let there = address
-        .locate()
-        .await
-        .expect("the lookup answers")
-        .expect("the file is on the CDN");
+    let Found::There(there) = address.find(0).await.expect("the lookup answers") else {
+        panic!("the file is on the CDN");
+    };
     assert_eq!(there.digest.as_deref(), Some(pair.sha256()));
     assert_eq!(there.size, Some(LEN as u64));
     assert!(there.url.as_str().starts_with(pair.cdn_origin()));
@@ -421,11 +419,9 @@ async fn callers_waiting_on_a_failed_lookup_are_refused_not_walked_again() {
     let req = quiet(&url, &fx, None);
     let (client, gate) = (build_client(), HubGate::new());
     let address = Address::new(&client, &req, &gate);
-    address
-        .locate()
-        .await
-        .unwrap()
-        .expect("the file is on the CDN");
+    let Found::There(_) = address.find(0).await.unwrap() else {
+        panic!("the file is on the CDN");
+    };
 
     pair.lapse();
     let asks = (0..8u64).map(|i| address.range(i * 1000, i * 1000 + 999));

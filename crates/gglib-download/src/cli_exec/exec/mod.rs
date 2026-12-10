@@ -99,6 +99,7 @@ pub(super) async fn download(
         token: request.token.as_deref(),
         force: request.force,
         gate: &request.gate,
+        connections: request.connections,
     };
     fetch_files(id, &resolution.files, &transfer, rows.as_ref(), |plan| {
         let url = hub.file_url(plan.repo_id, plan.file, plan.revision);
@@ -139,6 +140,8 @@ struct Transfer<'a> {
     force: bool,
     /// Where the transfers keep the Hub's rate limit.
     gate: &'a HubGate,
+    /// How many connections a large file is fetched over at once.
+    connections: usize,
 }
 
 /// Fetch the download `id` of `files` with `fetch_one`, one file after
@@ -175,6 +178,7 @@ where
             expected_size: file.size,
             cancel: None,
             gate: transfer.gate,
+            connections: transfer.connections,
         })
     };
     fetch_solo(id, files, rows, PROGRESS_TICK, fetch).await
@@ -242,6 +246,7 @@ pub async fn update_model(
         token: request.token,
         on_limit: request.on_limit,
         gate: request.gate,
+        connections: request.connections,
     };
 
     download(download_request, parser, rows).await

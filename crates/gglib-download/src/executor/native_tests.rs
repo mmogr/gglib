@@ -17,6 +17,7 @@ use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
 use super::*;
+use crate::executor::RawProgress;
 use reqwest::header::ETAG;
 
 // ============================================================================
@@ -452,6 +453,7 @@ pub(crate) fn request<'a>(
         cancel: None,
         notice: None,
         stall_after: STALL_AFTER,
+        ranges: RangePlan::one_connection(),
     }
 }
 
@@ -897,6 +899,7 @@ async fn a_download_cancelled_before_it_starts_asks_the_server_nothing() {
             cancel: Some(cancel),
             notice: None,
             stall_after: STALL_AFTER,
+            ranges: RangePlan::one_connection(),
         },
     )
     .await
@@ -928,6 +931,7 @@ async fn a_cancel_while_the_server_is_silent_ends_the_transfer_at_once() {
         cancel: Some(cancel.clone()),
         notice: None,
         stall_after: STALL_AFTER,
+        ranges: RangePlan::one_connection(),
     };
     let transfer = download_file(&client, &request);
     let cancelled_shortly = async {
