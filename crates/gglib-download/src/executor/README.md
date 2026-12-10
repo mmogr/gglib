@@ -106,6 +106,11 @@ The native path (`native.rs`) is responsible for:
   fully verified `.part` file, so a partial transfer can never be mistaken for a
   complete model.
 
+The bytes reach the `.part` file through `part_writer.rs`: one blocking thread
+that takes them strictly in order, hashes them and appends them through a 4 MiB
+buffer, fed by a queue of at most 32 pieces of at most 1 MiB, and that is
+finished on every exit, so what arrived is flushed and the part stays resumable.
+
 It is **not** responsible for resolving quantizations to files (`resolver`),
 queueing (`queue`), or emitting
 [`DownloadEvent`](gglib_core::download::DownloadEvent)s — it reports its

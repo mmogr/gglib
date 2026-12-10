@@ -5,7 +5,7 @@
 //! bytes have been verified. This is the default download path — it needs
 //! nothing on the machine beyond the gglib binary itself.
 
-use std::io::{BufRead, BufWriter, Read, Write};
+use std::io::{BufRead, Read};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -14,10 +14,10 @@ use reqwest::header::{AUTHORIZATION, CONTENT_RANGE, HeaderMap, LOCATION, RANGE};
 use reqwest::{Client, Response, StatusCode, Url};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
-use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use super::limited::{self, Limited};
+use super::part_writer::PartWriter;
 use super::progress::{RawCallback, RawProgress};
 use crate::cli_exec::NoticeCallback;
 use gglib_core::download::{ProgressThrottle, format_duration, format_size};
@@ -25,20 +25,6 @@ use gglib_core::hub_limit::{HubGate, HubLimit, LIMITED_IN_A_ROW};
 
 /// Suffix for the in-progress file that sits beside the final destination.
 const PART_SUFFIX: &str = ".part";
-
-/// Write buffer in front of the `.part` file.
-///
-/// Hyper hands the body over in ~8-16 KB chunks; writing each one straight to
-/// the file costs a syscall per chunk. Batching them into 4 MB writes keeps
-/// the sink thread almost always idle in `blocking_recv`, waiting.
-const SINK_BUF_BYTES: usize = 4 * 1024 * 1024;
-
-/// Chunks buffered between the network loop and the sink thread.
-///
-/// Deep enough to ride out a disk-latency spike without stalling the socket,
-/// shallow enough that cancellation never waits on more than a few MB of
-/// backlog draining.
-const SINK_QUEUE_CHUNKS: usize = 32;
 
 /// The only header that carries the file's true SHA-256.
 ///
@@ -183,7 +169,7 @@ pub(crate) enum NativeError {
 }
 
 impl NativeError {
-    fn io(operation: &str, e: &std::io::Error) -> Self {
+    pub(super) fn io(operation: &str, e: &std::io::Error) -> Self {
         Self::Io {
             operation: operation.to_string(),
             message: e.to_string(),
@@ -565,16 +551,10 @@ async fn stream_to_part(
         (true, true) => Some(hasher_for_resume(req, part_path, resume_from, carried).await?),
     };
 
-    let file = open_part(part_path, appending)?;
-
-    // Writes and hashing happen on a dedicated blocking thread, fed through a
-    // bounded channel, so network reads overlap disk I/O instead of
-    // serializing with it — and no async worker thread ever blocks on a
-    // syscall. Every exit path below drops `tx` and joins the sink, which
-    // flushes whatever arrived; on errors and cancellation that keeps the
-    // `.part` file resumable.
-    let (tx, rx) = mpsc::channel::<bytes::Bytes>(SINK_QUEUE_CHUNKS);
-    let mut sink = spawn_sink(file, hasher, rx);
+    // Every exit path below finishes the writer, which flushes whatever
+    // arrived; on errors and cancellation that keeps the `.part` file
+    // resumable.
+    let part = PartWriter::open(part_path, appending, hasher)?;
 
     let mut downloaded = start_at;
 
@@ -592,8 +572,7 @@ async fn stream_to_part(
             tokio::select! {
                 biased;
                 () = cancel.cancelled() => {
-                    drop(tx);
-                    let _ = sink.await;
+                    let _ = part.finish().await;
                     return Err(NativeError::Cancelled);
                 }
                 chunk = next => chunk,
@@ -615,8 +594,7 @@ async fn stream_to_part(
                 // Keep what arrived, its hash and its count for the next
                 // connection. Dropping the stream drops this one.
                 drop(stream);
-                drop(tx);
-                let hasher = join_sink(&mut sink).await?;
+                let hasher = part.finish().await?;
                 report(downloaded);
                 carry.hashed = hasher.map(|h| (h, downloaded));
                 carry.received = received_before + (downloaded - start_at);
@@ -625,8 +603,8 @@ async fn stream_to_part(
         };
 
         let len = chunk.len() as u64;
-        if tx.send(chunk).await.is_err() {
-            // The sink died; its join result carries the real I/O error.
+        if part.write(chunk).await.is_err() {
+            // The sink died; finishing the writer gives the real I/O error.
             break;
         }
 
@@ -636,8 +614,7 @@ async fn stream_to_part(
         }
     }
 
-    drop(tx);
-    let hasher = join_sink(&mut sink).await?;
+    let hasher = part.finish().await?;
 
     // Unconditional final report so the last sample lands on the exact final
     // byte count instead of wherever the throttle last let one through.
@@ -706,42 +683,6 @@ fn check_range(
         }
     }
     Ok(())
-}
-
-/// The sink half of the transfer: a blocking thread that owns the `.part`
-/// file and the hasher, draining chunks the network loop sends it.
-///
-/// Returns the hasher once the channel closes and the buffer is flushed.
-fn spawn_sink(
-    file: std::fs::File,
-    mut hasher: Option<Sha256>,
-    mut rx: mpsc::Receiver<bytes::Bytes>,
-) -> tokio::task::JoinHandle<std::io::Result<Option<Sha256>>> {
-    tokio::task::spawn_blocking(move || {
-        let mut writer = BufWriter::with_capacity(SINK_BUF_BYTES, file);
-        while let Some(chunk) = rx.blocking_recv() {
-            writer.write_all(&chunk)?;
-            if let Some(h) = hasher.as_mut() {
-                h.update(&chunk);
-            }
-        }
-        writer.flush()?;
-        Ok(hasher)
-    })
-}
-
-/// Join the sink thread, mapping its two failure layers onto [`NativeError`].
-async fn join_sink(
-    sink: &mut tokio::task::JoinHandle<std::io::Result<Option<Sha256>>>,
-) -> Result<Option<Sha256>, NativeError> {
-    match sink.await {
-        Ok(Ok(hasher)) => Ok(hasher),
-        Ok(Err(e)) => Err(NativeError::io("write", &e)),
-        Err(e) => Err(NativeError::Io {
-            operation: "write".to_string(),
-            message: format!("sink thread panicked: {e}"),
-        }),
-    }
 }
 
 /// Build the HTTP client this module requires.
@@ -1001,16 +942,6 @@ pub(super) fn remove_other_parts(dest: &Path, keep: &Path) {
 /// Length of a file, or 0 if it is missing or unreadable.
 pub(super) fn existing_len(path: &Path) -> u64 {
     std::fs::metadata(path).map_or(0, |m| m.len())
-}
-
-fn open_part(path: &Path, appending: bool) -> Result<std::fs::File, NativeError> {
-    std::fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .append(appending)
-        .truncate(!appending)
-        .open(path)
-        .map_err(|e| NativeError::io("open", &e))
 }
 
 /// The hash of the first `len` bytes of `path`, read on a blocking thread.
