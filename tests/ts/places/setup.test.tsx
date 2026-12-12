@@ -348,6 +348,47 @@ describe('setup', () => {
     await waitFor(() => expect(transport.queueDownload).toHaveBeenCalledTimes(2));
   });
 
+  it("keeps a Skip pressed while Get it waits on the queue: the queue's late answer turns nothing back", async () => {
+    let answer: (queued: { id: string }) => void = () => {};
+    transport.queueDownload.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const { user } = start();
+    await reach(user, 'First model');
+    const first = await step('First model');
+    // Its name gives way to a spinner while the queue answers, so it is held by reference.
+    const getIt = within(first).getByRole('button', { name: 'Get it' });
+    await user.click(getIt);
+    expect(getIt).toBeDisabled();
+
+    await user.click(within(first).getByRole('button', { name: 'Skip' }));
+    const endpoint = await step('Endpoint');
+    await act(async () => answer({ id: REC.repo }));
+    await act(async () => {});
+    expect(endpoint).not.toHaveTextContent('The test runs when');
+    expect(transport.proveProxy).not.toHaveBeenCalled();
+
+    await press(user, 'Back');
+    const again = await step('First model');
+    for (const name of ['Choose another', 'Skip', 'Get it']) expect(within(again).getByRole('button', { name })).toBeEnabled();
+    expect(within(again).queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument();
+    expect(within(again).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('keeps a Skip pressed while Get it waits on the queue: a late refusal is not said', async () => {
+    let refuse: (err: Error) => void = () => {};
+    transport.queueDownload.mockImplementationOnce(() => new Promise((_resolve, reject) => (refuse = reject)));
+    const { user } = start();
+    await reach(user, 'First model');
+    const first = await step('First model');
+    await user.click(within(first).getByRole('button', { name: 'Get it' }));
+    await user.click(within(first).getByRole('button', { name: 'Skip' }));
+    await step('Endpoint');
+    await act(async () => refuse(new Error('queue full: max 10 downloads')));
+    await act(async () => {});
+
+    await press(user, 'Back');
+    expect(within(await step('First model')).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('skips the model: Skip goes on, queueing nothing and proving nothing', async () => {
     const { user } = start();
     await reach(user, 'Endpoint');
