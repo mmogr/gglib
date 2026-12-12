@@ -1,6 +1,6 @@
 /**
- * Diagnostics — `gglib config check-deps`, `paths` and `fast-downloads
- * status` as one panel in the System tab.
+ * Diagnostics — `gglib config check-deps` and `paths` as one panel in the
+ * System tab.
  *
  * This is the "why isn't this working" surface, so it leads with what is
  * wrong: what this gglib needs and does not have, with the install commands,
@@ -13,7 +13,6 @@ import { FC } from 'react';
 import { Button } from '../../components/ui/Button';
 import { Banner } from '../../components/ui/Banner';
 import { Stack } from '../../components/primitives';
-import { FAST_DOWNLOADS_WORDS } from '../../components/status/words';
 import { useDiagnostics } from './useDiagnostics';
 import type { DependencyGroup, DependencyInfo, ResolvedPaths } from '../../types/setup';
 
@@ -72,15 +71,7 @@ const MODELS_SOURCE_COPY: Record<ResolvedPaths['modelsSource'], string> = {
 };
 
 export const DiagnosticsPanel: FC = () => {
-  const {
-    diagnostics,
-    loading,
-    error,
-    reload,
-    togglingAccelerator,
-    acceleratorError,
-    toggleAccelerator,
-  } = useDiagnostics();
+  const { diagnostics, loading, error, reload } = useDiagnostics();
 
   if (loading && !diagnostics) {
     return <p className="text-sm text-text-muted m-0">Running diagnostics…</p>;
@@ -96,7 +87,7 @@ export const DiagnosticsPanel: FC = () => {
 
   if (!diagnostics) return null;
 
-  const { dependencies: report, paths, acceleration, fastDownloads } = diagnostics;
+  const { dependencies: report, paths, acceleration } = diagnostics;
   const missingRequired = report.groups
     .flatMap((group) => group.dependencies)
     .filter((d) => d.required && d.status === 'missing');
@@ -170,58 +161,6 @@ export const DiagnosticsPanel: FC = () => {
             Models directory {MODELS_SOURCE_COPY[paths.modelsSource]}.
           </p>
         </Stack>
-      </section>
-
-      <section>
-        <h3 className="m-0 mb-xs text-sm font-semibold text-text">Download accelerator</h3>
-        <p className="m-0 mb-base text-xs text-text-muted">
-          The optional hf_xet helper speeds up HuggingFace downloads. Downloads work without it,
-          over plain HTTP — this is a speed setting, not a requirement.
-        </p>
-
-        {fastDownloads.error && (
-          <Banner variant="danger" className="mb-base">
-            {fastDownloads.error}
-          </Banner>
-        )}
-        {acceleratorError && (
-          <Banner variant="danger" className="mb-base">
-            {acceleratorError}
-          </Banner>
-        )}
-
-        <Stack gap="xs" className="mb-base">
-          <div className="flex items-baseline justify-between gap-md">
-            <span className="text-xs text-text-muted">Status</span>
-            <span className="text-xs text-text-secondary">
-              {FAST_DOWNLOADS_WORDS[fastDownloads.state]}
-            </span>
-          </div>
-          {fastDownloads.provisioned && fastDownloads.builder && (
-            <div className="flex items-baseline justify-between gap-md">
-              <span className="text-xs text-text-muted">Built with</span>
-              <span className="text-xs text-text-secondary font-mono">{fastDownloads.builder}</span>
-            </div>
-          )}
-          {fastDownloads.envDir && (
-            <div className="flex items-baseline justify-between gap-md">
-              <span className="text-xs text-text-muted">Environment</span>
-              <span className="text-xs text-text-secondary font-mono text-right break-all">
-                {fastDownloads.envDir}
-              </span>
-            </div>
-          )}
-        </Stack>
-
-        <Button
-          variant={fastDownloads.provisioned ? 'dangerGhost' : 'secondary'}
-          size="sm"
-          isLoading={togglingAccelerator}
-          disabled={togglingAccelerator}
-          onClick={() => void toggleAccelerator(!fastDownloads.provisioned)}
-        >
-          {fastDownloads.provisioned ? 'Disable accelerator' : 'Enable accelerator'}
-        </Button>
       </section>
     </Stack>
   );

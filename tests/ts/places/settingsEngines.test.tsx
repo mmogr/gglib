@@ -10,9 +10,7 @@
  * with a reason (SU-1); the two rows' installs apart; the row read back
  * after an install that finished while Engines was closed; Repair beside a
  * not-working engine's reason, which reads both rows working after the
- * Visual C++ runtime is installed and runs the install for a reinstall;
- * Faster downloads both
- * ways, and the command where there is no Python.
+ * Visual C++ runtime is installed and runs the install for a reinstall.
  *
  * The setup routes are a fake whose install streams the test drives. Each
  * engine's install lives in a module store that outlives its row, so each
@@ -30,7 +28,6 @@ import type {
   PinState,
   RepairReport,
   RuntimeKind,
-  SetupStatus,
 } from '../../../src/types/setup';
 import type { RenderedApp } from './harness';
 import { appSettings } from '../fixtures/settings';
@@ -45,15 +42,8 @@ interface Stream {
 const fake = vi.hoisted(() => ({
   statuses: { llama: [], stable_diffusion: [] } as Record<string, unknown[]>,
   streams: { llama: [], stable_diffusion: [] } as Record<string, Stream[]>,
-  setup: { fastDownloads: 'off', pythonAvailable: true } as Pick<SetupStatus, 'fastDownloads' | 'pythonAvailable'>,
   uninstalled: [] as string[],
-  enabled: 0,
-  disabled: 0,
-  refuseEnable: null as string | null,
   refuseUninstall: null as string | null,
-  refuseSetupStatus: null as string | null,
-  /** While set, a set up or a turn off waits for it. */
-  hold: null as Promise<void> | null,
   /** The engines a repair was asked for, in order. */
   repaired: [] as string[],
   /** What the daemon's repair does and answers. */
@@ -80,22 +70,6 @@ vi.mock('../../../src/services/transport/api/setup', () => ({
     if (fake.refuseUninstall) throw new Error(fake.refuseUninstall);
     fake.uninstalled.push(kind);
     return { wasInstalled: true, removedPaths: [`/data/.${kind === 'llama' ? 'llama' : 'sd'}`] };
-  }),
-  getSetupStatus: vi.fn(async () => {
-    if (fake.refuseSetupStatus) throw new Error(fake.refuseSetupStatus);
-    return { ...fake.setup };
-  }),
-  enableFastDownloads: vi.fn(async () => {
-    fake.enabled += 1;
-    if (fake.hold) await fake.hold;
-    if (fake.refuseEnable) throw new Error(fake.refuseEnable);
-    fake.setup.fastDownloads = 'on';
-  }),
-  disableFastDownloads: vi.fn(async () => {
-    fake.disabled += 1;
-    if (fake.hold) await fake.hold;
-    fake.setup.fastDownloads = 'off';
-    return { removed: true };
   }),
 }));
 vi.mock('../../../src/services/transport', async (importOriginal) => ({
@@ -207,14 +181,8 @@ beforeEach(async () => {
   vi.resetModules();
   fake.statuses = { llama: [status('llama', 'atPin')], stable_diffusion: [status('stable_diffusion', 'atPin')] };
   fake.streams = { llama: [], stable_diffusion: [] };
-  fake.setup = { fastDownloads: 'off', pythonAvailable: true };
   fake.uninstalled = [];
-  fake.enabled = 0;
-  fake.disabled = 0;
-  fake.refuseEnable = null;
   fake.refuseUninstall = null;
-  fake.refuseSetupStatus = null;
-  fake.hold = null;
   fake.repaired = [];
   fake.repair = null;
   // A fresh load of the whole app, which a busy machine can take a while over.
@@ -664,83 +632,4 @@ describe('the engine rows', () => {
     expect(fake.uninstalled).toEqual([]);
   });
 
-});
-
-describe('Faster downloads', () => {
-  it('sets it up from Off, and reads On back', async () => {
-    renderApp('/settings/engines');
-    const r = await row('Faster downloads');
-    expect((await r.findByText('Off')).closest('[data-kind]')).toHaveAttribute('data-kind', 'off');
-    expect(r.queryByText('gglib config fast-downloads enable')).not.toBeInTheDocument();
-
-    await userEvent.click(r.getByRole('button', { name: 'Set up' }));
-
-    expect((await r.findByText('On')).closest('[data-kind]')).toHaveAttribute('data-kind', 'on');
-    expect(fake.enabled).toBe(1);
-    expect(r.queryByRole('button', { name: 'Set up' })).not.toBeInTheDocument();
-  });
-
-  it('turns it off from ⋯, and reads Off back', async () => {
-    fake.setup.fastDownloads = 'on';
-    renderApp('/settings/engines');
-    const r = await row('Faster downloads');
-    expect(await r.findByText('On')).toBeInTheDocument();
-
-    await userEvent.click(r.getByRole('button', { name: 'More for Faster downloads' }));
-    await userEvent.click(r.getByRole('menuitem', { name: 'Turn off' }));
-
-    expect(await r.findByText('Off')).toBeInTheDocument();
-    expect(fake.disabled).toBe(1);
-    expect(r.getByRole('button', { name: 'Set up' })).toBeInTheDocument();
-  });
-
-  it('says a failed set up in the daemon\'s words, and stays Off', async () => {
-    fake.refuseEnable = 'No Python 3.10+ interpreter was found';
-    renderApp('/settings/engines');
-    const r = await row('Faster downloads');
-    await userEvent.click(await r.findByRole('button', { name: 'Set up' }));
-
-    expect(await r.findByRole('alert')).toHaveTextContent('No Python 3.10+ interpreter was found');
-    expect(r.getByText('Off')).toBeInTheDocument();
-  });
-
-  it('says it is setting up while it does, and offers no Turn off while one is on its way', async () => {
-    let release = () => {};
-    fake.hold = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    renderApp('/settings/engines');
-    const r = await row('Faster downloads');
-    await userEvent.click(await r.findByRole('button', { name: 'Set up' }));
-
-    expect(await r.findByText('Setting up. This can take a minute.')).toBeInTheDocument();
-    expect(r.getByRole('button', { name: 'Set up' })).toBeDisabled();
-    release();
-    expect(await r.findByText('On')).toBeInTheDocument();
-    expect(r.queryByText('Setting up. This can take a minute.')).not.toBeInTheDocument();
-
-    fake.hold = new Promise<void>(() => {});
-    await userEvent.click(r.getByRole('button', { name: 'More for Faster downloads' }));
-    await userEvent.click(r.getByRole('menuitem', { name: 'Turn off' }));
-    await userEvent.click(r.getByRole('button', { name: 'More for Faster downloads' }));
-    expect(r.getByRole('menuitem', { name: 'Turn off' })).toBeDisabled();
-    expect(fake.disabled).toBe(1);
-  });
-
-  it("says a status that could not be read in the daemon's words", async () => {
-    fake.refuseSetupStatus = 'the setup status could not be read';
-    renderApp('/settings/engines');
-    expect(await (await row('Faster downloads')).findByRole('alert')).toHaveTextContent(/^the setup status could not be read$/);
-  });
-
-  it('names the command, with a copy, where there is no Python, and offers no Set up', async () => {
-    fake.setup.pythonAvailable = false;
-    renderApp('/settings/engines');
-    const r = await row('Faster downloads');
-
-    expect(await r.findByText('gglib config fast-downloads enable')).toBeInTheDocument();
-    expect(r.getByText('It needs Python 3.10 or newer. Once that is installed:')).toBeInTheDocument();
-    expect(r.getByRole('button', { name: 'Copy the command' })).toBeInTheDocument();
-    expect(r.queryByRole('button', { name: 'Set up' })).not.toBeInTheDocument();
-  });
 });

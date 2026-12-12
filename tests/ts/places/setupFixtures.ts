@@ -16,7 +16,7 @@ export function engineState(installed: boolean, broken: string | null): EngineSt
   return broken === null ? 'installed' : 'not_working';
 }
 
-/** The setup status of a Mac nothing has run on, the accelerator On. */
+/** The setup status of a Mac nothing has run on. */
 export function setupStatus(overrides: Partial<SetupStatus> = {}): SetupStatus {
   return {
     setupCompleted: false,
@@ -42,8 +42,6 @@ export function setupStatus(overrides: Partial<SetupStatus> = {}): SetupStatus {
       writable: true,
       state: 'absent',
     },
-    pythonAvailable: true,
-    fastDownloads: 'on',
     systemMemory: { totalRamBytes: 48 * GIB, gpuMemoryBytes: 36 * GIB, isUnifiedMemory: true, hasNvidiaGpu: false },
     ...overrides,
   };

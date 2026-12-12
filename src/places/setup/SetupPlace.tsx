@@ -36,7 +36,6 @@ import { EnginesStep } from './EnginesStep';
 import { FirstModelStep } from './FirstModelStep';
 import { ThisMachineStep } from './ThisMachineStep';
 import { useEngines } from './useEngines';
-import { useFastDownloads } from './useFastDownloads';
 import { useFirstModel } from './useFirstModel';
 
 const Column: FC<{ children: React.ReactNode }> = ({ children }) => (
@@ -99,9 +98,8 @@ const Steps: FC<StepsProps> = ({ status, rec, onDone }) => {
   const [step, setStep] = useState(1);
   const [folder, setFolder] = useState(status.modelsDirectory);
   const engines = useEngines();
-  const fast = useFastDownloads(status.fastDownloads, status.pythonAvailable);
   const recommended = rec;
-  const first = useFirstModel(recommended, fast.setUp);
+  const first = useFirstModel(recommended);
   const endpoint = useEndpointActions();
   const facts = useEndpointFacts();
   const library = useModelLibrary();
@@ -171,14 +169,13 @@ const Steps: FC<StepsProps> = ({ status, rec, onDone }) => {
     case 1:
       return <ThisMachineStep status={status} rec={recommended} folder={folder} onFolder={setFolder} onNext={next} />;
     case 2:
-      return <EnginesStep engines={engines} fast={fast} onNext={next} onBack={back} />;
+      return <EnginesStep engines={engines} onNext={next} onBack={back} />;
     case 3:
       return (
         <FirstModelStep
           rec={rec}
           noneReason={status.noSuggestionReason ?? null}
           first={first}
-          preparing={fast.fast === 'setting-up'}
           alreadyDone={had.model === true}
           advance={advanced.includes(3) ? null : next}
           onNext={next}

@@ -59,8 +59,6 @@ vi.mock('../../../src/services/transport/api/setup', () => ({
   getSetupStatus: vi.fn(async () => ({ llamaInstalled: true, llamaCanDownload: true })),
   getRecommendedModel: vi.fn(async () => null),
   getDiagnostics: reads.diagnostics,
-  enableFastDownloads: vi.fn(async () => undefined),
-  disableFastDownloads: vi.fn(async () => ({ removed: true })),
 }));
 vi.mock('../../../src/services/transport/api/proxy', () => ({ getLoopGuardTrips: reads.trips }));
 vi.mock('../../../src/services/clients/benchmark', () => ({ listBenchmarkRuns: reads.runs }));
@@ -641,7 +639,7 @@ describe('the diagnostics place', () => {
       const { user } = renderAt('/diagnostics/system');
       const panel = await screen.findByRole('tabpanel', { name: 'System' });
       await within(panel).findByText('Dependencies');
-      for (const heading of ['Dependencies', 'Acceleration', 'Paths', 'Download accelerator']) {
+      for (const heading of ['Dependencies', 'Acceleration', 'Paths']) {
         expect(within(panel).getByRole('heading', { name: heading })).toBeInTheDocument();
       }
       expect(within(panel).getByText('/models')).toBeInTheDocument();
