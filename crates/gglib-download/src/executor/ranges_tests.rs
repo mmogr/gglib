@@ -554,23 +554,23 @@ async fn a_part_of_wrong_bytes_fails_the_check_after_the_ranges() {
     assert!(!fx.dest.exists());
 }
 
-/// The desktop's 16 connections are 16 at once with a window of 16, 8 MiB
+/// The desktop's 16 connections are 16 at once with a window of 32, 8 MiB
 /// chunks, ranges past 32 MiB left, and a slow chunk asked again after
-/// 2 s; the count is the one passed in, and one, or none, is one
-/// connection.
+/// 2 s; the count is the one passed in and the window twice it, and one,
+/// or none, is one connection.
 #[test]
 fn the_plans_are_the_desktops_and_one_connection() {
     let desktop = RangePlan::for_connections(16);
     assert_eq!(
         (desktop.connections, desktop.chunk_bytes, desktop.window),
-        (16, 8 << 20, 16)
+        (16, 8 << 20, 32)
     );
     assert_eq!(
         (desktop.least_left, desktop.head_after),
         (32 << 20, Duration::from_secs(2))
     );
     let four = RangePlan::for_connections(4);
-    assert_eq!((four.connections, four.window), (4, 4));
+    assert_eq!((four.connections, four.window), (4, 8));
     assert!(RangePlan::for_connections(1).is_one_connection());
     assert!(RangePlan::for_connections(0).is_one_connection());
     assert!(!RangePlan::for_connections(2).is_one_connection());

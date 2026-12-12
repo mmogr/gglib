@@ -67,10 +67,18 @@ impl RangePlan {
         Self::over(1)
     }
 
-    /// `connections` at once, with a window as wide, 8 MiB chunks (measured
-    /// no slower than 64 MiB ones), ranges for a file with more than 32 MiB
-    /// left, and a slow chunk asked again after at least 2 s; one
-    /// connection for one, or none.
+    /// `connections` at once, with a window twice as wide, 8 MiB chunks
+    /// (measured no slower than 64 MiB ones), ranges for a file with more
+    /// than 32 MiB left, and a slow chunk asked again after at least 2 s;
+    /// one connection for one, or none.
+    ///
+    /// A window as wide as the connections leaves them idle behind one slow
+    /// chunk: each finishes its own and has nothing it may start. On
+    /// 2026-12-12, in a Linux container, one 14 GiB file ran at 60 and
+    /// 69 MiB/s with a window of 16 chunks, 86 with 32 and 85 with 64, and
+    /// the front edge stood still for 51 and 72 s of the first two against
+    /// 1 or 2 s of the others. Twice the connections is the least that
+    /// took the idling away.
     pub(crate) const fn for_connections(connections: usize) -> Self {
         Self::over(if connections == 0 { 1 } else { connections })
     }
@@ -79,7 +87,7 @@ impl RangePlan {
         Self {
             connections,
             chunk_bytes: 8 * MIB,
-            window: connections,
+            window: connections * 2,
             least_left: 32 * MIB,
             head_after: Duration::from_secs(2),
         }
