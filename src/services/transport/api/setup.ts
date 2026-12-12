@@ -80,30 +80,12 @@ export async function repairEngine(kind: RuntimeKind): Promise<RepairReport> {
 }
 
 /**
- * Dependency matrix, resolved paths, detected acceleration and accelerator
- * state — `gglib config check-deps`, `paths` and `fast-downloads status` in
- * one request, because the panel reads them together.
+ * Dependency matrix, resolved paths and detected acceleration — `gglib
+ * config check-deps` and `paths` in one request, because the panel reads
+ * them together.
  */
 export async function getDiagnostics(): Promise<Diagnostics> {
   return get<Diagnostics>('/api/config/system/diagnostics');
-}
-
-/**
- * Provision the hf_xet download accelerator.
- *
- * The route is named for its mechanism — it builds the Python environment the
- * accelerator lives in — and this is named for what a person gets. There was a
- * `setupPython` beside it hitting the same path with the same signature, one
- * name per caller; the setup wizard used one and the diagnostics panel the
- * other, and neither knew about the other.
- */
-export async function enableFastDownloads(): Promise<void> {
-  return post<void>('/api/config/system/setup-python');
-}
-
-/** Remove it. Downloads revert to native HTTP — slower, not broken. */
-export async function disableFastDownloads(): Promise<{ removed: boolean }> {
-  return post<{ removed: boolean }>('/api/config/system/disable-fast-downloads');
 }
 
 /**

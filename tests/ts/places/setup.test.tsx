@@ -39,7 +39,6 @@ const api = vi.hoisted(() => ({
   getSetupStatus: vi.fn(async (): Promise<unknown> => ({})),
   getEngineStatus: vi.fn(async (_k: string): Promise<unknown> => ({})),
   streamEngineInstall: vi.fn((_k: string, _e: unknown, _err: unknown, _c?: unknown) => () => {}),
-  enableFastDownloads: vi.fn(async () => {}),
   getRecommendedModel: vi.fn(async (): Promise<unknown> => null),
 }));
 
@@ -349,77 +348,45 @@ describe('setup', () => {
     await waitFor(() => expect(transport.queueDownload).toHaveBeenCalledTimes(2));
   });
 
-  it('sets faster downloads up on Get it, before the download, and not before', async () => {
-    const order: string[] = [];
-    api.enableFastDownloads.mockImplementation(async () => void order.push('fast'));
-    transport.queueDownload.mockImplementation(async () => {
-      order.push('queue');
-      return { id: REC.repo };
-    });
-    const { user } = start(setupStatus({ fastDownloads: 'off', pythonAvailable: true }));
+  it("keeps a Skip pressed while Get it waits on the queue: the queue's late answer turns nothing back", async () => {
+    let answer: (queued: { id: string }) => void = () => {};
+    transport.queueDownload.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const { user } = start();
     await reach(user, 'First model');
-    expect(api.enableFastDownloads).not.toHaveBeenCalled();
+    const first = await step('First model');
+    // Its name gives way to a spinner while the queue answers, so it is held by reference.
+    const getIt = within(first).getByRole('button', { name: 'Get it' });
+    await user.click(getIt);
+    expect(getIt).toBeDisabled();
 
-    await user.click(within(await step('First model')).getByRole('button', { name: 'Get it' }));
-    await waitFor(() => expect(order).toEqual(['fast', 'queue']));
+    await user.click(within(first).getByRole('button', { name: 'Skip' }));
+    const endpoint = await step('Endpoint');
+    await act(async () => answer({ id: REC.repo }));
+    await act(async () => {});
+    expect(endpoint).not.toHaveTextContent('The test runs when');
+    expect(transport.proveProxy).not.toHaveBeenCalled();
+
     await press(user, 'Back');
-    expect(within(await step('Engines')).getByRole('group', { name: 'Faster downloads' })).toHaveTextContent(/^Faster downloadsOn$/);
+    const again = await step('First model');
+    for (const name of ['Choose another', 'Skip', 'Get it']) expect(within(again).getByRole('button', { name })).toBeEnabled();
+    expect(within(again).queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument();
+    expect(within(again).queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('queues the model only once the set-up has landed, saying so meanwhile; a Skip then queues nothing', async () => {
-    let landed: () => void = () => {};
-    api.enableFastDownloads.mockImplementationOnce(() => new Promise<void>((resolve) => (landed = resolve)));
-    const { user } = start(setupStatus({ fastDownloads: 'off', pythonAvailable: true }));
+  it('keeps a Skip pressed while Get it waits on the queue: a late refusal is not said', async () => {
+    let refuse: (err: Error) => void = () => {};
+    transport.queueDownload.mockImplementationOnce(() => new Promise((_resolve, reject) => (refuse = reject)));
+    const { user } = start();
     await reach(user, 'First model');
     const first = await step('First model');
     await user.click(within(first).getByRole('button', { name: 'Get it' }));
-    expect(await within(first).findByText('setting up faster downloads first')).toBeInTheDocument();
-    await act(async () => {});
-    expect(transport.queueDownload).not.toHaveBeenCalled();
-
-    // Skip while pip runs: the choice sticks, and the set-up landing queues nothing.
     await user.click(within(first).getByRole('button', { name: 'Skip' }));
-    expect(await step('Endpoint')).toBeInTheDocument();
-    await act(async () => landed());
+    await step('Endpoint');
+    await act(async () => refuse(new Error('queue full: max 10 downloads')));
     await act(async () => {});
-    expect(transport.queueDownload).not.toHaveBeenCalled();
-    expect(await step('Endpoint')).not.toHaveTextContent('The test runs when');
-  });
-
-  it('queues the model once the set-up lands', async () => {
-    let landed: () => void = () => {};
-    api.enableFastDownloads.mockImplementationOnce(() => new Promise<void>((resolve) => (landed = resolve)));
-    const { user } = start(setupStatus({ fastDownloads: 'off', pythonAvailable: true }));
-    await reach(user, 'First model');
-    await user.click(within(await step('First model')).getByRole('button', { name: 'Get it' }));
-    await act(async () => {});
-    expect(transport.queueDownload).not.toHaveBeenCalled();
-    await act(async () => landed());
-    await waitFor(() => expect(transport.queueDownload).toHaveBeenCalledTimes(1));
-  });
-
-  it("warns of a failed accelerator in the daemon's words and downloads anyway, and Retry sets it up", async () => {
-    api.enableFastDownloads.mockRejectedValueOnce(new Error('pip failed'));
-    const { user } = start(setupStatus({ fastDownloads: 'off', pythonAvailable: true }));
-    await reach(user, 'First model');
-    await user.click(within(await step('First model')).getByRole('button', { name: 'Get it' }));
-    await waitFor(() => expect(transport.queueDownload).toHaveBeenCalledTimes(1));
 
     await press(user, 'Back');
-    const fast = within(await step('Engines')).getByRole('group', { name: 'Faster downloads' });
-    expect(within(fast).getByRole('status')).toHaveTextContent('pip failed');
-    expect(fast).toHaveTextContent('downloads still work');
-    await user.click(within(fast).getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(fast).toHaveTextContent(/^Faster downloadsOn$/));
-    expect(api.enableFastDownloads).toHaveBeenCalledTimes(2);
-  });
-
-  it('sets nothing up on Get it where Python 3 is not there', async () => {
-    const { user } = start(setupStatus({ fastDownloads: 'off', pythonAvailable: false }));
-    await reach(user, 'First model');
-    await user.click(within(await step('First model')).getByRole('button', { name: 'Get it' }));
-    await waitFor(() => expect(transport.queueDownload).toHaveBeenCalledTimes(1));
-    expect(api.enableFastDownloads).not.toHaveBeenCalled();
+    expect(within(await step('First model')).queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('skips the model: Skip goes on, queueing nothing and proving nothing', async () => {
