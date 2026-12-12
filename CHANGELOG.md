@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.41.4-rc.1](https://github.com/mmogr/gglib/compare/v0.41.3-rc.1...v0.41.4-rc.1) (2026-12-12)
+
+
+### What got faster
+
+* **downloads:** fetch a large file as ranges at once, written in order ([#2378](https://github.com/mmogr/gglib/issues/2378)) ([3b1aeac](https://github.com/mmogr/gglib/commit/3b1aeac189ffbe6bbed9fa42ba3a90be9f14ea53))
+* **downloads:** the window is twice the connections, so one slow chunk does not idle the rest ([#2381](https://github.com/mmogr/gglib/issues/2381)) ([395409e](https://github.com/mmogr/gglib/commit/395409ef35d90003a64b6db8e3c5347e29a8f667))
+
+
+### Internal
+
+* **downloads:** a stand-in Hub and CDN for the downloader's tests ([#2374](https://github.com/mmogr/gglib/issues/2374)) ([a4e67c1](https://github.com/mmogr/gglib/commit/a4e67c1a48dc4876bf3563b9525cbae6278be93c))
+* **downloads:** one in-order writer for the .part file ([#2375](https://github.com/mmogr/gglib/issues/2375)) ([8c1089b](https://github.com/mmogr/gglib/commit/8c1089bcae1907c8823a9ad11529a64b10e6be3d))
+* **downloads:** the signed address is asked for once ([#2377](https://github.com/mmogr/gglib/issues/2377)) ([ec70bb5](https://github.com/mmogr/gglib/commit/ec70bb523cb4b0805f80264c96b5360db80def35))
+
 ## [0.41.3-rc.1](https://github.com/mmogr/gglib/compare/v0.41.2-rc.1...v0.41.3-rc.1) (2026-12-06)
 
 
