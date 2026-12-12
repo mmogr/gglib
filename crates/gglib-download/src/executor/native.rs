@@ -693,6 +693,11 @@ pub(super) fn build_client() -> Client {
         // handshake per chunk and per shard.
         .pool_max_idle_per_host(DESKTOP_DOWNLOAD_CONNECTIONS)
         .pool_idle_timeout(std::time::Duration::from_secs(90))
+        // A range per connection. A full build has reqwest's `http2` on
+        // (another crate in the graph asks for it), and the CDN offers
+        // HTTP/2: left to choose, the client carries every range as a
+        // stream of one connection, at one connection's rate.
+        .http1_only()
         .build()
         .expect("default reqwest client builds")
 }
