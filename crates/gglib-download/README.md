@@ -85,6 +85,7 @@ This crate is in the **Infrastructure Layer** — it orchestrates downloads usin
   renderer to display verbatim. The speed is taken from the bytes received
   from the network and the time remaining from the bytes on disk (`meter.rs`):
   the accelerator writes to disk in large steps while the network runs flat,
+  as the built-in downloader's ranges do while a slow chunk holds the rest,
   and a resumed or already-present file is bytes on disk that nobody
   received. Those took no time to arrive, so the time remaining counts them
   as done and leaves them out of its rate. One meter per *download*
@@ -141,7 +142,10 @@ This crate is in the **Infrastructure Layer** — it orchestrates downloads usin
   one.
 - **Native Downloads** — The default path is Rust `reqwest`: a resumable ranged
   GET verified against the object's SHA-256, written to `<dest>.part` and
-  renamed into place only once it checks out. Needs nothing installed.
+  renamed into place only once it checks out. Needs nothing installed. The
+  daemon and the CLI fetch a large file as 16 ranges at once, handed to the
+  writer in order (`executor/ranges.rs`); the phone fetches over one
+  connection.
 - **Optional Acceleration** — `hf_xet` is used for every file when its
   environment is already provisioned, except a forced re-fetch, which goes
   native; it is never provisioned implicitly, and its absence or failure

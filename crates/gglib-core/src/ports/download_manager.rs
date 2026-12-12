@@ -17,6 +17,14 @@ use std::sync::Arc;
 use crate::download::{DownloadError, DownloadId, QueueSnapshot};
 use crate::hub_limit::HubGate;
 
+/// The connections a file is fetched over by the daemon and the CLI.
+///
+/// What was measured, on one line on 2026-12-10: a script outside gglib
+/// asking one signed address on the Hub's CDN for 16 ranges at once was as
+/// fast as the `hf_xet` accelerator, where one connection ran at 13 to
+/// 22 MB/s.
+pub const DESKTOP_DOWNLOAD_CONNECTIONS: usize = 16;
+
 /// Configuration for creating a download manager.
 ///
 /// Contains paths and limits that the download manager needs.
@@ -42,6 +50,10 @@ pub struct DownloadManagerConfig {
     /// manager the gate its Hub client keeps, so a limit either meets
     /// closes it for both.
     pub hub_gate: Arc<HubGate>,
+    /// How many connections a large file is fetched over at once. One, the
+    /// default, fetches it over one connection; the daemon and the CLI ask
+    /// for [`DESKTOP_DOWNLOAD_CONNECTIONS`]. Zero is taken for one.
+    pub download_connections: usize,
 }
 
 impl Default for DownloadManagerConfig {
@@ -51,6 +63,7 @@ impl Default for DownloadManagerConfig {
             max_queue_size: crate::settings::DEFAULT_DOWNLOAD_QUEUE_SIZE,
             hf_token: None,
             hub_gate: Arc::default(),
+            download_connections: 1,
         }
     }
 }
@@ -198,4 +211,16 @@ pub trait DownloadManagerPort: Send + Sync {
     /// Downloads already in queue are not affected, but new downloads
     /// may be rejected if the queue is at capacity.
     async fn set_max_queue_size(&self, size: u32) -> Result<(), DownloadError>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Only a caller that asks for more connections gets them: the phone,
+    /// and anything else built from the default, fetches over one.
+    #[test]
+    fn a_download_manager_fetches_over_one_connection_by_default() {
+        assert_eq!(DownloadManagerConfig::default().download_connections, 1);
+    }
 }

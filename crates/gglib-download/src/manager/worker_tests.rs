@@ -78,6 +78,44 @@ fn a_jobs_file_is_fetched_from_the_repository_it_comes_from() {
     assert_eq!(plan.revision, "main");
 }
 
+/// A job's file is fetched over the connections the manager was built
+/// with.
+#[test]
+fn a_jobs_file_is_fetched_over_the_managers_connections() {
+    let (progress_tx, _) = watch::channel(ProgressUpdate::default());
+    let job = DownloadJob {
+        id: DownloadId::new("owner/repo", Some("Q8_0")),
+        repo: "owner/repo".to_string(),
+        destination: DownloadDestination::plan(
+            std::path::Path::new("/models"),
+            "owner/repo",
+            vec!["model.gguf".to_string()],
+        ),
+        revision: None,
+        cancel: CancellationToken::new(),
+        progress_tx,
+        expected_size: Some(10),
+        upgrade: None,
+    };
+    let deps = WorkerDeps {
+        config: DownloadManagerConfig {
+            download_connections: 7,
+            ..DownloadManagerConfig::default()
+        },
+        hub: Arc::new(FakeHub::default()),
+    };
+
+    let plan = plan_for(
+        &job,
+        "model.gguf",
+        &deps,
+        Arc::new(|_| {}),
+        Arc::new(|_| {}),
+    );
+
+    assert_eq!(plan.connections, 7);
+}
+
 #[test]
 fn test_percent_encode_revision() {
     // Normal alphanumeric revisions pass through

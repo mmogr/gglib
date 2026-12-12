@@ -48,6 +48,21 @@ async fn built_core_downloads_is_present() {
     let _downloads = core.downloads.clone();
 }
 
+/// The connections the config asks for are the built core's, which an
+/// upgrade's download off the queue fetches over.
+#[tokio::test]
+async fn a_built_core_fetches_upgrades_over_the_configs_connections() {
+    let dir = TempDir::new().unwrap();
+    let config = gglib_bootstrap::BootstrapConfig {
+        download_connections: 7,
+        ..minimal_config(&dir)
+    };
+
+    let core = CoreBootstrap::build(config, noop_emitter()).await.unwrap();
+
+    assert_eq!(core.app.download_connections(), 7);
+}
+
 /// A core built over a caller's Hub holds that Hub, and a live library.
 #[tokio::test]
 async fn a_core_built_with_a_hub_holds_that_hub() {

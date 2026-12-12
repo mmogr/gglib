@@ -35,6 +35,7 @@ fn transfer(destination: &Path) -> Transfer<'_> {
         token: Some("a-token"),
         force: true,
         gate: &GATE,
+        connections: 1,
     }
 }
 
@@ -146,6 +147,28 @@ async fn each_file_has_a_plan_from_the_same_transfer() {
             ),
         ]
     );
+}
+
+/// An upgrade's transfer fetches each of its files over the connections it
+/// was built with.
+#[tokio::test]
+async fn each_files_plan_carries_the_transfers_connections() {
+    let files = weights_and_projector();
+    let destination = PathBuf::from("/models/owner/zeta-GGUF");
+    let transfer = Transfer {
+        connections: 7,
+        ..transfer(&destination)
+    };
+    let counts = Mutex::new(Vec::new());
+
+    let fetch_one = |plan: DownloadPlan<'_>| {
+        counts.lock().unwrap().push(plan.connections);
+        async { Ok(()) }
+    };
+    let result = fetch_files(id(), &files, &transfer, None, fetch_one).await;
+
+    assert_eq!(result, Ok(()));
+    assert_eq!(*counts.lock().unwrap(), [7, 7]);
 }
 
 /// With no row to show a note on, a plan has no sink for notes, so the
