@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.42.0-rc.1](https://github.com/mmogr/gglib/compare/v0.41.4-rc.1...v0.42.0-rc.1) (2026-12-12)
+
+
+### ⚠ BREAKING CHANGES
+
+* **downloads:** `gglib config fast-downloads` (with `status`, `enable`, `disable` and `prompt`) is no longer a command, and `GGLIB_FAST_DOWNLOADS` and `GGLIB_PYTHON` are no longer read: gglib fetches a large file as parallel ranges itself, as fast as the accelerator was, with nothing to set up. The daemon routes `POST /api/config/system/setup-python` and `POST /api/config/system/disable-fast-downloads` are gone, and `check-deps` no longer lists `python3`. What the accelerator left behind can be deleted by hand: `.python/gglib-hf-xet` (or `.conda/gglib-hf-xet` on an older install) and `.gglib-runtime/python` in gglib's data folder, and the `.cache/huggingface` folders inside model folders. Hugging Face's own chunk cache, `~/.cache/huggingface/xet`, was filled by the accelerator too and is shared with their other tools.
+
+### Internal
+
+* **daemon:** the daemon no longer sets up Python for downloads ([#2386](https://github.com/mmogr/gglib/issues/2386)) ([4f026d4](https://github.com/mmogr/gglib/commit/4f026d4dd08b3f5c517d3d07752650f5f603f284))
+* **downloads:** the notice callback lives with the downloader's progress types ([#2383](https://github.com/mmogr/gglib/issues/2383)) ([fed2971](https://github.com/mmogr/gglib/commit/fed2971ac8af4d6494dfb4b3b72fa563734d8ad9))
+* **downloads:** the Python download accelerator is gone ([#2387](https://github.com/mmogr/gglib/issues/2387)) ([e2b416e](https://github.com/mmogr/gglib/commit/e2b416e0a40ca20f1d3e21f3584c88f9603a11f7))
+* **gui:** the window no longer offers faster downloads ([#2384](https://github.com/mmogr/gglib/issues/2384)) ([dd70269](https://github.com/mmogr/gglib/commit/dd70269e751121f9084bc6cc4fe17878553dff18))
+
 ## [0.41.4-rc.1](https://github.com/mmogr/gglib/compare/v0.41.3-rc.1...v0.41.4-rc.1) (2026-12-12)
 
 
