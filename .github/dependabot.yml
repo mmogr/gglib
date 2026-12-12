@@ -273,12 +273,10 @@ updates:
         applies-to: security-updates
         patterns: ["*"]
 
-  # The two requirements files: the status card's, and the download
-  # accelerator's, which gglib embeds and installs on a user's machine, so a
-  # change to it is a Rust change and runs the full CI. Dependabot reads any
-  # .txt file whose name holds "requirements".
+  # The status card's requirements file. Dependabot reads any .txt file whose
+  # name holds "requirements".
   - package-ecosystem: pip
-    directories: ["/scripts/status_card", "/crates/gglib-download/scripts"]
+    directories: ["/scripts/status_card"]
     schedule:
       interval: cron
       cronjob: "0 6 * * 5"

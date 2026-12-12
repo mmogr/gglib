@@ -2,7 +2,7 @@
 //!
 //! One connection to the Hub's CDN runs at a fraction of the line. On
 //! 2026-12-10, on one line, a script outside gglib asking one signed
-//! address for 16 ranges at once was as fast as the `hf_xet` accelerator,
+//! address for 16 ranges at once was as fast as Hugging Face's Xet client,
 //! where one connection ran at 13 to 22 MB/s. [`fetch`] asks for the file
 //! left after the part in chunks, over the plan's connections, and hands
 //! each chunk to the one in-order writer once every chunk before it has

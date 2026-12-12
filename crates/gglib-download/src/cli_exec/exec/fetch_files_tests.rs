@@ -10,7 +10,7 @@ use gglib_core::download::DownloadRow;
 use super::*;
 use crate::executor::FileProgress;
 
-const NOTE: &str = "using direct transfer…";
+const NOTE: &str = "connection lost, reconnecting (1 of 3)…";
 
 /// The gate the transfers keep the Hub's rate limit in: never closed here.
 static GATE: std::sync::LazyLock<HubGate> = std::sync::LazyLock::new(HubGate::new);
@@ -171,8 +171,8 @@ async fn each_files_plan_carries_the_transfers_connections() {
     assert_eq!(*counts.lock().unwrap(), [7, 7]);
 }
 
-/// With no row to show a note on, a plan has no sink for notes, so the
-/// accelerator's setup prints them, and it still has one for progress.
+/// With no row to show a note on, a plan has no sink for notes, and it
+/// still has one for progress.
 #[tokio::test]
 async fn with_no_row_a_plan_has_no_sink_for_notes() {
     let files = weights_and_projector();

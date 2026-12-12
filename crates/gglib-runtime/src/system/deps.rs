@@ -19,9 +19,6 @@ pub(super) fn version_of(need: &Need, os: HostOs) -> Option<String> {
         Probe::Line => version_line(name),
         Probe::LineLessV => version_line(name).map(|line| line.trim_start_matches('v').to_owned()),
         Probe::Compiler => compiler_version(name),
-        // `python` is Python 3 on some systems and Python 2 on others; on
-        // Windows either name may be the Store's stand-in, which fails.
-        Probe::Python3 => version_word(name, 1).filter(|version| version.starts_with('3')),
         Probe::PkgConfig => check_pkg_config_lib(name),
         Probe::LibClang => check_libclang(),
     })

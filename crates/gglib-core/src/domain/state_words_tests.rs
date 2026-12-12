@@ -67,11 +67,7 @@ fn a_tool_server_that_errored_is_failed_and_one_gglib_cannot_run_is_not_supporte
 }
 
 #[test]
-fn the_accelerator_is_on_when_provisioned_and_the_folder_says_whether_it_can_be_written() {
-    assert_eq!(FastDownloadsState::of(true), FastDownloadsState::On);
-    assert_eq!(FastDownloadsState::of(false), FastDownloadsState::Off);
-    assert_eq!(FastDownloadsState::On.word(), "On");
-    assert_eq!(FastDownloadsState::Off.to_string(), "Off");
+fn the_folder_says_whether_it_can_be_written() {
     assert_eq!(ModelsDirState::of(false, true), ModelsDirState::Absent);
     assert_eq!(
         ModelsDirState::of(false, false),

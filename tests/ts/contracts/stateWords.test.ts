@@ -17,7 +17,6 @@ import {
   CHOICE_WORDS,
   ENDPOINT_WORDS,
   ENGINE_WORDS,
-  FAST_DOWNLOADS_WORDS,
   FILE_HEALTH_WORDS,
   KEY_WORDS,
   MODELS_DIR_WORDS,
@@ -42,7 +41,6 @@ const WORDS = JSON.parse(rust('contracts/vocabulary/words.json')) as {
   choice: Recorded[];
   engine: Recorded[];
   tool_server: Recorded[];
-  fast_downloads: Recorded[];
   models_dir: Recorded[];
   verdict: Recorded[];
   file_health: Recorded[];
@@ -61,7 +59,6 @@ describe('the state words are the ones the CLI records', () => {
     ['choice', CHOICE_WORDS, WORDS.choice],
     ['engine', ENGINE_WORDS, WORDS.engine],
     ['tool_server', TOOL_SERVER_WORDS, WORDS.tool_server],
-    ['fast_downloads', FAST_DOWNLOADS_WORDS, WORDS.fast_downloads],
     ['models_dir', MODELS_DIR_WORDS, WORDS.models_dir],
     ['verdict', VERDICT_WORDS, WORDS.verdict],
     ['file_health', FILE_HEALTH_WORDS, WORDS.file_health],
@@ -78,7 +75,6 @@ describe('the state words are the ones the CLI records', () => {
       'choice',
       'engine',
       'tool_server',
-      'fast_downloads',
       'models_dir',
       'verdict',
       'file_health',

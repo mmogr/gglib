@@ -42,8 +42,7 @@ daemon.lock
 .venv/
 venv/
 .python/
-# Legacy location of the managed hf_xet environment, still present on installs
-# that predate the rename.
+# Left in a checkout by older gglib builds that kept their data there.
 .conda/
 .gglib-runtime/
 __pycache__/

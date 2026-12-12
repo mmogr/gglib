@@ -1,8 +1,4 @@
 #![doc = include_str!("README.md")]
-pub(crate) mod python_bridge;
-pub(crate) mod python_env;
-mod python_protocol;
-mod python_requirements;
 
 use std::fs;
 use std::future::Future;
@@ -148,10 +144,8 @@ struct Transfer<'a> {
 /// another, handing `rows` the download's row while they are fetched.
 ///
 /// Each file's plan carries the sink the row's bytes are read from. It
-/// carries a sink for notes only when there is a `rows` to show them on.
-/// Without one the plan has none: the accelerator's environment setup then
-/// prints its notes to the console, and a note of the transfer's own is not
-/// shown.
+/// carries a sink for notes only when there is a `rows` to show them on:
+/// without one, a note of the transfer's own is not shown.
 async fn fetch_files<'a, F, Fut>(
     id: DownloadId,
     files: &'a [ResolvedFile],

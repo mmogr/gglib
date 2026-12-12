@@ -1,13 +1,13 @@
 //! Download manager port definition.
 //!
 //! This port defines the public interface for the download subsystem.
-//! It abstracts away all implementation details (Python subprocess,
+//! It abstracts away all implementation details (the HTTP transport,
 //! cancellation tokens, `HuggingFace` client) behind a clean async API.
 //!
 //! # Design
 //!
 //! - Only core download domain types in signatures
-//! - No Python types, `CancellationToken`, or HF types leak through
+//! - No transport types, `CancellationToken`, or HF types leak through
 //! - Consistent with other ports (`HfClientPort`, `McpServerRepository`)
 
 use async_trait::async_trait;
@@ -21,7 +21,7 @@ use crate::hub_limit::HubGate;
 ///
 /// What was measured, on one line on 2026-12-10: a script outside gglib
 /// asking one signed address on the Hub's CDN for 16 ranges at once was as
-/// fast as the `hf_xet` accelerator, where one connection ran at 13 to
+/// fast as Hugging Face's Xet client, where one connection ran at 13 to
 /// 22 MB/s.
 pub const DESKTOP_DOWNLOAD_CONNECTIONS: usize = 16;
 

@@ -9,7 +9,6 @@ mod progress;
 mod ranges;
 mod source;
 
-use std::future::Future;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
@@ -18,10 +17,6 @@ use tokio_util::sync::CancellationToken;
 
 use gglib_core::download::DownloadError;
 use gglib_core::hub_limit::HubGate;
-
-use crate::cli_exec::{
-    FastDownloadRequest, PythonBridgeError, fast_helper_provisioned, run_fast_download,
-};
 
 use native::{NativeError, existing_len};
 
@@ -72,108 +67,15 @@ pub(crate) struct DownloadPlan<'a> {
 /// `url`: the address the Hub the download was resolved on gives for it
 /// (`HfClientPort::file_url`).
 ///
-/// The native Rust path is the default. The `hf_xet` accelerator is used only
-/// when its environment is **already** provisioned on this machine — it is never
-/// built implicitly, because that put a Python toolchain in the way of a new
-/// user's first download. If the accelerator is present but fails, this falls
-/// back to the native path rather than failing the download. A forced fetch
-/// always takes the native path, which keeps the old file until the new one
-/// is in place.
-///
-/// Both transports report to one [`FileCounter`], so the caller sees one
-/// count for the file whichever of them moved its bytes, and sees it reach
-/// the file's size only here, once the file is in place.
+/// A forced fetch keeps the old file until the new one is in place. The
+/// caller sees the file's count reach its size only here, once the file is
+/// in place.
 pub(crate) async fn download_file(plan: &DownloadPlan<'_>, url: &str) -> Result<(), DownloadError> {
-    let accelerator =
-        fast_helper_provisioned().then_some(|progress| run_accelerated(plan, progress));
-    fetch(plan, accelerator, url).await
-}
-
-/// [`download_file`], given the accelerator to try first, when there is one,
-/// and the address the native transport fetches from.
-async fn fetch<A, F>(
-    plan: &DownloadPlan<'_>,
-    accelerator: Option<A>,
-    url: &str,
-) -> Result<(), DownloadError>
-where
-    A: FnOnce(RawCallback) -> F,
-    F: Future<Output = Result<(), PythonBridgeError>>,
-{
     let dest = plan.destination.join(plan.file);
     let counter = Arc::new(FileCounter::new(plan.expected_size, plan.progress.clone()));
-
-    match accelerator {
-        // A forced fetch goes native: the accelerator's Hub client deletes
-        // the file it replaces before the first byte of its replacement.
-        Some(_) if plan.force => {}
-        Some(accelerate) => match accelerate(counter.raw_callback()).await {
-            Ok(()) => {
-                counter.finish(existing_len(&dest));
-                return Ok(());
-            }
-            // A cancelled download is the user's decision, not an accelerator
-            // failure — retrying it natively would be the opposite of what they
-            // asked for.
-            Err(PythonBridgeError::Cancelled) => return Err(DownloadError::Cancelled),
-            Err(e) => {
-                tracing::warn!(
-                    error = %e,
-                    "hf_xet accelerator failed, falling back to the native download path"
-                );
-                notify(
-                    plan,
-                    "accelerated download unavailable, using direct transfer…",
-                );
-                // The native path keeps its own partial file, so the count
-                // of bytes on disk may start again. The notice says why.
-                counter.restart();
-            }
-        },
-        None => suggest_accelerator_once(plan),
-    }
-
     run_native(plan, &dest, url, &counter).await?;
     counter.finish(existing_len(&dest));
     Ok(())
-}
-
-/// One-time (per process) hint that the optional `hf_xet` accelerator exists.
-///
-/// Once per process, not per plan: a sharded model runs one plan per shard,
-/// and repeating the hint on every shard would read as nagging.
-fn suggest_accelerator_once(plan: &DownloadPlan<'_>) {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    static SUGGESTED: AtomicBool = AtomicBool::new(false);
-    if SUGGESTED.swap(true, Ordering::Relaxed) {
-        return;
-    }
-
-    let hint = "using the built-in downloader — `gglib config fast-downloads \
-                enable` turns on the optional hf_xet accelerator";
-    tracing::info!("{hint}");
-    notify(plan, hint);
-}
-
-/// Drive the pre-existing `hf_xet` helper.
-async fn run_accelerated(
-    plan: &DownloadPlan<'_>,
-    progress: RawCallback,
-) -> Result<(), PythonBridgeError> {
-    let request = FastDownloadRequest {
-        repo_id: plan.repo_id,
-        revision: plan.revision,
-        repo_type: "model",
-        destination: plan.destination,
-        file: plan.file,
-        token: plan.token,
-        force: plan.force,
-        progress: Some(progress),
-        notice: plan.notice.clone(),
-        cancel_token: plan.cancel.clone(),
-    };
-
-    run_fast_download(&request).await
 }
 
 /// Fetch the file from `url` over plain HTTPS.
@@ -214,12 +116,6 @@ async fn run_native(
     native::download_gated(http_client(), &request, plan.gate)
         .await
         .map_err(to_download_error)
-}
-
-fn notify(plan: &DownloadPlan<'_>, message: &str) {
-    if let Some(notice) = plan.notice.as_ref() {
-        notice(message);
-    }
 }
 
 /// Map the native path's errors onto the domain error the manager already

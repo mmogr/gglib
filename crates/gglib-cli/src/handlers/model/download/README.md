@@ -86,7 +86,7 @@ This module handles all download-related commands that interact with `HuggingFac
      exits when it empties.
    - Second press → calls `cancel_all()`, which ends each waiting
      download as cancelled, signals the cancel token of the transfer in
-     flight, and waits up to 5 s for in-flight Python helpers to actually
+     flight, and waits up to 5 s for in-flight transfers to actually
      finalize before returning.
 
    The `[a]/[q]` hint bar is created eagerly and registered as the console's
@@ -96,12 +96,10 @@ This module handles all download-related commands that interact with `HuggingFac
 6. What a row says it is doing:
    `Downloading` → `Finalizing…` (gathering HF metadata) →
    `Registering…` (writing model row). The last two keep the line from
-   looking frozen at 100 %. A note from the transfer (e.g.
-   "preparing fast downloader…") stands in for the status until bytes
-   arrive, covering the tens of seconds the fast downloader's Python venv
-   can take to build.
-7. Each file is counted once, whichever transport moves it: the bytes on
-   disk fill the bar. See
+   looking frozen at 100 %. A note from the transfer (e.g. a reconnect
+   after a quiet connection) stands in for the status until bytes arrive
+   again.
+7. Each file is counted once: the bytes on disk fill the bar. See
    [`gglib-download/src/executor/progress.rs`](../../../../../gglib-download/src/executor/progress.rs).
 8. Model registration on completion is handled by the download manager
    (via `ModelRegistrarPort`).

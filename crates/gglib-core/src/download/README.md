@@ -40,8 +40,8 @@ system. No I/O, networking, or runtime dependencies allowed.
   words (its `text`), as `DownloadRowText::of` is for a row.
 - `completion` - Queue run completion tracking types
 - `rate` - `RateEstimator`, the single owner of download speed and ETA math.
-  Decays bytes and elapsed time separately so `hf-xet`'s bursty on-disk writes
-  do not spike the reported rate. Renderers display what it produces and must
+  Decays bytes and elapsed time separately so bursty on-disk writes do not
+  spike the reported rate. Renderers display what it produces and must
   never re-derive a rate from byte deltas.
 - `throttle` - `ProgressThrottle`, the emission rate limiter that runs with
   the estimator. Feed `RateEstimator` every tick; throttle only what you send.

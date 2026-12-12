@@ -56,18 +56,18 @@ const git: DependencyInfo = {
   required: true,
   installHint: 'brew install git',
 };
-const python3: DependencyInfo = {
-  name: 'python3',
+const sd: DependencyInfo = {
+  name: 'stable-diffusion.cpp',
   status: 'missing',
   version: null,
   statusWord: 'not installed',
-  description: 'Optional helper',
+  description: 'Serves image models',
   required: false,
   installHint: null,
 };
 
 const base: Diagnostics = {
-  dependencies: report([cmake, git, python3]),
+  dependencies: report([cmake, git, sd]),
   paths: {
     dataRoot: '/home/u/.local/share/gglib',
     resourceRoot: '/home/u/.local/share/gglib',
@@ -124,7 +124,7 @@ describe('DiagnosticsPanel', () => {
 
   it("shows a row's state in the word the report gives it", async () => {
     render(<DiagnosticsPanel />);
-    // python3 is absent but not needed: "not installed", not "missing".
+    // stable-diffusion.cpp is absent but not needed: "not installed", not "missing".
     expect(await screen.findByText('not installed')).toBeInTheDocument();
     expect(screen.getByText('v3.28.1')).toBeInTheDocument();
   });

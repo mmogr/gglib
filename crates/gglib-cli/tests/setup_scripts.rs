@@ -341,7 +341,6 @@ fn make_setup_runs_its_steps_in_order() {
         ("npm run tauri:bundle", 2),
         ("cp target/release/gglib", 1),
         ("gglib config set models-dir <path>", 1),
-        ("./target/release/gglib config fast-downloads prompt", 1),
         ("Core setup complete", 1),
         ("llama-install-auto", 1),
         ("scripts/install-engine.sh llama", 1),

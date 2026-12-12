@@ -8,9 +8,9 @@ Layer: **infrastructure** · [workspace diagram](../README.md#architecture-overv
 
 Download queue and manager for `HuggingFace` model files.
 
-Transfers run natively over HTTP — resumable and checksum-verified — so a new
-user's first download needs no Python toolchain. The `hf_xet` accelerator is an
-opt-in upgrade that falls back to the native path rather than failing.
+Transfers run natively over HTTP, resumable and checksum-verified, with a
+large file fetched as ranges at once, so downloads are fast with nothing to
+set up.
 
 ## Architecture
 
@@ -31,8 +31,8 @@ This crate is in the **Infrastructure Layer** — it orchestrates downloads usin
 │                                                                                     │
 │  ┌─────────────┐     ┌─────────────┐                                                │
 │  │  resolver/  │     │  cli_exec/  │                                                │
-│  │ Files and   │     │ OPTIONAL    │                                                │
-│  │ shard logic │     │ hf_xet accel│                                                │
+│  │ Files and   │     │ Listing and │                                                │
+│  │ shard logic │     │ upgrade     │                                                │
 │  └─────────────┘     └─────────────┘                                                │
 │                                                                                     │
 └─────────────────────────────────────────────────────────────────────────────────────┘
@@ -57,11 +57,10 @@ This crate is in the **Infrastructure Layer** — it orchestrates downloads usin
   latest downloads ended
 - **`resolver/`** — Which files a quantization is, and whether its weights
   are sharded
-- **`executor/`** — The download backends: `native.rs` (default, `reqwest`) and
-  the dispatch that picks between it and the optional accelerator
-- **`cli_exec/`** — The optional `hf_xet` Python subprocess accelerator, and
-  what `gglib model` runs off the queue: the quantization listing, the update
-  check and the upgrade's download
+- **`executor/`** — The download transport: `native.rs` (`reqwest`) and the
+  ranges it fetches a large file as
+- **`cli_exec/`** — What `gglib model` runs off the queue: the quantization
+  listing, the update check and the upgrade's download
 - **`manager/`** — High-level download manager facade
 - **`solo.rs`** — One download fetched without the queue (`model upgrade`),
   as the row the queue would show for it
@@ -84,10 +83,9 @@ This crate is in the **Infrastructure Layer** — it orchestrates downloads usin
   `gglib_core::download::RateEstimator`, and carried on the row for every
   renderer to display verbatim. The speed is taken from the bytes received
   from the network and the time remaining from the bytes on disk (`meter.rs`):
-  the accelerator writes to disk in large steps while the network runs flat,
-  as the built-in downloader's ranges do while a slow chunk holds the rest,
-  and a resumed or already-present file is bytes on disk that nobody
-  received. Those took no time to arrive, so the time remaining counts them
+  the ranges write to disk in large steps while a slow chunk holds the rest
+  and the network runs flat, and a resumed or already-present file is bytes
+  on disk that nobody received. Those took no time to arrive, so the time remaining counts them
   as done and leaves them out of its rate. One meter per *download*
   (`manager/meter.rs`), so the reported speed is continuous from its first
   file to its last. Renderers must
@@ -140,18 +138,13 @@ This crate is in the **Infrastructure Layer** — it orchestrates downloads usin
   handed to the registrar apart and linked by the check a hand-made link
   passes. A companion is never counted as a shard, and a repair never deletes
   one.
-- **Native Downloads** — The default path is Rust `reqwest`: a resumable ranged
-  GET verified against the object's SHA-256, written to `<dest>.part` and
-  renamed into place only once it checks out. Needs nothing installed. The
+- **Native Downloads** — Every file is fetched with Rust `reqwest`: a resumable
+  ranged GET verified against the object's SHA-256, written to `<dest>.part`
+  and renamed into place only once it checks out. Needs nothing installed. The
   daemon and the CLI fetch a large file as 16 ranges at once, handed to the
   writer in order (`executor/ranges.rs`); the phone fetches over one
-  connection.
-- **Optional Acceleration** — `hf_xet` is used for every file when its
-  environment is already provisioned, except a forced re-fetch, which goes
-  native; it is never provisioned implicitly, and its absence or failure
-  falls back to the native path. Either way each file
-  has one count (`executor/progress.rs`): bytes on disk for the bar, and bytes
-  off the network apart from them.
+  connection. Each file has one count (`executor/progress.rs`): bytes on disk
+  for the bar, and bytes off the network apart from them.
 - **The Models Directory, Asked as a Download Starts** — A download goes
   under the models directory `gglib_core::paths::resolve_models_dir` answers
   as its first file starts (`manager/paths.rs`), and every file of it goes
@@ -167,8 +160,8 @@ This crate is in the **Infrastructure Layer** — it orchestrates downloads usin
 - **Bounded Drain on Cancel** — `cancel_all()` ends each waiting download as
   cancelled, tells the transfer in flight to stop, and
   then waits up to 5 s for in-flight jobs to finalize before returning,
-  so callers (CLI, Tauri, Axum) don't exit while in-flight transfers (or an
-  accelerator subprocess) are still cleaning up.
+  so callers (CLI, Tauri, Axum) don't exit while in-flight transfers are
+  still cleaning up.
 
 ## Usage
 
@@ -197,6 +190,6 @@ let snapshot = manager.get_queue_snapshot().await?;
 
 1. **Async Queue** — Downloads run in background with status polling/events
 2. **HF Client Injection** — The manager takes `gglib-core`'s `HfClientPort`, so tests hand it a fake Hub (`test_hub.rs`); `gglib-hf` is named directly only in `cli_exec/`
-3. **Native by Default** — Rust HTTP always works; `hf_xet` is an opt-in accelerator layered on top, never a prerequisite
+3. **Native Only** — Rust HTTP needs nothing installed, so a first download has no prerequisite
 4. **Event-Driven** — Progress updates via `AppEventEmitter` for UI decoupling
 5. **Automatic Registration** — `ModelRegistrarPort` injected for seamless database integration on download completion

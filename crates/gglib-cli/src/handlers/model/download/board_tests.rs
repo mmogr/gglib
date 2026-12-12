@@ -161,13 +161,13 @@ fn a_bar_is_made_of_the_rows_text() {
 
     let noted = RowFacts {
         phase: DownloadPhase::Downloading,
-        notice: Some("using direct transfer…"),
+        notice: Some("connection lost, reconnecting (1 of 3)…"),
         ..RowFacts::waiting(&id, 1, None, None)
     };
     let noted = bar_parts(&row(&noted));
     assert_eq!(noted.position, 0, "no size, so an empty bar");
     assert_eq!(
-        noted.message, "using direct transfer… · 0 B",
+        noted.message, "connection lost, reconnecting (1 of 3)… · 0 B",
         "a note stands in for the speed and the time remaining"
     );
 

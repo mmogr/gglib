@@ -83,8 +83,9 @@ fn a_cache_hit_moves_bytes_but_not_the_speed() {
     assert_eq!(reading.speed_bps, None);
 }
 
-/// The accelerator as it was observed: the network steady, and the file
-/// growing by 700 MiB every 13 seconds. The speed shown is the network's.
+/// The network steady, and the file growing by 700 MiB every 13 seconds, as
+/// a transport that writes in large steps shows it. The speed shown is the
+/// network's.
 #[test]
 fn speed_from_wire_eta_from_bytes() {
     // 13 seconds are 52 ticks.
@@ -180,10 +181,14 @@ fn a_notice_is_read_until_its_file_is_done() {
     let start = Instant::now();
     let mut meter = GroupMeter::new(Some(300), false, start);
 
-    meter.observe(at(0, 0, 100), Some("using direct transfer…"), start);
+    meter.observe(
+        at(0, 0, 100),
+        Some("connection lost, reconnecting (1 of 3)…"),
+        start,
+    );
     assert_eq!(
         meter.reading().notice.as_deref(),
-        Some("using direct transfer…")
+        Some("connection lost, reconnecting (1 of 3)…")
     );
 
     meter.observe(at(10, 10, 100), None, start + TICK);

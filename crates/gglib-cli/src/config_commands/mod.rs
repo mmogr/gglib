@@ -87,11 +87,6 @@ pub enum ConfigCommand {
     },
     /// Check what this gglib needs, and what building gglib or an engine from source needs
     CheckDeps,
-    /// Enable or inspect the optional `hf_xet` download accelerator
-    FastDownloads {
-        #[command(subcommand)]
-        command: Option<FastDownloadsCommand>,
-    },
     /// Show resolved paths for all gglib directories, and every gglib on PATH and the desktop app
     Paths,
     /// Put the folder that holds this gglib on the user's own PATH, or take
@@ -116,27 +111,6 @@ pub enum PathEntryCommand {
     /// Take every entry naming it off the user's own PATH
     #[command(hide = true)]
     Remove,
-}
-
-/// Fast-download accelerator command variants.
-///
-/// The accelerator is a Python environment gglib builds and owns under its own
-/// data directory. It does not require, and is not affected by, whichever
-/// Python or environment manager the user works with elsewhere.
-#[derive(Subcommand)]
-pub enum FastDownloadsCommand {
-    /// Show whether the accelerator is provisioned, and where (default)
-    Status,
-    /// Build the accelerator's environment
-    Enable {
-        /// Use this Python interpreter instead of searching for one
-        #[arg(long, value_name = "PATH")]
-        python: Option<String>,
-    },
-    /// Remove the accelerator's environment; downloads revert to native HTTP
-    Disable,
-    /// Offer to enable it, interactively. Skips silently without a terminal
-    Prompt,
 }
 
 /// Inference profile command variants.
