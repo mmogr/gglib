@@ -674,5 +674,4 @@ const DIAGNOSTICS = {
     modelsSource: 'default',
   },
   acceleration: { detected: 'Metal', detectionError: null },
-  fastDownloads: { provisioned: false, envDir: null, legacyPath: false, builder: null, availableBuilder: 'uv', error: null, state: 'off' },
 };

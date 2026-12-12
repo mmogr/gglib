@@ -78,15 +78,6 @@ const base: Diagnostics = {
     modelsSource: 'envVar',
   },
   acceleration: { detected: 'Metal', detectionError: null },
-  fastDownloads: {
-    provisioned: false,
-    envDir: '/home/u/.local/share/gglib/py',
-    legacyPath: false,
-    builder: null,
-    availableBuilder: 'uv',
-    error: null,
-    state: 'off',
-  },
 };
 
 const mockGet = vi.mocked(getDiagnostics);
