@@ -226,6 +226,50 @@ async fn no_chunk_beyond_the_window_is_asked_while_the_head_is_held() {
     assert!(ranges[again..].iter().any(beyond), "{ranges:?}");
 }
 
+/// A window wider than the connections: while the chunk the writer waits
+/// on is held, a connection that finishes its chunk starts the next, as far
+/// as the window and no further. With two connections and a window of
+/// four, the first four requests are for chunks 0 to 3, and none is for a
+/// chunk past them before the held chunk's second request.
+#[tokio::test]
+async fn a_freed_connection_goes_on_to_the_windows_end_while_the_head_is_held() {
+    let file = body_of(LEN);
+    let held = Rule::chunk(0, CHUNK, Fault::Stall { after: 1000 }).first(1);
+    let pair = HubPair::start(file.clone(), with_faults(vec![held])).await;
+    let url = pair.resolve_url();
+    let fx = Fixture::new();
+    let req = NativeDownload {
+        ranges: RangePlan {
+            connections: 2,
+            window: 4,
+            ..plan()
+        },
+        ..ranged(&url, &fx, Some(LEN))
+    };
+
+    run(&req)
+        .await
+        .expect("the file arrives after the reconnect");
+
+    assert_eq!(std::fs::read(&fx.dest).unwrap(), file);
+    let ranges: Vec<String> = pair.cdn_ranges().into_iter().flatten().collect();
+    let again = ranges
+        .iter()
+        .enumerate()
+        .filter(|(_, range)| first_byte(range) == 0)
+        .nth(1)
+        .expect("the head is asked again after its connection goes quiet")
+        .0;
+    // The first pass can ask for nothing else until the held chunk's quiet
+    // time is up, so the first four requests are all its own. The second
+    // pass's arrive in no set order.
+    let mut first: Vec<usize> = ranges[..4].iter().map(|r| first_byte(r)).collect();
+    first.sort_unstable();
+    assert_eq!(first, [0, CHUNK, 2 * CHUNK, 3 * CHUNK], "{ranges:?}");
+    let beyond = |range: &String| first_byte(range) >= 4 * CHUNK;
+    assert!(!ranges[..again].iter().any(beyond), "{ranges:?}");
+}
+
 /// The chunk the writer waits on, slow while every other is in, is asked
 /// for once more on another connection; the first to finish is kept, and
 /// no reconnect is counted.
