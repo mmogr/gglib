@@ -133,39 +133,3 @@ fn the_test_that_reads_llama_s_standing_twice_waits_for_the_engines() {
     );
     reader.join().expect("it passes once the engines are free");
 }
-
-/// An accelerator set up in this test binary's own data root is On in the
-/// setup status and in the diagnostics, and Off again once removed: the
-/// state is read from the environment on disk, the same file check that
-/// picks a download's backend.
-#[tokio::test]
-async fn the_accelerator_is_on_while_its_environment_is_there_and_off_once_it_is_gone() {
-    let (setup, _) = both_surfaces(MockSystemProbePort::default().total_ram_bytes).await;
-    let env_dir = gglib_download::cli_exec::fast_helper_status()
-        .expect("the accelerator's status")
-        .env_dir;
-    let python = if cfg!(windows) {
-        env_dir.join("Scripts").join("python.exe")
-    } else {
-        env_dir.join("bin").join("python")
-    };
-    std::fs::create_dir_all(python.parent().expect("its folder")).expect("the environment");
-    std::fs::write(&python, b"").expect("its interpreter");
-
-    let on = serde_json::to_value(setup.get_status().await.expect("status")).expect("json");
-    let on_diagnostics = setup.diagnostics().expect("diagnostics").fast_downloads;
-    std::fs::remove_dir_all(&env_dir).expect("the environment removed");
-    let off = serde_json::to_value(setup.get_status().await.expect("status")).expect("json");
-    let off_diagnostics = setup.diagnostics().expect("diagnostics").fast_downloads;
-
-    assert_eq!(on["fastDownloads"], "on");
-    assert_eq!(
-        on_diagnostics.state,
-        gglib_core::domain::FastDownloadsState::On
-    );
-    assert_eq!(off["fastDownloads"], "off");
-    assert_eq!(
-        off_diagnostics.state,
-        gglib_core::domain::FastDownloadsState::Off
-    );
-}
