@@ -22,18 +22,17 @@ const fn at(bytes: u64, wire: u64) -> FileProgress {
 fn a_notice_clears_on_the_next_advance() {
     let mut update = ProgressUpdate::default();
     update.advance(at(500, 500));
-    update.notice = Some("using direct transfer…".to_string());
+    update.note("no data for 30s, reconnecting (1 of 3)…");
 
-    // The restart the notice announced, then a reading with nothing new.
-    update.advance(at(0, 500));
-    update.advance(at(0, 500));
+    // A reading with nothing new.
+    update.advance(at(500, 500));
     assert!(update.notice.is_some(), "nothing has arrived yet");
 
-    update.advance(at(0, 600));
+    update.advance(at(500, 600));
     assert_eq!(update.notice, None, "network bytes are progress");
 
-    update.notice = Some("again".to_string());
-    update.advance(at(10, 600));
+    update.note("connection lost, reconnecting (1 of 3)…");
+    update.advance(at(510, 600));
     assert_eq!(update.notice, None, "and so are bytes on disk");
 }
 

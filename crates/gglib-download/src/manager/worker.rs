@@ -81,9 +81,8 @@ impl ProgressUpdate {
     /// Take the file's latest progress.
     ///
     /// A notice is dropped once bytes arrive again, on disk or off the
-    /// network: it stood in for progress, and now there is some. A count
-    /// that falls is the announced restart, so the notice that announced it
-    /// stays.
+    /// network: it stood in for progress, and now there is some. A reading
+    /// with nothing new keeps it.
     pub(crate) fn advance(&mut self, progress: FileProgress) {
         if progress.bytes > self.progress.bytes || progress.wire > self.progress.wire {
             self.notice = None;

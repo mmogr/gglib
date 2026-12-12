@@ -49,12 +49,13 @@ impl Meter {
 
         // Whatever is on disk beyond what the file has received was found
         // there. It comes off both ends of the count, so the bytes left stay
-        // `total - bytes` while the rate sees only bytes that took time. The
-        // `min` is for a count that falls: a restart cannot have found more
-        // than is there now.
-        self.found = self.found.max(bytes.saturating_sub(wire)).min(bytes);
-        self.remaining
-            .record(bytes - self.found, total.saturating_sub(self.found), now);
+        // `total - bytes` while the rate sees only bytes that took time.
+        self.found = self.found.max(bytes.saturating_sub(wire));
+        self.remaining.record(
+            bytes.saturating_sub(self.found),
+            total.saturating_sub(self.found),
+            now,
+        );
     }
 
     /// Bytes per second off the network, once there is enough to go on.
@@ -134,21 +135,6 @@ mod tests {
         meter.record(0, first, total, start + TICK);
 
         let bytes = transfer(&mut meter, start, 2, 60, (first, 0, total));
-
-        assert_time_remaining(&meter, bytes, total);
-    }
-
-    /// A count of bytes on disk that falls takes what was found down with
-    /// it, and the time remaining stays on what is left.
-    #[test]
-    fn a_restart_keeps_the_time_remaining_on_what_is_left() {
-        let total = 40 * GIB;
-        let start = Instant::now();
-        let mut meter = Meter::new(start);
-        meter.record(0, 0, 0, start);
-        transfer(&mut meter, start, 1, 60, (0, 20 * GIB, total));
-
-        let bytes = transfer(&mut meter, start, 61, 120, (0, GIB, total));
 
         assert_time_remaining(&meter, bytes, total);
     }

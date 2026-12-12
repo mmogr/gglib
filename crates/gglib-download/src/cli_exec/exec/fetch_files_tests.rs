@@ -10,7 +10,7 @@ use gglib_core::download::DownloadRow;
 use super::*;
 use crate::executor::FileProgress;
 
-const NOTE: &str = "using direct transfer…";
+const NOTE: &str = "connection lost, reconnecting (1 of 3)…";
 
 /// The gate the transfers keep the Hub's rate limit in: never closed here.
 static GATE: std::sync::LazyLock<HubGate> = std::sync::LazyLock::new(HubGate::new);

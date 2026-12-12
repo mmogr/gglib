@@ -181,10 +181,14 @@ fn a_notice_is_read_until_its_file_is_done() {
     let start = Instant::now();
     let mut meter = GroupMeter::new(Some(300), false, start);
 
-    meter.observe(at(0, 0, 100), Some("using direct transfer…"), start);
+    meter.observe(
+        at(0, 0, 100),
+        Some("connection lost, reconnecting (1 of 3)…"),
+        start,
+    );
     assert_eq!(
         meter.reading().notice.as_deref(),
-        Some("using direct transfer…")
+        Some("connection lost, reconnecting (1 of 3)…")
     );
 
     meter.observe(at(10, 10, 100), None, start + TICK);
