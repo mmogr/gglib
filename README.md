@@ -349,8 +349,7 @@ release instead: it switches the checkout to the `stable` branch, runs the
 same setup there, and switches back.
 
 `make setup` installs both engines at their pinned releases, llama.cpp for
-chat and the image runtime that draws pictures, and offers faster downloads
-as an optional extra. It goes on without the image runtime if that install
+chat and the image runtime that draws pictures. It goes on without the image runtime if that install
 fails: chat models need only llama.cpp. A build from source keeps its library
 in the same per-user folder as an installed gglib;
 [CONTRIBUTING](CONTRIBUTING.md#your-data-while-developing) says how to keep a

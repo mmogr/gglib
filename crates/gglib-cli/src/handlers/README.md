@@ -46,7 +46,7 @@ handlers were grouped.
 |------|--------|
 | `model/` | `gglib model …` — add, list, inspect, explain, remove, update, retag, capabilities, verify and repair (`verification.rs`), and `download/` |
 | `inference/` | `serve`, `proxy`, `chat`, and `agent_question` (`gglib q`) |
-| `config/` | `gglib config …` — `settings/`, `paths.rs`, `llama*.rs`, `sd.rs`, `engine.rs`, `check_deps/`, `fast_downloads.rs` |
+| `config/` | `gglib config …` — `settings/`, `paths.rs`, `llama*.rs`, `sd.rs`, `engine.rs`, `check_deps/` |
 | `agent_chat/` | The interactive agent REPL behind `gglib chat` |
 | `daemon/` | `gglib daemon run / status / stop` |
 | `up/` | `gglib up` — the one-command setup path |

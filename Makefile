@@ -2,7 +2,7 @@
 # them, so `make test` and `make setup` were one stray directory away from
 # being skipped as up-to-date.
 .PHONY: help setup setup-stable install uninstall build build-dev build-gui build-all build-tauri icons \
-        test test-helper check ios-check phone-llama engine-llama-test engine-llama-clippy \
+        test check ios-check phone-llama engine-llama-test engine-llama-clippy \
         fmt lint doc doc-check readmes dev pre-commit release \
         lint-web typecheck-web deadcode-web test-web boundaries unused-deps enforce \
         adr-readings record-upstream record-upstream-inproc bindings bindings-check \
@@ -171,22 +171,6 @@ test: ## Run Rust tests
 		[ "$$n" -ge 1024 ] || echo "The open-file limit is $$n and can go no higher here; if tests fail with \"Too many open files\", raise the hard limit."; \
 	fi; \
 	$(CARGO) test
-
-# The download accelerator's helper is Python, so `cargo test` does not run
-# it. Its tests need a venv holding the packages of hf_xet_requirements.txt,
-# which CI builds on every run and a machine has only if someone built it:
-#   python3 -m venv target/helper-venv
-#   target/helper-venv/bin/pip install -r crates/gglib-download/scripts/hf_xet_requirements.txt
-# Without one this says so and passes, and it is not part of `pre-commit`.
-HELPER_VENV ?= target/helper-venv
-HELPER_DIR := crates/gglib-download/scripts
-
-test-helper: ## Run the download helper's Python tests, if its venv is there
-	@if [ -x "$(HELPER_VENV)/bin/python" ]; then \
-		cd $(HELPER_DIR) && "$(abspath $(HELPER_VENV))/bin/python" -m unittest test_hf_xet_downloader; \
-	else \
-		echo "⚠ no venv at $(HELPER_VENV): skipping the download helper's tests (see the Makefile for how to build one)"; \
-	fi
 
 # Check code without building
 check: ## Check Rust code without building
@@ -811,10 +795,6 @@ build-tauri: ## Build Tauri desktop app
 # image runtime comes after it, and a failure there is said and skipped.
 setup: check-deps build-tauri install ## Full setup (check deps + build + install)
 	@echo "Models download to $$(./target/release/gglib config paths | sed -n 's/^models_dir = //p'); change that with: gglib config set models-dir <path>"
-	@# Optional accelerator. The command already refuses to fail — it skips
-	@# without a terminal and reports a failed provision as a skipped step —
-	@# but setup must not break over an optional extra, so belt and braces.
-	@./target/release/gglib config fast-downloads prompt || true
 	@echo "✓ Core setup complete!"
 	@$(MAKE) llama-install-auto
 	@scripts/install-engine.sh sd || echo "○ The image runtime was not installed or updated; chat models work without it. Retry with: make sd-install"

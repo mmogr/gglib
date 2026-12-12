@@ -72,8 +72,8 @@ pub(crate) struct DownloadJob {
 pub(crate) struct ProgressUpdate {
     /// How far the job's file has got.
     pub progress: FileProgress,
-    /// A note standing in for progress while there is none to show, e.g. the
-    /// accelerator's environment being prepared.
+    /// A note standing in for progress while there is none to show, e.g. a
+    /// reconnect after a quiet connection.
     pub notice: Option<String>,
 }
 
@@ -212,9 +212,9 @@ async fn execute_download(job: &DownloadJob, deps: &WorkerDeps) -> Result<(), Do
         });
 
     // Notice callback: a transient note that carries no byte progress of its
-    // own — e.g. the accelerator being unavailable and the transfer falling
-    // back. It rides the watch channel beside the progress, and is shown on
-    // the download's row until bytes arrive again.
+    // own — e.g. a reconnect after a quiet connection. It rides the watch
+    // channel beside the progress, and is shown on the download's row until
+    // bytes arrive again.
     let notice_tx = job.progress_tx.clone();
     let notice_callback: crate::executor::NoticeCallback = Arc::new(move |message: &str| {
         notice_tx.send_modify(|state| state.note(message));

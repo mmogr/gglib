@@ -93,14 +93,13 @@ fn check_deps_prints_the_tools_every_system_lists_under_what_each_is_for() {
         .with_tool(
             "cmake",
             "cmake version 3.28.1\n\nCMake suite maintained and supported by Kitware (kitware.com/cmake).",
-        )
-        .with_tool("python3", "Python 3.12.1");
+        );
     let machine = with_npm(machine, behind.path(), "10.9.0");
 
     let out = check_deps(&machine.path());
 
     let calls = machine.calls();
-    for tool in ["cargo", "git", "cmake", "g++", "python3"] {
+    for tool in ["cargo", "git", "cmake", "g++"] {
         assert!(
             calls.contains(&format!("{tool} --version")),
             "{tool} is asked its version: {calls:?}"
@@ -132,12 +131,6 @@ fn check_deps_prints_the_tools_every_system_lists_under_what_each_is_for() {
     );
     assert!(
         stdout.contains("*C++ compiler         ✓ v18.1.3       Compiles an engine"),
-        "{explain}"
-    );
-    assert!(
-        stdout.contains(
-            " python3              ✓ v3.12.1       Turns on the optional hf_xet download accelerator"
-        ),
         "{explain}"
     );
 }
@@ -175,13 +168,12 @@ fn check_deps_prints_each_tool_under_what_it_is_for() {
         .with(
             "cmake",
             "echo 'cmake version 3.28.1'; echo; echo 'CMake suite maintained and supported by Kitware (kitware.com/cmake).'",
-        )
-        .with_tool("python3", "Python 3.12.1");
+        );
 
     let out = check_deps(&machine.path());
 
     let calls = machine.calls();
-    for tool in ["cargo", "git", "cmake", "g++", "python3"] {
+    for tool in ["cargo", "git", "cmake", "g++"] {
         assert!(
             calls.contains(&format!("{tool} --version")),
             "{tool} is asked its version: {calls:?}"
@@ -213,12 +205,6 @@ fn check_deps_prints_each_tool_under_what_it_is_for() {
             "*pkg-config           ✓ v0.29.2       Finds the system libraries an engine links",
             "*libssl-dev           ✓ v3.0.13       llama.cpp's HTTPS support (development files)",
         ],
-        "{explain}"
-    );
-    assert!(
-        stdout.contains(
-            " python3              ✓ v3.12.1       Turns on the optional hf_xet download accelerator"
-        ),
         "{explain}"
     );
 }

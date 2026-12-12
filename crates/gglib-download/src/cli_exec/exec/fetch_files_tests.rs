@@ -171,8 +171,8 @@ async fn each_files_plan_carries_the_transfers_connections() {
     assert_eq!(*counts.lock().unwrap(), [7, 7]);
 }
 
-/// With no row to show a note on, a plan has no sink for notes, so the
-/// accelerator's setup prints them, and it still has one for progress.
+/// With no row to show a note on, a plan has no sink for notes, and it
+/// still has one for progress.
 #[tokio::test]
 async fn with_no_row_a_plan_has_no_sink_for_notes() {
     let files = weights_and_projector();

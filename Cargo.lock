@@ -2744,16 +2744,13 @@ dependencies = [
  "async-trait",
  "bytes",
  "chrono",
- "dirs 6.0.0",
  "futures-util",
  "gglib-core",
  "gglib-hf",
  "gglib-test-http",
- "gglib-test-proc",
  "indexmap 2.14.2",
  "reqwest",
  "serde",
- "serde_json",
  "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
@@ -2761,7 +2758,6 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
- "which",
 ]
 
 [[package]]
@@ -10121,15 +10117,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "998d2c24ec099a87daf9467808859f9d82b61f1d9c9701251aea037f514eae0e"
 dependencies = [
  "nom",
-]
-
-[[package]]
-name = "which"
-version = "8.0.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "02dcfab1bfc27ac683a5d3575510a6790986484b7ff56ccfc0aece0ec490f7db"
-dependencies = [
- "libc",
 ]
 
 [[package]]

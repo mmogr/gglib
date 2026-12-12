@@ -153,7 +153,6 @@ This crate is in the **Adapter Layer** — it wires together all infrastructure 
 | `config sd status` | Show whether `sd-server` is installed, as a download or a source build, with its release, platform, commit and path, and where it stands against the pinned release |
 | `config sd uninstall [--yes]` | Remove what the image runtime's install put in `.sd/`, and say what was removed; refused while the daemon runs an image model |
 | `config check-deps` | Check the system dependencies gglib needs to build, with install commands for any missing |
-| `config fast-downloads [status\|enable\|disable\|prompt]` | Show, build or remove the optional `hf_xet` download accelerator's environment, or offer to build it |
 | `completions <shell>` | Print a shell completion script to stdout |
 
 ### Shell Completions

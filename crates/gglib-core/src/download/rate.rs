@@ -10,9 +10,9 @@
 //!
 //! # Why not an exponentially weighted average of instantaneous rates?
 //!
-//! Progress arrives in bursts. On the `hf-xet` fast path the bytes on disk rise
-//! in large steps, as the chunk cache flushes, even while the network rate is
-//! perfectly flat. Dividing a burst by the short interval it landed in yields an
+//! Progress arrives in bursts. When a file is fetched as ranges the bytes on
+//! disk rise in large steps, as a slow chunk lands and the ones held behind it
+//! are written, even while the network rate is perfectly flat. Dividing a burst by the short interval it landed in yields an
 //! enormous instantaneous rate, and a running average of those still spikes.
 //!
 //! Instead this decays *bytes* and *elapsed time* separately and reports their
@@ -60,7 +60,7 @@ use std::time::Instant;
 /// Time constant for the rate average.
 ///
 /// The reported rate reflects roughly the last `RATE_TAU` seconds of transfer.
-/// This has to be long: `hf-xet` can flush to disk only every couple of
+/// This has to be long: the bytes on disk can land only every couple of
 /// seconds, and the residual ripple for a burst arriving every `P` seconds is
 /// approximately `±P / (2 * RATE_TAU)`. At 15s a 2-second burst period ripples
 /// by under 7%, which reads as steady; at 5s the same input ripples by 20%,
@@ -288,7 +288,7 @@ mod tests {
     #[test]
     fn bursty_input_reads_as_steady() {
         // All bytes for a 2s window land in a single 250ms tick — the shape of
-        // hf-xet's bytes on disk when the chunk cache flushes.
+        // bytes on disk written in large steps.
         // The mean is 50 MB/s and the display must not swing around it.
         let start = Instant::now();
         let mut est = RateEstimator::new(start);
@@ -599,8 +599,8 @@ mod tests {
 
     #[test]
     fn a_file_written_in_steps_is_not_timed_by_its_first_step() {
-        // The accelerator as the meter sees it: 700 MiB on disk every 13
-        // seconds, which is 52 ticks, toward a hundred such steps.
+        // A file written in large steps: 700 MiB on disk every 13 seconds,
+        // which is 52 ticks, toward a hundred such steps.
         let step = 700 * 1024 * 1024_u64;
         let start = Instant::now();
         let mut est = RateEstimator::new(start);

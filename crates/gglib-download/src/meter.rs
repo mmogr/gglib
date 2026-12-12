@@ -5,11 +5,10 @@
 //! received. How long it has left is a question about the file, so the time
 //! remaining is taken from the bytes on disk and the size.
 //!
-//! The bytes on disk are no measure of speed. The accelerator writes them in
-//! steps of hundreds of megabytes while the network runs flat, the built-in
-//! downloader's ranges in steps of whole chunks while a slow one holds the
-//! rest back, a resume starts with a file's worth of them already there,
-//! and a file found on disk arrives all at once.
+//! The bytes on disk are no measure of speed. The ranges write them in steps
+//! of whole chunks while a slow one holds the rest back, a resume starts
+//! with a file's worth of them already there, and a file found on disk
+//! arrives all at once.
 //!
 //! Nor did the bytes found on disk take any time to arrive. The time
 //! remaining leaves them out of its rate, and counts only what is left.
@@ -139,8 +138,8 @@ mod tests {
         assert_time_remaining(&meter, bytes, total);
     }
 
-    /// The accelerator fails and the native transport starts the file again
-    /// with less on disk: the count falls, and what was found falls with it.
+    /// A count of bytes on disk that falls takes what was found down with
+    /// it, and the time remaining stays on what is left.
     #[test]
     fn a_restart_keeps_the_time_remaining_on_what_is_left() {
         let total = 40 * GIB;

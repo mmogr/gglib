@@ -101,8 +101,7 @@ pub use sampling_provenance::{FieldSources, ParamSource, SamplingLayer, source_l
 pub use runtime_capabilities::{RuntimeCapabilities, RuntimeFlags};
 pub use send_line::{ModelAbsence, NamedModel, send_line};
 pub use state_words::{
-    EndpointState, EngineState, FastDownloadsState, KeyState, McpState, ModelsDirState, ReachState,
-    ResidencyState,
+    EndpointState, EngineState, KeyState, McpState, ModelsDirState, ReachState, ResidencyState,
 };
 
 // Re-export the template-capability self-report (ADR 0007) at the domain level
