@@ -1,6 +1,7 @@
 #![doc = include_str!("README.md")]
 mod limited;
 pub(crate) mod native;
+mod part_writer;
 mod progress;
 
 use std::future::Future;
