@@ -11,14 +11,13 @@ use gglib_core::hub_limit::{HubBucket, HubGate};
 use tokio_util::sync::CancellationToken;
 
 use super::RangePlan;
-use crate::cli_exec::NoticeCallback;
-use crate::executor::RawProgress;
 use crate::executor::feed::tests::slow_disk_for;
 use crate::executor::hub_pair::{Fault, HubPair, Options, Refusal, Rule};
 use crate::executor::native::tests::{Fixture, body_of, request};
 use crate::executor::native::{
     NativeDownload, NativeError, build_client, download_file, download_gated,
 };
+use crate::executor::{NoticeCallback, RawProgress};
 
 /// Bytes in a chunk.
 const CHUNK: usize = 64 * 1024;

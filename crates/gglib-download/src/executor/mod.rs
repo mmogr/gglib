@@ -20,14 +20,13 @@ use gglib_core::download::DownloadError;
 use gglib_core::hub_limit::HubGate;
 
 use crate::cli_exec::{
-    FastDownloadRequest, NoticeCallback, PythonBridgeError, fast_helper_provisioned,
-    run_fast_download,
+    FastDownloadRequest, PythonBridgeError, fast_helper_provisioned, run_fast_download,
 };
 
 use native::{NativeError, existing_len};
 
 pub(crate) use progress::{FileCounter, known_size};
-pub use progress::{FileProgress, ProgressCallback, RawCallback, RawProgress};
+pub use progress::{FileProgress, NoticeCallback, ProgressCallback, RawCallback, RawProgress};
 
 /// Shared HTTP client. `reqwest::Client` owns a connection pool, so building one
 /// per file would throw away connection reuse across a sharded model.

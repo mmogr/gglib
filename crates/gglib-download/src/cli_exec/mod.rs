@@ -10,13 +10,15 @@ pub use types::*;
 
 // Re-export Python bridge for use by the async manager
 pub use exec::python_bridge::{
-    FastDownloadRequest, NoticeCallback, PythonBridgeError, ensure_fast_helper_ready,
+    FastDownloadRequest, PythonBridgeError, ensure_fast_helper_ready,
     ensure_fast_helper_ready_with_python, preflight_fast_helper, run_fast_download,
 };
 
-// A file's progress as every download path reports it, and the readings a
-// transport hands in.
-pub use crate::executor::{FileProgress, ProgressCallback, RawCallback, RawProgress};
+// A file's progress as every download path reports it, the readings a
+// transport hands in, and the notes that stand in for progress.
+pub use crate::executor::{
+    FileProgress, NoticeCallback, ProgressCallback, RawCallback, RawProgress,
+};
 
 // The row of a download fetched without the queue, for whoever draws it.
 pub use crate::solo::RowCallback;
