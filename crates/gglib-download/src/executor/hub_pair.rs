@@ -61,6 +61,10 @@ pub(crate) struct Options {
     /// From lookup `n` on (counted from 0, refused ones included), the file
     /// is these bytes: a new digest and size, at a new CDN path.
     pub(crate) change: Option<(usize, Vec<u8>)>,
+    /// From lookup `n` on, the `302`'s `X-Linked-Size` states this size,
+    /// the file's bytes and digest unchanged: the Hub's word on the size
+    /// moved while its CDN's did not.
+    pub(crate) linked_size: Option<(usize, u64)>,
     /// The CDN's faults. For each request the first rule that matches and
     /// has turns left is applied.
     pub(crate) faults: Vec<Rule>,
@@ -348,7 +352,11 @@ async fn hub(shared: &Shared, request: &Request, stream: &mut TcpStream) -> io::
         headers.push(("Location", location));
         headers.push(("Accept-Ranges", "bytes".to_owned()));
         headers.push(("X-Linked-Etag", format!("\"{}\"", file.sha256)));
-        headers.push(("X-Linked-Size", file.body.len().to_string()));
+        let size = match options.linked_size {
+            Some((from, size)) if n >= from => size,
+            _ => file.body.len() as u64,
+        };
+        headers.push(("X-Linked-Size", size.to_string()));
         return answer(stream, "302 Found", &headers, b"").await;
     }
     let cached = request

@@ -1,9 +1,11 @@
 //! A transfer at Hugging Face's rate limit.
 //!
-//! Every answer's `RateLimit` header goes into the gate the transfer was
-//! handed, which the process's Hub client keeps too. A connection is not
-//! opened while the allowance the file counts against is closed, and a
-//! refusal (429) is waited out and the file asked for again. Either wait
+//! The `RateLimit` header of every answer from the Hub's own origin goes
+//! into the gate the transfer was handed, which the process's Hub client
+//! keeps too. No request goes to the Hub while the allowance the file
+//! counts against is closed (a request to a signed address remembered on
+//! another origin does not wait), and a refusal (429) is waited out and the
+//! file asked for again. Either wait
 //! shows [`waiting_sentence`] on the row once a second, and a cancel ends
 //! it. A refusal spends none of the reconnects a lost connection does, and
 //! keeps what the last connection handed on.
@@ -78,9 +80,10 @@ impl Limited {
 /// Note the limit `response` states in `gate`; the limit it refused the
 /// request with, when it is a refusal (429).
 ///
-/// A refusal that names no allowance is filed under the one a request for
+/// Only answers from the asked origin, the Hub's, are handed here. A
+/// refusal that names no allowance is filed under the one a request for
 /// `asked`, the path the download asked for, counts against, whichever hop
-/// of its redirects answered it: a CDN's path says nothing of the Hub's.
+/// of its redirects on that origin answered it.
 pub(super) fn heard(gate: &HubGate, response: &Response, asked: &str) -> Option<HubLimit> {
     let now = Instant::now();
     let stated = header(response, "ratelimit");

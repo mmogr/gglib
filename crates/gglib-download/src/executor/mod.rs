@@ -1,4 +1,5 @@
 #![doc = include_str!("README.md")]
+mod address;
 mod limited;
 pub(crate) mod native;
 mod part_writer;
@@ -244,9 +245,9 @@ fn to_download_error(e: NativeError) -> DownloadError {
         e @ (NativeError::KeptLimited | NativeError::RateLimited(_)) => {
             DownloadError::network_with_status(e.to_string(), 429)
         }
-        // A single quiet connection is answered with a reconnect inside the
-        // transfer, and never reaches here.
-        e @ (NativeError::Quiet(_) | NativeError::Changed(_)) => {
+        // A single quiet connection, or a CDN's refusal for now, is answered
+        // with a reconnect inside the transfer, and never reaches here.
+        e @ (NativeError::Quiet(_) | NativeError::Changed(_) | NativeError::Busy(_)) => {
             DownloadError::network(e.to_string())
         }
     }

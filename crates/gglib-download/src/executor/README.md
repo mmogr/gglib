@@ -93,10 +93,20 @@ The native path (`native.rs`) is responsible for:
   Hence two rules that must stay together: the client is built with
   `redirect::Policy::none()` (see `native::build_client`, which the tests share
   so the two cannot drift), and plain `ETag` is never accepted as a digest.
-- **Hugging Face's rate limit.** Each hop's `RateLimit` header is noted in
-  the plan's gate, the one the process's Hub client keeps. No connection is
-  opened while the allowance the file counts against is closed, and a
-  refusal (429) is waited out and the file asked for again; the row shows
+  A walk that leaves the Hub's origin is made once per download
+  (`address.rs`): later connections ask the signed address it found, with no
+  token and no wait at the rate-limit gate, and one that answers 401 or 403
+  has lapsed and is looked up once more: the lookup is tried once however
+  many requests met the lapse, and a request that waited on a lookup that
+  found nothing is refused. A redirect that stays on the Hub's origin is
+  walked again on every connection.
+- **Hugging Face's rate limit.** The `RateLimit` header of each answer from
+  the Hub's own origin is noted in the plan's gate, the one the process's Hub
+  client keeps. No request goes to the Hub while the allowance the file
+  counts against is closed (one to a remembered signed address does not
+  wait), and a refusal (429) is waited out and the file asked for again. A
+  429 from the CDN is not the Hub's limit: it is reconnected after, as a lost
+  connection is. While the Hub's refusal is waited out the row shows
   the wait as `waiting for Hugging Face's rate limit, 2:14`, each second,
   until bytes arrive, and a cancel ends it. A refusal spends no reconnect
   and keeps what the last connection handed on. After five refusals in a
