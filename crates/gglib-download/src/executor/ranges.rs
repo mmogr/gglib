@@ -76,7 +76,7 @@ impl RangePlan {
     /// chunk: each finishes its own and has nothing it may start. On
     /// 2026-12-12, in a Linux container, one 14 GiB file ran at 60 and
     /// 69 MiB/s with a window of 16 chunks, 86 with 32 and 85 with 64, and
-    /// the front edge stood still for 51 and 72 s of the first two against
+    /// the front edge stood still for 72 and 51 s of the first two against
     /// 1 or 2 s of the others. Of the windows tried, twice the connections
     /// is the least without the idling; none between was tried.
     pub(crate) const fn for_connections(connections: usize) -> Self {
