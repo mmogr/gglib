@@ -8,7 +8,6 @@
 //! output, and hands each progress line to the caller as a reading.
 
 use std::path::Path;
-use std::sync::Arc;
 
 use gglib_core::utils::process::async_cmd;
 use thiserror::Error;
@@ -19,18 +18,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::python_env::{EnvSetupError, PythonEnvironment};
 use super::python_protocol::{ProtocolError, PythonEvent, parse_line};
-use crate::executor::{RawCallback, RawProgress};
-
-// ============================================================================
-// Types
-// ============================================================================
-
-/// Callback for a transient setup notice, e.g. "preparing fast downloader".
-///
-/// Fires at most a handful of times per download (venv creation, dependency
-/// install). It carries no byte counts, just a message to display in their
-/// place.
-pub type NoticeCallback = Arc<dyn Fn(&str) + Send + Sync>;
+use crate::executor::{NoticeCallback, RawCallback, RawProgress};
 
 // ============================================================================
 // Constants

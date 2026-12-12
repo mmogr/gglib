@@ -14,8 +14,7 @@ use std::time::{Duration, Instant};
 use gglib_core::download::{DownloadError, DownloadId, DownloadPhase, DownloadRow, ShardInfo};
 use gglib_core::ports::ResolvedFile;
 
-use crate::cli_exec::NoticeCallback;
-use crate::executor::ProgressCallback;
+use crate::executor::{NoticeCallback, ProgressCallback};
 use crate::manager::{GroupMeter, ProgressUpdate};
 use crate::queue::group_items::group_files;
 use crate::queue::{Reading, Running, running_row};

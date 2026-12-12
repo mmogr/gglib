@@ -49,6 +49,13 @@ impl RawProgress {
 /// Sink a transport reports its readings to.
 pub type RawCallback = Arc<dyn Fn(RawProgress) + Send + Sync>;
 
+/// Callback for a transient setup notice, e.g. "preparing fast downloader".
+///
+/// Fires at most a handful of times per download (venv creation, dependency
+/// install). It carries no byte counts, just a message to display in their
+/// place.
+pub type NoticeCallback = Arc<dyn Fn(&str) + Send + Sync>;
+
 /// A size of zero is a size nobody knows: `HuggingFace` metadata that carries
 /// no size arrives as 0.
 pub(crate) fn known_size(size: Option<u64>) -> Option<u64> {

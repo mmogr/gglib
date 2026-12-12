@@ -36,8 +36,8 @@ with, so a changed pin re-installs on the next use, and an environment whose
 interpreter is older than 3.10 is built again first.
 
 `PythonEnvironment::prepare` takes an optional `NoticeCallback`
-(`Option<&NoticeCallback>`, aliased in `python_bridge.rs`): with one supplied,
-venv creation and dependency install surface as the status of the download's
+(`Option<&NoticeCallback>`, aliased in the executor's `progress.rs`): with one
+supplied, venv creation and dependency install surface as the status of the download's
 row instead of a console line;
 without one they fall back to
 `gglib_core::telemetry::console_println`. A queued download supplies one, and

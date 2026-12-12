@@ -216,7 +216,7 @@ async fn execute_download(job: &DownloadJob, deps: &WorkerDeps) -> Result<(), Do
     // back. It rides the watch channel beside the progress, and is shown on
     // the download's row until bytes arrive again.
     let notice_tx = job.progress_tx.clone();
-    let notice_callback: crate::cli_exec::NoticeCallback = Arc::new(move |message: &str| {
+    let notice_callback: crate::executor::NoticeCallback = Arc::new(move |message: &str| {
         notice_tx.send_modify(|state| state.note(message));
     });
 
@@ -246,7 +246,7 @@ pub(super) fn plan_for<'a>(
     file: &'a str,
     deps: &'a WorkerDeps,
     progress: crate::cli_exec::ProgressCallback,
-    notice: crate::cli_exec::NoticeCallback,
+    notice: crate::executor::NoticeCallback,
 ) -> DownloadPlan<'a> {
     DownloadPlan {
         repo_id: &job.repo,

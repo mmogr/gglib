@@ -12,8 +12,8 @@ use gglib_core::utils::process::async_cmd;
 use thiserror::Error;
 use tokio::process::Command;
 
-use super::python_bridge::NoticeCallback;
 use super::python_requirements::requirements;
+use crate::executor::NoticeCallback;
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;

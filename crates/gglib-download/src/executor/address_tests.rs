@@ -370,7 +370,7 @@ async fn a_small_file_on_the_hub_is_walked_to_on_every_request() {
 }
 
 /// A sink for the row's notes, and what it has been sent.
-fn noting() -> (crate::cli_exec::NoticeCallback, Arc<Mutex<Vec<String>>>) {
+fn noting() -> (crate::executor::NoticeCallback, Arc<Mutex<Vec<String>>>) {
     let notes = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&notes);
     let notice = Arc::new(move |note: &str| sink.lock().unwrap().push(note.to_owned()));
