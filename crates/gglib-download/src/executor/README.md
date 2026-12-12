@@ -133,7 +133,8 @@ a pass finds where the file is with the walk that would answer one connection
 one on the CDN with more than 32 MiB left after the part is asked for in 8 MiB
 ranges of its remembered signed address, 16 under way at once. A finished
 chunk waits in memory until every chunk before it is handed to the writer; none
-is started 16 or more chunks past the first not yet handed over, and the
+is started 32 or more chunks (twice the connections) past the first not yet
+handed over, and the
 requests under way are read while a chunk is written, so a slow disk holds new
 requests back without being taken for a quiet connection. Each answer must be
 a `206` that says exactly the bytes asked, bring exactly that many, and be of
