@@ -20,9 +20,8 @@
 //!   `&'static str`, so a computed path does not compile there. These take a
 //!   path, since what they run is found at run time, and would run an engine
 //!   handed to one with the shell's options: `read_version`,
-//!   `read_generation`, `run_instead` and `launch` in gglib-cli,
-//!   `run_setup_command`, `validate_python_interpreter` and `helper_command`
-//!   in gglib-download, the MCP client, whose program a person configures,
+//!   `read_generation`, `run_instead` and `launch` in gglib-cli, the MCP
+//!   client, whose program a person configures,
 //!   `get_specific_gcc_version`, which asks the compiler `$CC` names, and
 //!   `engine_vc_runtime.rs`'s `Installer`.
 //! - An engine named in the source, such as `command_stdout("llama-server", …)`,
@@ -48,7 +47,7 @@ const HOMES: [&str; 2] = [
 
 /// The lines that start a program that is no engine: the file, the line
 /// without its indentation, and what it runs.
-const NO_ENGINE: [(&str, &str, &str); 46] = [
+const NO_ENGINE: [(&str, &str, &str); 41] = [
     (
         "crates/gglib-cli/src/daemon_client/mod.rs",
         "let mut command = cmd(exe);",
@@ -88,31 +87,6 @@ const NO_ENGINE: [(&str, &str, &str); 46] = [
         "crates/gglib-core/src/paths/test_unwritable.rs",
         r#"let ran = crate::utils::process::cmd("icacls")"#,
         "a test's `icacls`",
-    ),
-    (
-        "crates/gglib-download/src/cli_exec/exec/python_bridge.rs",
-        "let mut cmd = async_cmd(python);",
-        "the downloads' Python",
-    ),
-    (
-        "crates/gglib-download/src/cli_exec/exec/python_env.rs",
-        "let mut cmd = async_cmd(&program);",
-        "Python, uv or pip, for the downloads' environment",
-    ),
-    (
-        "crates/gglib-download/src/cli_exec/exec/python_env.rs",
-        r#"let mut cmd = async_cmd("py");"#,
-        "Python, uv or pip, for the downloads' environment",
-    ),
-    (
-        "crates/gglib-download/src/cli_exec/exec/python_env.rs",
-        "let mut cmd = async_cmd(program);",
-        "Python, uv or pip, for the downloads' environment",
-    ),
-    (
-        "crates/gglib-download/src/cli_exec/exec/python_env.rs",
-        "let mut cmd = async_cmd(python);",
-        "Python, uv or pip, for the downloads' environment",
     ),
     (
         "crates/gglib-mcp/src/client.rs",

@@ -5,8 +5,7 @@
  * reason, the size its download takes and the daemon's sentence for a load
  * of that size on this machine, as the Library's suggestion says it.
  *
- * Get it sets up faster downloads first where they are to be
- * (`useFastDownloads`), then queues that size, and its row's own words follow it (`2.1 GiB / 5.0 GiB ·
+ * Get it queues that size, and its row's own words follow it (`2.1 GiB / 5.0 GiB ·
  * 52.0 MB/s · ETA 1m 0s`, TX-13), a note such as a reconnect leading them; Continue does not
  * wait for it. A download that ended without the model says so, in its ending's words, with
  * Retry, which queues it again: one that gave up on a quiet connection or was cut off carries
@@ -133,8 +132,6 @@ interface FirstModelStepProps {
   rec: RecommendationDto | null;
   /** Why nothing is suggested, when it is not that nothing fits, in the daemon's words. */
   noneReason: string | null;
-  /** Whether the accelerator is being set up, which Get it waits for. */
-  preparing: boolean;
   first: FirstModel;
   alreadyDone: boolean;
   /** Move on by itself; `null` once it has. */
@@ -143,7 +140,7 @@ interface FirstModelStepProps {
   onBack: () => void;
 }
 
-export const FirstModelStep: FC<FirstModelStepProps> = ({ rec, noneReason, first, preparing, alreadyDone, advance, onNext, onBack }) => {
+export const FirstModelStep: FC<FirstModelStepProps> = ({ rec, noneReason, first, alreadyDone, advance, onNext, onBack }) => {
   useAdvance(alreadyDone, advance);
   const get = () => void first.get();
 
@@ -197,7 +194,6 @@ export const FirstModelStep: FC<FirstModelStepProps> = ({ rec, noneReason, first
       {rec !== null && (
         <Item name="Suggested" state={<code className="min-w-0 break-all font-mono text-text">{rec.repo}</code>}>
           <p className="m-0">{formatRecommendation(rec)}</p>
-          {first.queueing && preparing && <StatusMark kind="changing" word="setting up faster downloads first" className="text-xs" />}
           {first.choice === 'get' && <Download first={first} onRetry={get} />}
           {first.queueError !== null && <Problem onRetry={get}>{first.queueError}</Problem>}
         </Item>

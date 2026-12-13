@@ -3,7 +3,7 @@
  * prints, the words for whose choice a launch argument is, and a file
  * check's verdict and each file's health: the endpoint, a model's
  * residency, a paired machine's reach, the key rule, an engine's install, a
- * tool server, the download accelerator and the models folder.
+ * tool server and the models folder.
  * `gglib_core::domain::state_words` is where the state words are written,
  * `ChoiceSource::word` the source words, `OverallHealth::word` and
  * `ShardHealth::word` the file check's;
@@ -16,7 +16,6 @@
 import type { ChoiceSource } from '../../types/generated/ChoiceSource';
 import type { EndpointState } from '../../types/generated/EndpointState';
 import type { EngineState } from '../../types/generated/EngineState';
-import type { FastDownloadsState } from '../../types/generated/FastDownloadsState';
 import type { KeyState } from '../../types/generated/KeyState';
 import type { McpState } from '../../types/generated/McpState';
 import type { ModelsDirState } from '../../types/generated/ModelsDirState';
@@ -76,12 +75,6 @@ export const TOOL_SERVER_WORDS: Readonly<Record<McpState, string>> = {
   starting: 'Starting',
   stopped: 'Stopped',
   failed: 'Failed',
-};
-
-/** Whether the download accelerator (hf_xet) is set up. */
-export const FAST_DOWNLOADS_WORDS: Readonly<Record<FastDownloadsState, string>> = {
-  on: 'On',
-  off: 'Off',
 };
 
 /** Whether the models folder is there to write downloads into. */

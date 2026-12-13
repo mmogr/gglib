@@ -138,7 +138,7 @@ fn what_an_installed_gglib_runs_with_is_listed_under_running_it() {
         assert_eq!(run.title, "Running gglib", "{os:?}");
         assert!(run.needed, "{os:?}");
         let listed: Vec<&str> = run.dependencies.iter().map(|d| d.name.as_str()).collect();
-        for name in ["llama.cpp", "stable-diffusion.cpp", "python3", runtime] {
+        for name in ["llama.cpp", "stable-diffusion.cpp", runtime] {
             assert!(listed.contains(&name), "{os:?}: {name} in {listed:?}");
         }
         assert!(report.missing().is_empty(), "{os:?}");

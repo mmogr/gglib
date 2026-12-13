@@ -85,7 +85,6 @@ fn a_checkout_is_told_what_building_it_needs() {
         ("make", "3.81"),
         ("pkg-config", "3.0.7"),
         ("libssl-dev", "3.6.3"),
-        ("python3", "3.14.6"),
     ] {
         found.versions.insert(name, version.to_owned());
     }

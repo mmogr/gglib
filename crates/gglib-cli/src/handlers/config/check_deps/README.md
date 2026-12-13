@@ -45,8 +45,7 @@ dependencies, with the names each is looked for under on each OS, is
 `gglib_core::utils::system::NEEDS`. It has three groups:
 
 - **Running gglib** - the llama.cpp and stable-diffusion.cpp engines, which
-  gglib installs itself; python3, for the optional `hf_xet` accelerator; and
-  the GPU runtime found (Metal, CUDA, Vulkan). Nothing here fails the check.
+  gglib installs itself, and the GPU runtime found (Metal, CUDA, Vulkan). Nothing here fails the check.
 - **Building gglib from source** - cargo, rustc, node, npm (`npm.cmd` on
   Windows), and on Linux the libraries the desktop app links. Needed by a
   checkout build only.

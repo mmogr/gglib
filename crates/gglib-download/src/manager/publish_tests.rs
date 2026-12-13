@@ -274,7 +274,7 @@ async fn a_notice_is_the_rows_status() {
     let f = queued(Arc::new(NoRegistrar)).await;
     let (_lease, item, _cancel, _progress) = f.manager.next_job().await.unwrap();
     let mut noted = reading(0, 1_000);
-    noted.notice = Some("using direct transfer…".to_string());
+    noted.notice = Some("connection lost, reconnecting (1 of 3)…".to_string());
 
     f.manager.observe(&item.id, &noted, Instant::now());
     let with_note = f
@@ -294,6 +294,9 @@ async fn a_notice_is_the_rows_status() {
         .active
         .unwrap();
 
-    assert_eq!(with_note.text.status, "using direct transfer…");
+    assert_eq!(
+        with_note.text.status,
+        "connection lost, reconnecting (1 of 3)…"
+    );
     assert_eq!(after.text.status, "Downloading");
 }

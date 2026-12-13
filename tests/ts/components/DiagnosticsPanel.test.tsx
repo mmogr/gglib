@@ -1,22 +1,16 @@
 /**
  * Tests for the diagnostics panel — the GUI face of `gglib config
- * check-deps` / `paths` / `fast-downloads status`.
+ * check-deps` / `paths`.
  *
  * The load-bearing behaviours: what this gglib needs and lacks is called out
- * with its install command, in the report's own words; a dependency it does
- * not need is not treated as a failure; and the accelerator reads as a speed
- * setting rather than a requirement.
+ * with its install command, in the report's own words; and a dependency it
+ * does not need is not treated as a failure.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { render, screen } from '@testing-library/react';
 import { DiagnosticsPanel } from '../../../src/places/diagnostics/DiagnosticsPanel';
-import {
-  getDiagnostics,
-  disableFastDownloads,
-  enableFastDownloads,
-} from '../../../src/services/transport/api/setup';
+import { getDiagnostics } from '../../../src/services/transport/api/setup';
 import type {
   DependencyInfo,
   DependencyReport,
@@ -25,8 +19,6 @@ import type {
 
 vi.mock('../../../src/services/transport/api/setup', () => ({
   getDiagnostics: vi.fn(),
-  enableFastDownloads: vi.fn().mockResolvedValue(undefined),
-  disableFastDownloads: vi.fn().mockResolvedValue({ removed: true }),
 }));
 
 /** A report as Rust words it; the panel adds no words of its own. */
@@ -64,18 +56,18 @@ const git: DependencyInfo = {
   required: true,
   installHint: 'brew install git',
 };
-const python3: DependencyInfo = {
-  name: 'python3',
+const sd: DependencyInfo = {
+  name: 'stable-diffusion.cpp',
   status: 'missing',
   version: null,
   statusWord: 'not installed',
-  description: 'Optional helper',
+  description: 'Serves image models',
   required: false,
   installHint: null,
 };
 
 const base: Diagnostics = {
-  dependencies: report([cmake, git, python3]),
+  dependencies: report([cmake, git, sd]),
   paths: {
     dataRoot: '/home/u/.local/share/gglib',
     resourceRoot: '/home/u/.local/share/gglib',
@@ -86,15 +78,6 @@ const base: Diagnostics = {
     modelsSource: 'envVar',
   },
   acceleration: { detected: 'Metal', detectionError: null },
-  fastDownloads: {
-    provisioned: false,
-    envDir: '/home/u/.local/share/gglib/py',
-    legacyPath: false,
-    builder: null,
-    availableBuilder: 'uv',
-    error: null,
-    state: 'off',
-  },
 };
 
 const mockGet = vi.mocked(getDiagnostics);
@@ -141,7 +124,7 @@ describe('DiagnosticsPanel', () => {
 
   it("shows a row's state in the word the report gives it", async () => {
     render(<DiagnosticsPanel />);
-    // python3 is absent but not needed: "not installed", not "missing".
+    // stable-diffusion.cpp is absent but not needed: "not installed", not "missing".
     expect(await screen.findByText('not installed')).toBeInTheDocument();
     expect(screen.getByText('v3.28.1')).toBeInTheDocument();
   });
@@ -188,39 +171,5 @@ describe('DiagnosticsPanel', () => {
 
     render(<DiagnosticsPanel />);
     expect(await screen.findByText(/a Vulkan build also needs: SPIR-V headers/)).toBeInTheDocument();
-  });
-
-  it('enables the accelerator and re-reads the state', async () => {
-    render(<DiagnosticsPanel />);
-
-    await userEvent.click(await screen.findByRole('button', { name: /Enable accelerator/ }));
-
-    await waitFor(() => expect(enableFastDownloads).toHaveBeenCalled());
-    // Enabling changes what the panel reports, so it must refetch.
-    expect(mockGet).toHaveBeenCalledTimes(2);
-  });
-
-  it('offers disabling when already provisioned', async () => {
-    mockGet.mockResolvedValue({
-      ...base,
-      fastDownloads: { ...base.fastDownloads, provisioned: true, builder: 'uv', state: 'on' },
-    });
-
-    render(<DiagnosticsPanel />);
-    // The accelerator's state in the served word, the one Settings says.
-    expect(await screen.findByText('On')).toBeInTheDocument();
-    expect(screen.queryByText('Enabled')).not.toBeInTheDocument();
-
-    await userEvent.click(await screen.findByRole('button', { name: /Disable accelerator/ }));
-    await waitFor(() => expect(disableFastDownloads).toHaveBeenCalled());
-  });
-
-  it('keeps a provisioning failure visible with its remedy', async () => {
-    vi.mocked(enableFastDownloads).mockRejectedValueOnce(new Error('No Python interpreter found'));
-
-    render(<DiagnosticsPanel />);
-    await userEvent.click(await screen.findByRole('button', { name: /Enable accelerator/ }));
-
-    expect(await screen.findByText(/No Python interpreter found/)).toBeInTheDocument();
   });
 });

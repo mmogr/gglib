@@ -42,7 +42,7 @@ export interface FirstModel {
   choose: (choice: Exclude<FirstChoice, 'get'>) => void;
   /** Queue the recommendation; again after a failure. */
   get: () => Promise<void>;
-  /** From Get it until the queue has answered, the accelerator's set-up first. */
+  /** From Get it until the queue has answered. */
   queueing: boolean;
   /** Why the queue refused it, as the daemon said. */
   queueError: string | null;
@@ -66,8 +66,7 @@ export function modelFrom(models: GgufModel[], repo: string): GgufModel | null {
   return from.sort((a, b) => b.id - a.id)[0] ?? null;
 }
 
-/** `prepare` runs first on Get it, however it ends: the accelerator's set-up. */
-export function useFirstModel(rec: RecommendationDto | null, prepare: () => Promise<void>): FirstModel {
+export function useFirstModel(rec: RecommendationDto | null): FirstModel {
   const [choice, setChoice] = useState<FirstChoice | null>(null);
   const [downloadId, setDownloadId] = useState<string | null>(null);
   const [queueing, setQueueing] = useState(false);
@@ -76,8 +75,8 @@ export function useFirstModel(rec: RecommendationDto | null, prepare: () => Prom
   const heldDownloads = useHeldDownloads();
   const { models } = useModelLibrary();
 
-  // Which Get it is current: a choice made while its set-up runs (Skip,
-  // Choose another, Join) cancels it, so the model is not queued after all.
+  // Which Get it is current: a choice made while the queue answers (Skip,
+  // Choose another, Join) is not overtaken by that answer.
   const asked = useRef(0);
   const choose = useCallback((next: FirstChoice | null) => {
     asked.current += 1;
@@ -90,8 +89,6 @@ export function useFirstModel(rec: RecommendationDto | null, prepare: () => Prom
     const mine = ++asked.current;
     setQueueing(true);
     setQueueError(null);
-    await prepare();
-    if (asked.current !== mine) return;
     try {
       // The queue attaches a download already under way and answers its id,
       // so a second Get it follows the first.
@@ -108,7 +105,7 @@ export function useFirstModel(rec: RecommendationDto | null, prepare: () => Prom
     } finally {
       if (asked.current === mine) setQueueing(false);
     }
-  }, [rec, prepare]);
+  }, [rec]);
 
   const rows = rowsOf(snapshot);
   const row = downloadId === null ? null : (rows.find((r) => r.id === downloadId) ?? null);

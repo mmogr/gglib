@@ -12,8 +12,8 @@ use anyhow::Result;
 use gglib_bootstrap::{BootstrapConfig, BuiltCore, CoreBootstrap};
 use gglib_core::hub_limit::OnLimit;
 use gglib_core::ports::{
-    AppEventEmitter, DownloadManagerPort, GgufParserPort, HfClientPort, ModelCatalogPort,
-    NoopEmitter, SettingsRepository,
+    AppEventEmitter, DESKTOP_DOWNLOAD_CONNECTIONS, DownloadManagerPort, GgufParserPort,
+    HfClientPort, ModelCatalogPort, NoopEmitter, SettingsRepository,
 };
 use gglib_core::services::{AppCore, CatalogPortImpl};
 use gglib_db::{SqliteBenchmarkRepository, SqliteLoopGuardTripLog};
@@ -104,12 +104,7 @@ pub(crate) async fn bootstrap_with(
     // manager, so the shared bootstrap is handed an emitter that drops them.
     let console = Arc::new(CliConsole::new());
     let emitter: Arc<dyn AppEventEmitter> = Arc::new(NoopEmitter::new());
-    let bootstrap_config = BootstrapConfig {
-        on_hub_limit: command.map_or_else(OnLimit::default, |command| {
-            crate::hub_wait::on_hub_limit(command, &console)
-        }),
-        ..bootstrap_config
-    };
+    let bootstrap_config = core_config(bootstrap_config, command, &console);
 
     let BuiltCore {
         app,
@@ -143,6 +138,22 @@ pub(crate) async fn bootstrap_with(
     Ok((ctx, upgraded_from))
 }
 
+/// `config` as the CLI builds its core from it: the Hub asked as `command`
+/// asks it, and a large file fetched over the desktop's connections.
+fn core_config(
+    config: BootstrapConfig,
+    command: Option<&Commands>,
+    console: &Arc<CliConsole>,
+) -> BootstrapConfig {
+    BootstrapConfig {
+        on_hub_limit: command.map_or_else(OnLimit::default, |command| {
+            crate::hub_wait::on_hub_limit(command, console)
+        }),
+        download_connections: DESKTOP_DOWNLOAD_CONNECTIONS,
+        ..config
+    }
+}
+
 /// [`bootstrap_with`] over a fresh database in `dir`, for a test.
 #[cfg(test)]
 pub(crate) async fn test_context(dir: &std::path::Path) -> CliContext {
@@ -150,4 +161,20 @@ pub(crate) async fn test_context(dir: &std::path::Path) -> CliContext {
         .await
         .expect("the database opens")
         .0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every CLI path builds its core through `bootstrap_with`, which asks
+    /// for the desktop's connections.
+    #[test]
+    fn the_cli_fetches_over_the_desktops_connections() {
+        let config = BootstrapConfig::for_db(std::path::PathBuf::from("/data/gglib.db"));
+
+        let config = core_config(config, None, &Arc::new(CliConsole::new()));
+
+        assert_eq!(config.download_connections, 16);
+    }
 }

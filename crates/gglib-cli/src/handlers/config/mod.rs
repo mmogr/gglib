@@ -4,7 +4,6 @@ pub(crate) mod copies;
 pub(crate) mod copy_generation;
 pub(crate) mod copy_version;
 pub(crate) mod engine;
-pub(crate) mod fast_downloads;
 pub(crate) mod llama;
 pub(crate) mod llama_detect;
 mod llama_events;
@@ -35,7 +34,6 @@ pub(crate) async fn dispatch(ctx: &CliContext, command: ConfigCommand) -> Result
             let probe = gglib_runtime::DefaultSystemProbe::new();
             check_deps::execute(&probe)
         }
-        ConfigCommand::FastDownloads { command } => fast_downloads::dispatch(command).await,
         ConfigCommand::Paths => paths::execute(),
         ConfigCommand::PathEntry { command } => path_entry::execute(command),
     }

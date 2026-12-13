@@ -17,13 +17,12 @@ gglib-core.workspace = true
 gglib-hf.workspace = true
 
 # Async runtime
-tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "process", "rt", "signal", "sync", "time"] }
+tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "rt", "sync", "time"] }
 tokio-util.workspace = true
 async-trait.workspace = true
 
 # Serialization
 serde = { workspace = true }
-serde_json.workspace = true
 
 # Collections
 indexmap = "2.0"
@@ -45,11 +44,6 @@ bytes.workspace = true
 # Checksum verification for downloaded files
 sha2.workspace = true
 
-# System utilities (for python env)
-which = "8"
-# Home directory, for locating interpreters installed by conda/pyenv/uv
-dirs = { workspace = true }
-
 [dev-dependencies]
 # The virtual clock behind `#[tokio::test(start_paused = true)]`.
 tokio = { workspace = true, features = ["test-util"] }
@@ -60,5 +54,3 @@ tempfile.workspace = true
 gglib-core = { workspace = true, features = ["test-utils"] }
 # The connection a fake server answers on, with the request already read.
 gglib-test-http = { workspace = true }
-# The stand-in interpreter and builder the environment tests run, on every OS.
-gglib-test-proc = { workspace = true }

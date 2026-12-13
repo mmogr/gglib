@@ -72,8 +72,8 @@ pub(crate) struct DownloadJob {
 pub(crate) struct ProgressUpdate {
     /// How far the job's file has got.
     pub progress: FileProgress,
-    /// A note standing in for progress while there is none to show, e.g. the
-    /// accelerator's environment being prepared.
+    /// A note standing in for progress while there is none to show, e.g. a
+    /// reconnect after a quiet connection.
     pub notice: Option<String>,
 }
 
@@ -81,9 +81,8 @@ impl ProgressUpdate {
     /// Take the file's latest progress.
     ///
     /// A notice is dropped once bytes arrive again, on disk or off the
-    /// network: it stood in for progress, and now there is some. A count
-    /// that falls is the announced restart, so the notice that announced it
-    /// stays.
+    /// network: it stood in for progress, and now there is some. A reading
+    /// with nothing new keeps it.
     pub(crate) fn advance(&mut self, progress: FileProgress) {
         if progress.bytes > self.progress.bytes || progress.wire > self.progress.wire {
             self.notice = None;
@@ -212,11 +211,11 @@ async fn execute_download(job: &DownloadJob, deps: &WorkerDeps) -> Result<(), Do
         });
 
     // Notice callback: a transient note that carries no byte progress of its
-    // own — e.g. the accelerator being unavailable and the transfer falling
-    // back. It rides the watch channel beside the progress, and is shown on
-    // the download's row until bytes arrive again.
+    // own — e.g. a reconnect after a quiet connection. It rides the watch
+    // channel beside the progress, and is shown on the download's row until
+    // bytes arrive again.
     let notice_tx = job.progress_tx.clone();
-    let notice_callback: crate::cli_exec::NoticeCallback = Arc::new(move |message: &str| {
+    let notice_callback: crate::executor::NoticeCallback = Arc::new(move |message: &str| {
         notice_tx.send_modify(|state| state.note(message));
     });
 
@@ -246,7 +245,7 @@ pub(super) fn plan_for<'a>(
     file: &'a str,
     deps: &'a WorkerDeps,
     progress: crate::cli_exec::ProgressCallback,
-    notice: crate::cli_exec::NoticeCallback,
+    notice: crate::executor::NoticeCallback,
 ) -> DownloadPlan<'a> {
     DownloadPlan {
         repo_id: &job.repo,
@@ -263,6 +262,7 @@ pub(super) fn plan_for<'a>(
         expected_size: job.expected_size,
         cancel: Some(job.cancel.clone()),
         gate: &deps.config.hub_gate,
+        connections: deps.config.download_connections,
     }
 }
 

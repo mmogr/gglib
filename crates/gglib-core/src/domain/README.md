@@ -146,7 +146,7 @@ infrastructure concerns (database, filesystem, etc.).
   first (`decide_secondary_slot`, `SecondarySlotDecision`)
 - `state_words` - The word every surface uses for a state (`EndpointState`,
   `ResidencyState`, `ReachState`, `KeyState`, `EngineState`, `McpState`,
-  `FastDownloadsState`, `ModelsDirState`), and the pinned endpoint with its
+  `ModelsDirState`), and the pinned endpoint with its
   model (`EndpointState::pinned_to`), written once and recorded in
   `contracts/vocabulary/words.json`.
 - `send_line` - The line above a chat's composer when a send has more to do

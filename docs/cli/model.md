@@ -245,9 +245,9 @@ becomes a live monitor:
   shows the phase: `Downloading` → `Finalizing` → `Registering` →
   `Completed`, `Failed` or `Cancelled`. Without a terminal the monitor is
   plain lines.
-- Transfers are native HTTP, resumable and checksum-verified; no Python is
-  needed. `gglib config fast-downloads` adds the optional `hf_xet`
-  accelerator ([config](config.md#fast-downloads)).
+- Transfers are native HTTP, resumable and checksum-verified, with a large
+  file fetched as several ranges at once, so downloads are fast with nothing
+  to set up.
 - A download that comes with a projector links it, so the model reads images
   from day one. An image model's `download` brings its family's companions
   too: before it queues, the command names them with their sizes, those

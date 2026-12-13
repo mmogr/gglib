@@ -61,7 +61,7 @@ fn success_lands_on_the_size_on_disk() {
     );
 }
 
-/// The accelerator receives far ahead of what it has written.
+/// A transport can receive ahead of what it has written.
 #[test]
 fn bytes_follow_written_not_received() {
     let (counter, seen) = counter(Some(10_000));
@@ -100,33 +100,4 @@ fn the_expected_size_outranks_the_transports() {
     counter.observe(RawProgress::new(100, 100, Some(4_000)));
 
     assert_eq!(last(&seen).size, Some(1_000));
-}
-
-#[test]
-fn restart_continues_wire_exactly() {
-    let (counter, seen) = counter(Some(10_000));
-    counter.observe(reading(800, 1_000));
-
-    counter.restart();
-    counter.observe(reading(100, 100));
-
-    assert_eq!(last(&seen).wire, 1_100);
-}
-
-#[test]
-fn restart_allows_one_rewind_then_holds() {
-    let (counter, seen) = counter(Some(10_000));
-    counter.observe(reading(9_000, 9_000));
-
-    counter.restart();
-    counter.observe(reading(0, 0));
-    assert_eq!(
-        last(&seen).bytes,
-        0,
-        "the new transport starts the file again"
-    );
-
-    counter.observe(reading(300, 300));
-    counter.observe(reading(200, 300));
-    assert_eq!(last(&seen).bytes, 300, "after which the count holds again");
 }

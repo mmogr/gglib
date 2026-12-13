@@ -28,6 +28,9 @@ pub struct CliDownloadRequest {
     /// Where the download's Hub reads and file transfers keep the Hub's
     /// rate limit.
     pub gate: Arc<HubGate>,
+    /// How many connections a large file is fetched over at once; one
+    /// unless the caller asks for more.
+    pub connections: usize,
 }
 
 impl CliDownloadRequest {
@@ -41,6 +44,7 @@ impl CliDownloadRequest {
             token: None,
             on_limit: OnLimit::Surface,
             gate: Arc::default(),
+            connections: 1,
         }
     }
 
@@ -133,6 +137,9 @@ pub struct CliUpdateRequest {
     /// Where the upgrade's Hub reads and file transfers keep the Hub's rate
     /// limit.
     pub gate: Arc<HubGate>,
+    /// How many connections a large file is fetched over at once: those of
+    /// the process's download manager.
+    pub connections: usize,
 }
 
 /// Information about available model updates.

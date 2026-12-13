@@ -22,7 +22,7 @@ mod variant_reader;
 // Quantization selection service
 mod quant_selector;
 
-// CLI execution module (list_quantizations + Python bridge helpers)
+// CLI execution module (the update check and the upgrade's download)
 pub mod cli_exec;
 
 // Public API - modular download manager

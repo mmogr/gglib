@@ -1,9 +1,7 @@
 /**
  * Setup's step 2, Engines: llama.cpp, which every chat model runs on,
  * installing on arrival with its progress, then ready; stable-diffusion.cpp,
- * for drawing, ready or skipped, since chat works without it; and faster
- * downloads, which First model's Get it sets up where Python 3 is there
- * (`useFastDownloads`).
+ * for drawing, ready or skipped, since chat works without it.
  *
  * An installed engine says so in the word every surface uses
  * (`ENGINE_WORDS`), each with why it does not work when it does not, and
@@ -12,7 +10,7 @@
  * to run is said once, in its status's words: its install completed. A
  * failed install of llama.cpp is an error under its line, with Retry, until
  * the engine works;
- * stable-diffusion.cpp's and the accelerator's are warnings (SU-2). Where
+ * stable-diffusion.cpp's is a warning (SU-2). Where
  * only a terminal can build llama.cpp, the step names the command the
  * daemon gives, with Check again, and looks for the build by itself every
  * few seconds (`useEngines`). Continue needs llama.cpp installed and
@@ -26,14 +24,13 @@ import type { FC } from 'react';
 import { CopyValue } from '../../components/CopyValue';
 import { InstallProgress } from '../../components/InstallProgress';
 import { StatusMark } from '../../components/status/StatusMark';
-import { ENGINE_WORDS, FAST_DOWNLOADS_WORDS } from '../../components/status/words';
+import { ENGINE_WORDS } from '../../components/status/words';
 import { Button } from '../../components/ui/Button';
 import { useThisMachine } from '../../services/hostRegistry';
 import { ENGINE_PRODUCT } from '../../types/setup';
 import type { EngineStatus } from '../../types/setup';
 import { Item, Problem, Step } from './Step';
 import { installable, needsBuild, working, type EngineView, type SetupEngines } from './useEngines';
-import type { FastDownloads } from './useFastDownloads';
 
 const SKIPPED = 'skipped — chat works without it';
 
@@ -151,28 +148,7 @@ const Drawing: FC<{ view: EngineView; onRetry: () => void; onRepair: () => void 
   );
 };
 
-const Fast: FC<{ fast: FastDownloads['fast']; onRetry: () => void }> = ({ fast, onRetry }) => {
-  if (fast === 'later') return <Item name="Faster downloads" state={<StatusMark kind="off" word="set up when you get a model" />} />;
-  if (fast === 'ready') return <Item name="Faster downloads" state={<StatusMark kind="on" word={FAST_DOWNLOADS_WORDS.on} />} />;
-  if (fast === 'no-python') {
-    return <Item name="Faster downloads" state={<StatusMark kind="off" word="needs Python 3; downloads still work" />} />;
-  }
-  if (fast === 'setting-up') return <Item name="Faster downloads" state={<StatusMark kind="changing" word="setting up" />} />;
-  return (
-    <Item name="Faster downloads" state={<StatusMark kind="attention" word="not set up; downloads still work" />}>
-      <Problem warning onRetry={onRetry}>
-        {fast.failed}
-      </Problem>
-    </Item>
-  );
-};
-
-export const EnginesStep: FC<{ engines: SetupEngines; fast: FastDownloads; onNext: () => void; onBack: () => void }> = ({
-  engines,
-  fast,
-  onNext,
-  onBack,
-}) => {
+export const EnginesStep: FC<{ engines: SetupEngines; onNext: () => void; onBack: () => void }> = ({ engines, onNext, onBack }) => {
   // Chat needs llama.cpp working: installed and not working holds Continue.
   const ready = working(engines.llama.status) && engines.llama.installing === null;
   return (
@@ -205,7 +181,6 @@ export const EnginesStep: FC<{ engines: SetupEngines; fast: FastDownloads; onNex
         onRetry={() => engines.retry('stable_diffusion')}
         onRepair={() => engines.repair('stable_diffusion')}
       />
-      <Fast fast={fast.fast} onRetry={fast.retry} />
     </Step>
   );
 };

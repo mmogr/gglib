@@ -6,8 +6,7 @@ Configuration, tooling, and system management handlers.
 
 Dispatches [`ConfigCommand`] variants to focused sub-modules:
 settings (`show`, `set`, `unset`, `reset`, `reveal`, profiles), llama.cpp
-lifecycle, dependency checks, the optional download accelerator, and resolved-path
-inspection.
+lifecycle, dependency checks, and resolved-path inspection.
 
 `paths` prints every resolved path, then `copies`' lines: each `gglib` on
 `PATH` in the order a shell tries them, which one `gglib` runs and which
@@ -48,8 +47,6 @@ download and build, and its `status`. `llama_events` draws the
 progress of both, and is the only place a build or a download is rendered
 for a terminal.
 
-`check_deps` reports and installs nothing. `fast_downloads` provisions
-only on an explicit `enable`, or when the user accepts the offer its
-`prompt` subcommand makes from `make setup` and `gglib up`.
+`check_deps` reports and installs nothing.
 
 <!-- module-docs:end -->

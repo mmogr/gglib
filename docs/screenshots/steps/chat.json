@@ -1,1 +1,1 @@
-[{"clickText":"Connection leak in export orders function"},{"sleep":5000},{"click":"[aria-label=\"Message\"]"},{"sleep":1000}]
+[{"clickText":"Connection leak in export_orders"},{"waitText":"tool calls","timeout":15000},{"sleep":5000},{"click":"[aria-label=\"Message\"]"},{"sleep":1000}]

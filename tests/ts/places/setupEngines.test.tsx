@@ -4,8 +4,7 @@
  * stable-diffusion.cpp; llama.cpp's failure an error with Retry and
  * stable-diffusion.cpp's a warning (SU-2); a stream that closes without a
  * result ending with a reason; the source build's sentence, Check again,
- * and the poll that finds the build; faster downloads set up where Python
- * 3 is there and not otherwise; an unreadable engine with Retry; and an
+ * and the poll that finds the build; an unreadable engine with Retry; and an
  * engine that does not work, with Repair where gglib can repair it, holding
  * Continue until llama.cpp works.
  *
@@ -31,7 +30,6 @@ const api = vi.hoisted(() => ({
   getEngineStatus: vi.fn(async (_k: string): Promise<unknown> => ({})),
   streamEngineInstall: vi.fn(),
   repairEngine: vi.fn(async (_k: string): Promise<unknown> => ({})),
-  enableFastDownloads: vi.fn(async () => {}),
   getRecommendedModel: vi.fn(async (): Promise<unknown> => null),
 }));
 
@@ -76,7 +74,7 @@ const line = (region: HTMLElement, name: string) => within(region).getByRole('gr
 
 describe("setup's engines", () => {
   beforeEach(() => {
-    for (const mock of [...Object.values(transport), api.getSetupStatus, api.getEngineStatus, api.enableFastDownloads, api.repairEngine]) mock.mockClear();
+    for (const mock of [...Object.values(transport), api.getSetupStatus, api.getEngineStatus, api.repairEngine]) mock.mockClear();
     api.streams = [];
     reads = { llama: [engine('llama')], stable_diffusion: [engine('stable_diffusion')] };
     api.getEngineStatus.mockImplementation(async (kind: string) => {
@@ -88,7 +86,6 @@ describe("setup's engines", () => {
       api.streams.push({ kind, on: { onEvent, onError, onClose, stop } });
       return stop;
     });
-    api.enableFastDownloads.mockImplementation(async () => {});
   });
   afterEach(() => vi.useRealTimers());
 
@@ -186,25 +183,6 @@ describe("setup's engines", () => {
     act(() => vi.advanceTimersByTime(BUILD_POLL_MS * 3));
     await new Promise((r) => setTimeout(r, 20));
     expect(api.getEngineStatus.mock.calls.length).toBe(found);
-  });
-
-  it('sets nothing up for faster downloads on arrival, and says it is set up with a model', async () => {
-    const { region } = await reachEngines(setupStatus({ fastDownloads: 'off', pythonAvailable: true }));
-    expect(line(region, 'Faster downloads')).toHaveTextContent('set up when you get a model');
-    await stream('llama');
-    expect(api.enableFastDownloads).not.toHaveBeenCalled();
-  });
-
-  it('says faster downloads need Python 3 where it is not there, and sets nothing up', async () => {
-    const { region } = await reachEngines(setupStatus({ fastDownloads: 'off', pythonAvailable: false }));
-    expect(line(region, 'Faster downloads')).toHaveTextContent('needs Python 3; downloads still work');
-    await stream('llama');
-    expect(api.enableFastDownloads).not.toHaveBeenCalled();
-  });
-
-  it('says faster downloads are set up when they are', async () => {
-    const { region } = await reachEngines(setupStatus({ fastDownloads: 'on' }));
-    expect(line(region, 'Faster downloads')).toHaveTextContent(/^Faster downloadsOn$/);
   });
 
   it('says an engine it cannot read, and Retry reads and installs', async () => {

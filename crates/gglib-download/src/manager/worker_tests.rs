@@ -22,18 +22,17 @@ const fn at(bytes: u64, wire: u64) -> FileProgress {
 fn a_notice_clears_on_the_next_advance() {
     let mut update = ProgressUpdate::default();
     update.advance(at(500, 500));
-    update.notice = Some("using direct transfer…".to_string());
+    update.note("no data for 30s, reconnecting (1 of 3)…");
 
-    // The restart the notice announced, then a reading with nothing new.
-    update.advance(at(0, 500));
-    update.advance(at(0, 500));
+    // A reading with nothing new.
+    update.advance(at(500, 500));
     assert!(update.notice.is_some(), "nothing has arrived yet");
 
-    update.advance(at(0, 600));
+    update.advance(at(500, 600));
     assert_eq!(update.notice, None, "network bytes are progress");
 
-    update.notice = Some("again".to_string());
-    update.advance(at(10, 600));
+    update.note("connection lost, reconnecting (1 of 3)…");
+    update.advance(at(510, 600));
     assert_eq!(update.notice, None, "and so are bytes on disk");
 }
 
@@ -76,6 +75,44 @@ fn a_jobs_file_is_fetched_from_the_repository_it_comes_from() {
     );
     assert_eq!(plan.file, "ae.safetensors");
     assert_eq!(plan.revision, "main");
+}
+
+/// A job's file is fetched over the connections the manager was built
+/// with.
+#[test]
+fn a_jobs_file_is_fetched_over_the_managers_connections() {
+    let (progress_tx, _) = watch::channel(ProgressUpdate::default());
+    let job = DownloadJob {
+        id: DownloadId::new("owner/repo", Some("Q8_0")),
+        repo: "owner/repo".to_string(),
+        destination: DownloadDestination::plan(
+            std::path::Path::new("/models"),
+            "owner/repo",
+            vec!["model.gguf".to_string()],
+        ),
+        revision: None,
+        cancel: CancellationToken::new(),
+        progress_tx,
+        expected_size: Some(10),
+        upgrade: None,
+    };
+    let deps = WorkerDeps {
+        config: DownloadManagerConfig {
+            download_connections: 7,
+            ..DownloadManagerConfig::default()
+        },
+        hub: Arc::new(FakeHub::default()),
+    };
+
+    let plan = plan_for(
+        &job,
+        "model.gguf",
+        &deps,
+        Arc::new(|_| {}),
+        Arc::new(|_| {}),
+    );
+
+    assert_eq!(plan.connections, 7);
 }
 
 #[test]

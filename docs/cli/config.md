@@ -196,8 +196,8 @@ The image runtime has its own page:
 ## `check-deps`
 
 What this gglib uses and what building it needs, in three groups: running
-gglib (its engines, which it installs itself, python3 for the optional
-accelerator, and the GPU runtime it found), building gglib from source
+gglib (its engines, which it installs itself, and the GPU runtime it
+found), building gglib from source
 (cargo, rustc, node, npm, and on Linux the libraries the desktop app links),
 and building an engine from source (git, cmake, a C++ compiler, and on macOS
 and Linux make, pkg-config and OpenSSL). Each tool is looked for under the
@@ -211,15 +211,8 @@ was built from source. It installs nothing, and exits with an error, after the i
 commands, while something this gglib needs is missing. The desktop app's
 diagnostics show the same report.
 
-## `fast-downloads`
-
-The optional `hf_xet` download accelerator: `status`, `enable`, `disable`,
-`prompt`. Downloads work without it, over native HTTP. `status` says
-`Fast downloads: On` or `Off`, the word Settings shows.
-
-- `enable` builds a Python environment gglib owns, under its own data
-  directory, using `uv` when it is available; `--python <path>` names the
-  interpreter to build it from. `disable` removes it.
+Downloads need nothing from this list: gglib fetches a model itself, over
+HTTPS, a large file as several ranges at once.
 
 ## `paths`
 

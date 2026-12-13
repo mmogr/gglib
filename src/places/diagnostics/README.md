@@ -21,9 +21,8 @@ Live; a model's ⋯ Benchmark… opens Benchmarks with `?models=` picking it.
   segmented tabs, Recent Runs under them, read on opening and after a run.
   Its code loads when the tab opens, and once opened it stays mounted,
   hidden under another tab, so a run in flight survives a look elsewhere.
-- **System**: `gglib config check-deps`, `paths` and `fast-downloads
-  status`: dependencies, acceleration, paths, the download accelerator, and
-  Re-check.
+- **System**: `gglib config check-deps` and `paths`: dependencies,
+  acceleration, paths, and Re-check.
 
 Facts with no route are not drawn: the requests per second and each slot's
 generation rate (the dashboard counts requests but rates none), a model's
@@ -49,8 +48,8 @@ log shows here while it is loaded."; "Loading".
 | `DiagnosticsPlace.tsx` | The route: the tablist, the open tab by the address, Benchmarks lazy with `?models=`, System's column |
 | `LogsTab.tsx` | Logs: the loaded models' picker, the facts column, and the picked model's log |
 | `logFacts.ts` | The facts beside a log, each once and only when the daemon has it |
-| `DiagnosticsPanel.tsx` | System: `gglib config check-deps`, `paths` and `fast-downloads status` as one panel (the accelerator's state in `FAST_DOWNLOADS_WORDS`), with Re-check |
-| `useDiagnostics.ts` | System's one read, Re-check, and the accelerator's toggle |
+| `DiagnosticsPanel.tsx` | System: `gglib config check-deps` and `paths` as one panel, with Re-check |
+| `useDiagnostics.ts` | System's one read and Re-check |
 | `live/` | The Live tab and the dashboard's panels: its own `README.md` |
 | `benchmarks/` | The Benchmarks tab: its own `README.md` |
 

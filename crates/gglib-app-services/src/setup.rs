@@ -1,14 +1,13 @@
 //! Setup wizard operations for GUI backend.
 //!
 //! Handles first-run system status checks, both engines' status and install
-//! (`setup_engines.rs`) and their removal, and provisioning of the optional
-//! `hf_xet` download accelerator.
+//! (`setup_engines.rs`) and their removal, and the diagnostics bundle.
 
 use std::sync::Arc;
 
 use serde::Serialize;
 
-use gglib_core::domain::{FastDownloadsState, RuntimeKind};
+use gglib_core::domain::RuntimeKind;
 use gglib_core::ports::{ModelRuntimePort, SystemProbePort};
 use gglib_core::services::AppCore;
 use gglib_core::utils::system::SystemMemoryInfo;
@@ -23,10 +22,6 @@ use crate::types::ModelsDirectoryInfo;
 /// Provides everything the frontend wizard needs to render its initial state.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "a wire type: each flag is a separate answer the setup wizard reads by name"
-)]
 pub struct SetupStatus {
     /// Whether the setup wizard has been completed previously.
     pub setup_completed: bool,
@@ -47,12 +42,6 @@ pub struct SetupStatus {
     pub gpu_info: GpuInfoDto,
     /// Models directory information.
     pub models_directory: ModelsDirectoryInfo,
-    /// Whether Python 3 is available, i.e. whether the optional `hf_xet`
-    /// accelerator *could* be provisioned. Downloading does not depend on it.
-    pub python_available: bool,
-    /// Whether the `hf_xet` accelerator is already provisioned, as the one
-    /// state every surface words.
-    pub fast_downloads: FastDownloadsState,
     /// System memory information.
     pub system_memory: Option<SystemMemoryInfo>,
     /// Why no model is suggested to this machine when the reason is not
@@ -152,16 +141,6 @@ impl SetupOps {
         // the wizard still opens.
         let models_directory = models_directory_info().unwrap_or_default();
 
-        // Optional hf_xet accelerator. Neither of these gates downloading —
-        // that runs natively over HTTP — they only tell the wizard whether the
-        // accelerator can be offered and whether it is already set up.
-        let python_available = gglib_download::cli_exec::preflight_fast_helper()
-            .await
-            .is_ok();
-
-        let fast_downloads =
-            FastDownloadsState::of(gglib_download::cli_exec::fast_helper_provisioned());
-
         // System memory
         let system_memory = system_memory(self.deps.system_probe.as_ref());
 
@@ -194,8 +173,6 @@ impl SetupOps {
             llama_platform_description,
             gpu_info,
             models_directory,
-            python_available,
-            fast_downloads,
             system_memory,
             no_suggestion_reason,
         })
@@ -222,32 +199,6 @@ impl SetupOps {
         kind: RuntimeKind,
     ) -> Option<String> {
         running_model(runtime, kind).await
-    }
-
-    /// Provision the optional `hf_xet` download accelerator.
-    ///
-    /// Creates a venv and installs `huggingface_hub` + `hf_xet`. This is the
-    /// only path that builds that environment — nothing provisions it
-    /// implicitly, and downloads work without it.
-    ///
-    /// Returns an error with details if Python is not available or setup fails.
-    pub async fn setup_python_env(&self) -> Result<(), GuiError> {
-        gglib_download::cli_exec::ensure_fast_helper_ready()
-            .await
-            .map_err(|e| GuiError::Internal(format!("Failed to setup Python environment: {e}")))
-    }
-
-    /// Remove the accelerator's environment; downloads revert to native HTTP.
-    ///
-    /// The mirror of [`Self::setup_python_env`] — `gglib config fast-downloads
-    /// disable`. Downloads keep working either way; this only removes the
-    /// faster path.
-    ///
-    /// Returns whether anything was there to remove, so a caller can tell
-    /// "disabled it" from "already off" rather than guessing.
-    pub fn remove_python_env(&self) -> Result<bool, GuiError> {
-        gglib_download::cli_exec::remove_fast_helper()
-            .map_err(|e| GuiError::Internal(format!("Failed to remove Python environment: {e}")))
     }
 
     /// A model sized to this machine, from the same shortlist `gglib up` uses
@@ -285,11 +236,11 @@ impl SetupOps {
     }
 
     /// Everything the diagnostics panel shows: dependency matrix, resolved
-    /// paths, detected acceleration, accelerator state.
+    /// paths, detected acceleration.
     ///
     /// Assembled in one call because they are read together — this is the
     /// "why isn't this working" surface, and someone comparing a missing
-    /// dependency against a resolved path should not be watching four
+    /// dependency against a resolved path should not be watching three
     /// spinners. Individually cheap: no network, and no subprocess beyond the
     /// version probes `dependency_report` already runs.
     pub fn diagnostics(&self) -> Result<Diagnostics, GuiError> {
@@ -312,32 +263,10 @@ impl SetupOps {
             },
         };
 
-        let fast_downloads = match gglib_download::cli_exec::fast_helper_status() {
-            Ok(status) => FastDownloadsInfo {
-                provisioned: status.provisioned,
-                env_dir: status.env_dir.display().to_string(),
-                legacy_path: status.legacy_path,
-                builder: status.builder,
-                available_builder: status.available_builder.to_string(),
-                error: None,
-                state: FastDownloadsState::of(status.provisioned),
-            },
-            Err(e) => FastDownloadsInfo {
-                provisioned: false,
-                env_dir: String::new(),
-                legacy_path: false,
-                builder: None,
-                available_builder: String::new(),
-                error: Some(e.to_string()),
-                state: FastDownloadsState::Off,
-            },
-        };
-
         Ok(Diagnostics {
             dependencies,
             paths,
             acceleration,
-            fast_downloads,
         })
     }
 }
@@ -356,35 +285,13 @@ pub struct AccelerationInfo {
     pub detection_error: Option<String>,
 }
 
-/// The optional `hf_xet` download accelerator's state.
-#[derive(Debug, Clone, Serialize)]
-#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "camelCase")]
-pub struct FastDownloadsInfo {
-    /// Whether a usable environment is present — the same question, and the
-    /// same answer, that selects the backend for a download.
-    pub provisioned: bool,
-    pub env_dir: String,
-    /// True when the environment sits at the pre-rename location.
-    pub legacy_path: bool,
-    /// Which tool built it, per its marker.
-    pub builder: Option<String>,
-    /// The tool that would build it now.
-    pub available_builder: String,
-    /// Why the status could not be read, when it could not.
-    pub error: Option<String>,
-    /// `provisioned` as the one state every surface words.
-    pub state: FastDownloadsState,
-}
-
-/// The system diagnostics bundle — `gglib config check-deps`, `paths` and
-/// `fast-downloads status` as one value.
+/// The system diagnostics bundle — `gglib config check-deps` and `paths`, and
+/// the acceleration a build would use, as one value.
 #[derive(Debug, Clone)]
 pub struct Diagnostics {
     pub dependencies: gglib_core::utils::system::DependencyReport,
     pub paths: gglib_core::paths::ResolvedPaths,
     pub acceleration: AccelerationInfo,
-    pub fast_downloads: FastDownloadsInfo,
 }
 
 #[path = "setup_engines.rs"]

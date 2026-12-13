@@ -9,12 +9,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 /// How far one file has got.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct FileProgress {
-    /// Bytes of the file on disk. Never falls, except once when the
-    /// accelerator fails and the native transport starts the file again.
-    /// Reaches `size` only when the file is complete.
+    /// Bytes of the file on disk. Never falls. Reaches `size` only when the
+    /// file is complete.
     pub bytes: u64,
-    /// Bytes received from the network for this file, over every attempt of
-    /// this run. Never falls. Bytes found already on disk are not in it.
+    /// Bytes received from the network for this file in this run. Never
+    /// falls. Bytes found already on disk are not in it.
     pub wire: u64,
     /// The file's size, when known.
     pub size: Option<u64>,
@@ -49,6 +48,10 @@ impl RawProgress {
 /// Sink a transport reports its readings to.
 pub type RawCallback = Arc<dyn Fn(RawProgress) + Send + Sync>;
 
+/// Callback for a transient note about a download, shown in place of its
+/// byte counts.
+pub type NoticeCallback = Arc<dyn Fn(&str) + Send + Sync>;
+
 /// A size of zero is a size nobody knows: `HuggingFace` metadata that carries
 /// no size arrives as 0.
 pub(crate) fn known_size(size: Option<u64>) -> Option<u64> {
@@ -57,17 +60,8 @@ pub(crate) fn known_size(size: Option<u64>) -> Option<u64> {
 
 /// Turns one file's transport readings into its [`FileProgress`].
 pub(crate) struct FileCounter {
-    state: Mutex<State>,
+    progress: Mutex<FileProgress>,
     sink: Option<ProgressCallback>,
-}
-
-#[derive(Default)]
-struct State {
-    progress: FileProgress,
-    /// Network bytes of the attempts before the current one.
-    wire_base: u64,
-    /// The next reading may lower `bytes`: set by [`FileCounter::restart`].
-    rewind: bool,
 }
 
 impl FileCounter {
@@ -78,10 +72,7 @@ impl FileCounter {
             ..FileProgress::default()
         };
         Self {
-            state: Mutex::new(State {
-                progress,
-                ..State::default()
-            }),
+            progress: Mutex::new(progress),
             sink,
         }
     }
@@ -92,38 +83,22 @@ impl FileCounter {
     /// a transport can have written every byte of a file that then fails its
     /// check, and only [`finish`](Self::finish) may say it is complete.
     pub(crate) fn observe(&self, raw: RawProgress) {
-        self.update(|state| {
-            let progress = &mut state.progress;
+        self.update(|progress| {
             progress.size = progress.size.or_else(|| known_size(raw.total));
 
             let written = progress
                 .size
                 .map_or(raw.written, |size| raw.written.min(size.saturating_sub(1)));
-            progress.bytes = if std::mem::take(&mut state.rewind) {
-                written
-            } else {
-                progress.bytes.max(written)
-            };
-            progress.wire = progress.wire.max(state.wire_base + raw.received);
+            progress.bytes = progress.bytes.max(written);
+            progress.wire = progress.wire.max(raw.received);
         });
-    }
-
-    /// The transport failed and another starts the file again.
-    ///
-    /// The network count carries on from where it stood. The new transport
-    /// may have none of the old one's bytes on disk, so its first reading is
-    /// taken as it comes, even when that is lower.
-    pub(crate) fn restart(&self) {
-        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        state.wire_base = state.progress.wire;
-        state.rewind = true;
     }
 
     /// The file is complete and `len` bytes long on disk.
     pub(crate) fn finish(&self, len: u64) {
-        self.update(|state| {
-            state.progress.bytes = len;
-            state.progress.size = Some(len);
+        self.update(|progress| {
+            progress.bytes = len;
+            progress.size = Some(len);
         });
     }
 
@@ -133,11 +108,11 @@ impl FileCounter {
         Arc::new(move |raw| counter.observe(raw))
     }
 
-    fn update(&self, change: impl FnOnce(&mut State)) {
+    fn update(&self, change: impl FnOnce(&mut FileProgress)) {
         let progress = {
-            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-            change(&mut state);
-            state.progress
+            let mut progress = self.progress.lock().unwrap_or_else(PoisonError::into_inner);
+            change(&mut progress);
+            *progress
         };
         if let Some(sink) = self.sink.as_ref() {
             sink(progress);

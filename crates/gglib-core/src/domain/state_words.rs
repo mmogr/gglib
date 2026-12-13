@@ -2,10 +2,9 @@
 //!
 //! A proxy that is listening, a model that is in memory, a paired machine
 //! that is reachable, a request that needs the key, an engine that is
-//! installed, a tool server that runs, the download accelerator, the models
-//! folder: each is one state with one word, and the CLI's
-//! printers, the daemon's wire types and the GUI's bindings all take it from
-//! here. The GUI takes its words from here as each of its screens is rebuilt
+//! installed, a tool server that runs, the models folder: each is one state
+//! with one word, and the CLI's printers, the daemon's wire types and the
+//! GUI's bindings all take it from here. The GUI takes its words from here as each of its screens is rebuilt
 //! on the redesign, and the CLI prints no word the GUI does not know.
 //!
 //! On the wire each state is its `snake_case` name; [`word`](EndpointState::word)
@@ -319,45 +318,6 @@ impl McpState {
 }
 
 impl fmt::Display for McpState {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.word())
-    }
-}
-
-/// Whether the optional download accelerator (`hf_xet`) is set up.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "snake_case")]
-pub enum FastDownloadsState {
-    /// Its environment is there, so downloads take the faster path.
-    On,
-    /// Not set up; downloads run natively over HTTP.
-    #[default]
-    Off,
-}
-
-impl FastDownloadsState {
-    /// Every state, in display order.
-    pub const ALL: [Self; 2] = [Self::On, Self::Off];
-
-    /// The state of an accelerator whose environment is `provisioned`, or
-    /// not.
-    #[must_use]
-    pub const fn of(provisioned: bool) -> Self {
-        if provisioned { Self::On } else { Self::Off }
-    }
-
-    /// The word a person reads.
-    #[must_use]
-    pub const fn word(self) -> &'static str {
-        match self {
-            Self::On => "On",
-            Self::Off => "Off",
-        }
-    }
-}
-
-impl fmt::Display for FastDownloadsState {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.word())
     }

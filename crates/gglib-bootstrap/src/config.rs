@@ -12,10 +12,10 @@ use gglib_core::hub_limit::OnLimit;
 /// kept in `gglib-core::paths` so that adapters own their own path
 /// strategies.
 ///
-/// [`BootstrapConfig::for_db`] is the daemon's and the CLI's: no models
-/// directory and no token of their own. A caller that keeps its models in a
-/// folder it owns and its token where it chooses, as an app on a phone does,
-/// names both.
+/// Every caller builds from [`BootstrapConfig::for_db`]: no models
+/// directory, no token of its own, and one connection per file. The daemon
+/// and the CLI also ask for the desktop's connections. An app on a phone
+/// names the folder it keeps its models in and its token.
 #[derive(Clone)]
 pub struct BootstrapConfig {
     /// Absolute path to the `SQLite` database file.
@@ -42,12 +42,18 @@ pub struct BootstrapConfig {
     /// itself, do at Hugging Face's rate limit: a one-shot command waits it
     /// out, and a daemon surfaces it.
     pub on_hub_limit: OnLimit,
+    /// How many connections the download manager fetches a large file
+    /// over at once: one in [`BootstrapConfig::for_db`], and
+    /// `DESKTOP_DOWNLOAD_CONNECTIONS` where the daemon and the CLI ask for
+    /// it. An upgrade fetched off the queue uses the same.
+    pub download_connections: usize,
 }
 
 impl BootstrapConfig {
     /// The database at `db_path`, with no models directory and no token: the
     /// download manager asks for the directory as each download starts, and
-    /// the token is the environment's. The Hub's rate limit is surfaced.
+    /// the token is the environment's. The Hub's rate limit is surfaced,
+    /// and a file is fetched over one connection.
     #[must_use]
     pub const fn for_db(db_path: PathBuf) -> Self {
         Self {
@@ -55,6 +61,7 @@ impl BootstrapConfig {
             models_dir: None,
             hf_token: None,
             on_hub_limit: OnLimit::Surface,
+            download_connections: 1,
         }
     }
 }
@@ -66,6 +73,7 @@ impl fmt::Debug for BootstrapConfig {
             .field("models_dir", &self.models_dir)
             .field("has_hf_token", &self.hf_token.is_some())
             .field("on_hub_limit", &self.on_hub_limit)
+            .field("download_connections", &self.download_connections)
             .finish()
     }
 }
@@ -84,6 +92,15 @@ mod tests {
         assert_eq!(config.db_path, PathBuf::from("/data/gglib.db"));
         assert_eq!(config.models_dir, None);
         assert_eq!(config.hf_token, None);
+    }
+
+    /// The phone builds from this and asks for nothing more, so it fetches
+    /// over one connection.
+    #[test]
+    fn a_config_for_a_database_fetches_over_one_connection() {
+        let config = BootstrapConfig::for_db(PathBuf::from("/data/gglib.db"));
+
+        assert_eq!(config.download_connections, 1);
     }
 
     #[test]

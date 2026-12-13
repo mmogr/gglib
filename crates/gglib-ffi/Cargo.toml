@@ -98,7 +98,7 @@ sha2 = { workspace = true }
 # The library's folders in a test.
 tempfile = { workspace = true }
 # `paths::isolate_data_root`, so a test's library never finds the user's own
-# gglib folder (the download accelerator's environment is looked for there).
+# gglib folder.
 gglib-core = { workspace = true, features = ["test-utils"] }
 # When a model a test stores was added.
 chrono = { workspace = true }

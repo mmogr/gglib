@@ -7,8 +7,8 @@
 # compiles with, and, under WSL2, the kernel setting that crashes npm.
 #
 # Everything else a build or a run needs — a GPU runtime and what building
-# for it takes, OpenSSL, Python, and on Linux the libraries the desktop app
-# links — is `gglib config check-deps`'s list, the one the GUI shows too.
+# for it takes, OpenSSL, and on Linux the libraries the desktop app links —
+# is `gglib config check-deps`'s list, the one the GUI shows too.
 # When a gglib binary exists this script ends by running that command, and
 # its exit status is the script's. When none does it says how to run it.
 

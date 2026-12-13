@@ -12,9 +12,8 @@ between the worker (core download logic) and publishing (the queue snapshot).
 
 - **Manager**: Orchestrates queue, leases, and worker lifecycle
 - **Worker**: Executes downloads, writes only to `watch::Sender` (no events):
-  the file's progress, and a note standing in for it (e.g. the optional
-  `hf_xet` accelerator being unavailable, so the transfer falls back to the
-  native path)
+  the file's progress, and a note standing in for it (e.g. a reconnect after
+  a quiet connection)
 - **Meter** (`meter.rs`): One per download, from its first file to its last.
   It carries the bytes of the files already in, so the download's bytes never
   fall back at a file boundary, and feeds the speed the bytes received and the

@@ -78,12 +78,6 @@ gglib completions
     zsh
 gglib config
 gglib config check-deps
-gglib config fast-downloads
-gglib config fast-downloads disable
-gglib config fast-downloads enable
-  --python
-gglib config fast-downloads prompt
-gglib config fast-downloads status
 gglib config llama
 gglib config llama detect
   --json

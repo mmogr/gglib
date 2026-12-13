@@ -19,7 +19,7 @@ use super::super::native::{NativeError, build_client, download_gated};
 type Notes = Arc<Mutex<Vec<(String, usize)>>>;
 
 /// A sink for the row's notes that records each beside `requests`.
-fn noting(requests: Arc<AtomicUsize>) -> (crate::cli_exec::NoticeCallback, Notes) {
+fn noting(requests: Arc<AtomicUsize>) -> (crate::executor::NoticeCallback, Notes) {
     let notes = Notes::default();
     let sink = Arc::clone(&notes);
     let notice = Arc::new(move |note: &str| {
@@ -33,7 +33,7 @@ fn noting(requests: Arc<AtomicUsize>) -> (crate::cli_exec::NoticeCallback, Notes
 fn noting_then_cancelling(
     requests: Arc<AtomicUsize>,
     cancel: CancellationToken,
-) -> (crate::cli_exec::NoticeCallback, Notes) {
+) -> (crate::executor::NoticeCallback, Notes) {
     let (record, notes) = noting(requests);
     let notice = Arc::new(move |note: &str| {
         record(note);
@@ -90,7 +90,7 @@ async fn a_cancel_ends_the_wait() {
     let fx = Fixture::new();
     let cancel = CancellationToken::new();
     let on_wait = cancel.clone();
-    let notice: crate::cli_exec::NoticeCallback = Arc::new(move |_: &str| on_wait.cancel());
+    let notice: crate::executor::NoticeCallback = Arc::new(move |_: &str| on_wait.cancel());
     let url = server.resolve_url();
     let req = super::super::native::NativeDownload {
         notice: Some(notice),
@@ -257,7 +257,7 @@ async fn a_refusal_closes_the_shared_gate() {
     let gate = HubGate::new();
     let cancel = CancellationToken::new();
     let on_wait = cancel.clone();
-    let notice: crate::cli_exec::NoticeCallback = Arc::new(move |_: &str| on_wait.cancel());
+    let notice: crate::executor::NoticeCallback = Arc::new(move |_: &str| on_wait.cancel());
     let url = server.resolve_url();
     let req = super::super::native::NativeDownload {
         notice: Some(notice),

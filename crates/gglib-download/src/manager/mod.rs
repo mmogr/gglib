@@ -1127,8 +1127,8 @@ impl DownloadManagerPort for DownloadManagerImpl {
         self.stop_all().await;
 
         // Bounded drain: wait up to 5s for active downloads to actually
-        // finalize so we don't return while the Python helper subprocesses
-        // are still cleaning up. Without this the CLI would exit with
+        // finalize so we don't return while their transfers are still
+        // cleaning up. Without this the CLI would exit with
         // partially-written files and no DB row — exactly the symptom
         // tracked in #466.
         let drain_deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);

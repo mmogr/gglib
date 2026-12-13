@@ -32,8 +32,7 @@ pub(crate) fn wait<F: Future>(call: F) -> F::Output {
 }
 
 /// The folders of a library under `root`, in a process whose gglib data
-/// root is its own: what a library resolves for itself, such as where the
-/// download accelerator's environment would be, is never the user's.
+/// root is its own: what a library resolves for itself is never the user's.
 pub(crate) fn dirs_in(root: &TempDir) -> LibraryDirs {
     gglib_core::paths::isolate_data_root();
     LibraryDirs {

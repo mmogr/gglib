@@ -7,7 +7,6 @@ import type { DependencyDto } from './generated/DependencyDto';
 import type { DependencyGroupDto } from './generated/DependencyGroupDto';
 import type { DependencyReportDto } from './generated/DependencyReportDto';
 import type { DiagnosticsDto } from './generated/DiagnosticsDto';
-import type { FastDownloadsState } from './generated/FastDownloadsState';
 import type { ModelsDirectoryInfo } from './generated/ModelsDirectoryInfo';
 import type { PinStanding } from './generated/PinStanding';
 import type { PinState } from './generated/PinState';
@@ -46,9 +45,6 @@ export interface SetupStatus {
   llamaPlatformDescription?: string | null;
   gpuInfo: GpuInfo;
   modelsDirectory: ModelsDirectoryInfo;
-  pythonAvailable: boolean;
-  /** Whether the accelerator is set up, as the state every surface words (`FAST_DOWNLOADS_WORDS`). */
-  fastDownloads: FastDownloadsState;
   systemMemory?: SystemMemoryInfo | null;
   /** Why no model is suggested when the reason is not that none fits (a GPU whose memory could not be read), in the daemon's words. */
   noSuggestionReason?: string | null;

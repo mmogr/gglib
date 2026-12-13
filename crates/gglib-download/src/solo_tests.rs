@@ -143,12 +143,15 @@ fn a_note_is_the_status_until_bytes_arrive_and_ends_with_its_file() {
     (solo.progress())(at(400, 1_000));
     assert_eq!(solo.row(now).text.status, "Downloading");
 
-    (solo.notices())("using direct transfer…");
-    assert_eq!(solo.row(now).text.status, "using direct transfer…");
+    (solo.notices())("connection lost, reconnecting (1 of 3)…");
+    assert_eq!(
+        solo.row(now).text.status,
+        "connection lost, reconnecting (1 of 3)…"
+    );
     (solo.progress())(at(500, 1_000));
     assert_eq!(solo.row(now).text.status, "Downloading");
 
-    (solo.notices())("using direct transfer…");
+    (solo.notices())("connection lost, reconnecting (1 of 3)…");
     solo.file_done(now);
     assert_eq!(solo.row(now).text.status, "Downloading");
 }

@@ -158,16 +158,6 @@ const PACKAGES: &[(&str, PackageNames)] = &[
         },
     ),
     (
-        "python3",
-        PackageNames {
-            debian: "python3",
-            fedora: "python3",
-            arch: "python",
-            suse: "python3",
-            generic: "python3",
-        },
-    ),
-    (
         "libssl-dev",
         PackageNames {
             debian: "libssl-dev",

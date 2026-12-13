@@ -12,9 +12,8 @@
 //! the two it came from: the spaces around it are dropped, and a blank value
 //! is no token.
 //!
-//! The token is a secret: it goes to the Hub as a request header, and to the
-//! download helper in its environment. Whatever holds it must keep it out of
-//! every log line and every error's text.
+//! The token is a secret: it goes to the Hub as a request header. Whatever
+//! holds it must keep it out of every log line and every error's text.
 
 /// The token in this process's environment, `HF_TOKEN`, when it holds one.
 #[must_use]

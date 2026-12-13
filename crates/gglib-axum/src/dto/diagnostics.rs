@@ -3,11 +3,10 @@
 //! `gglib config check-deps` and `paths` print directly from types that live
 //! in `gglib-core` and carry no `Serialize`, with an enum or a path where the
 //! wire has a string. Rather than derive serde onto domain types for the
-//! benefit of one HTTP route, this reshapes them here. The acceleration and
-//! fast-downloads halves need no reshaping: they go out as the service's own
-//! types.
+//! benefit of one HTTP route, this reshapes them here. The acceleration part
+//! needs no reshaping: it goes out as the service's own type.
 
-use gglib_app_services::setup::{AccelerationInfo, FastDownloadsInfo};
+use gglib_app_services::setup::AccelerationInfo;
 use gglib_core::paths::{ModelsDirSource, ResolvedPaths};
 use gglib_core::utils::system::{Dependency, DependencyGroup, DependencyReport, DependencyStatus};
 use serde::Serialize;
@@ -139,9 +138,9 @@ impl From<ResolvedPaths> for ResolvedPathsDto {
 
 /// Everything the diagnostics panel shows, in one request.
 ///
-/// One route rather than four because these are read together: the panel is
+/// One route rather than three because these are read together: the panel is
 /// "why isn't this working", and a user comparing a missing dependency
-/// against a resolved path should not be watching four spinners.
+/// against a resolved path should not be watching three spinners.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
@@ -149,7 +148,6 @@ pub(crate) struct DiagnosticsDto {
     pub dependencies: DependencyReportDto,
     pub paths: ResolvedPathsDto,
     pub acceleration: AccelerationInfo,
-    pub fast_downloads: FastDownloadsInfo,
 }
 
 /// A hardware-sized model suggestion — what `gglib up` picks on a first run.

@@ -5,9 +5,9 @@
  * Setup is not a route, and nothing opens it again.
  *
  * The gate reads the setup status once, and hands it to the place, which
- * does not read it again (each read runs the daemon's Python check). A read that
- * fails opens the shell, as before: a daemon that cannot be reached is not
- * a reason to run setup, and the shell's places each say what they could
+ * does not read it again (each read probes the GPU and the engines). A read
+ * that fails opens the shell, as before: a daemon that cannot be reached is
+ * not a reason to run setup, and the shell's places each say what they could
  * not read. Nothing is drawn while the read is out.
  *
  * @module app/SetupGate

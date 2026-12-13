@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.42.0-rc.1](https://github.com/mmogr/gglib/compare/v0.41.4-rc.1...v0.42.0-rc.1) (2026-12-13)
+
+
+### ⚠ BREAKING CHANGES
+
+* **downloads:** `gglib config fast-downloads` (with `status`, `enable`, `disable` and `prompt`) is no longer a command, and `GGLIB_FAST_DOWNLOADS` and `GGLIB_PYTHON` are no longer read: gglib fetches a large file as parallel ranges itself, as fast as the accelerator was, with nothing to set up. The daemon routes `POST /api/config/system/setup-python` and `POST /api/config/system/disable-fast-downloads` are gone, and `check-deps` no longer lists `python3`. What the accelerator left behind can be deleted by hand: `.python/gglib-hf-xet` (or `.conda/gglib-hf-xet` on an older install) and `.gglib-runtime/python` in gglib's data folder, and the `.cache/huggingface` folders inside model folders. Hugging Face's own chunk cache, `~/.cache/huggingface/xet`, was filled by the accelerator too and is shared with their other tools.
+
+### Internal
+
+* **daemon:** the daemon no longer sets up Python for downloads ([#2386](https://github.com/mmogr/gglib/issues/2386)) ([4f026d4](https://github.com/mmogr/gglib/commit/4f026d4dd08b3f5c517d3d07752650f5f603f284))
+* **deps:** bump taiki-e/install-action ([#2380](https://github.com/mmogr/gglib/issues/2380)) ([1da5560](https://github.com/mmogr/gglib/commit/1da556008ab0bac8f97b75576552af788d898dc6))
+* **deps:** bump the cargo-compatible group with 13 updates ([#2390](https://github.com/mmogr/gglib/issues/2390)) ([49a5f2b](https://github.com/mmogr/gglib/commit/49a5f2bceff31ecf68fe427bfd40aae56186a7f0))
+* **deps:** bump the npm-compatible group with 6 updates ([#2389](https://github.com/mmogr/gglib/issues/2389)) ([3ba6a8d](https://github.com/mmogr/gglib/commit/3ba6a8d83afc4eff53da8abc21a8433c5d5871b7))
+* **deps:** bump typescript-eslint ([#2388](https://github.com/mmogr/gglib/issues/2388)) ([46a492b](https://github.com/mmogr/gglib/commit/46a492b1a9484d853966e78a06b328c3983be748))
+* **downloads:** the notice callback lives with the downloader's progress types ([#2383](https://github.com/mmogr/gglib/issues/2383)) ([fed2971](https://github.com/mmogr/gglib/commit/fed2971ac8af4d6494dfb4b3b72fa563734d8ad9))
+* **downloads:** the Python download accelerator is gone ([#2387](https://github.com/mmogr/gglib/issues/2387)) ([e2b416e](https://github.com/mmogr/gglib/commit/e2b416e0a40ca20f1d3e21f3584c88f9603a11f7))
+* **gui:** the window no longer offers faster downloads ([#2384](https://github.com/mmogr/gglib/issues/2384)) ([dd70269](https://github.com/mmogr/gglib/commit/dd70269e751121f9084bc6cc4fe17878553dff18))
+
+## [0.41.4-rc.1](https://github.com/mmogr/gglib/compare/v0.41.3-rc.1...v0.41.4-rc.1) (2026-12-12)
+
+
+### What got faster
+
+* **downloads:** fetch a large file as ranges at once, written in order ([#2378](https://github.com/mmogr/gglib/issues/2378)) ([3b1aeac](https://github.com/mmogr/gglib/commit/3b1aeac189ffbe6bbed9fa42ba3a90be9f14ea53))
+* **downloads:** the window is twice the connections, so one slow chunk does not idle the rest ([#2381](https://github.com/mmogr/gglib/issues/2381)) ([395409e](https://github.com/mmogr/gglib/commit/395409ef35d90003a64b6db8e3c5347e29a8f667))
+
+
+### Internal
+
+* **downloads:** a stand-in Hub and CDN for the downloader's tests ([#2374](https://github.com/mmogr/gglib/issues/2374)) ([a4e67c1](https://github.com/mmogr/gglib/commit/a4e67c1a48dc4876bf3563b9525cbae6278be93c))
+* **downloads:** one in-order writer for the .part file ([#2375](https://github.com/mmogr/gglib/issues/2375)) ([8c1089b](https://github.com/mmogr/gglib/commit/8c1089bcae1907c8823a9ad11529a64b10e6be3d))
+* **downloads:** the signed address is asked for once ([#2377](https://github.com/mmogr/gglib/issues/2377)) ([ec70bb5](https://github.com/mmogr/gglib/commit/ec70bb523cb4b0805f80264c96b5360db80def35))
+
 ## [0.41.3-rc.1](https://github.com/mmogr/gglib/compare/v0.41.2-rc.1...v0.41.3-rc.1) (2026-12-06)
 
 

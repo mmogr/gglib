@@ -1,0 +1,96 @@
+<!doctype html>
+<!--
+  The card GitHub shows when the repository is linked: 1280×640, its words
+  the README's lead, its picture the chat shot in ../assets. `./take.sh
+  social-preview` renders it; retake gui-chat first, and upload the result
+  under the repository's Settings › Social preview, which is where GitHub
+  reads it from.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>gglib</title>
+    <style>
+      @font-face {
+        font-family: 'IBM Plex Mono';
+        font-weight: 400;
+        src: url('../../scripts/status_card/fonts/IBMPlexMono-Regular.woff') format('woff');
+      }
+      html,
+      body {
+        margin: 0;
+        width: 1280px;
+        height: 640px;
+        overflow: hidden;
+        background: #0b0b0d;
+        color: #f2f2f2;
+        font-family: -apple-system, 'Helvetica Neue', sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      .words {
+        position: absolute;
+        left: 72px;
+        top: 0;
+        bottom: 0;
+        width: 500px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+      }
+      .name {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-size: 28px;
+        font-weight: 600;
+        color: #b4b4ba;
+        margin-bottom: 26px;
+      }
+      .name i {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        background: #5fd38d;
+      }
+      h1 {
+        margin: 0 0 24px;
+        font-size: 43px;
+        line-height: 1.16;
+        font-weight: 700;
+        letter-spacing: -0.8px;
+      }
+      p {
+        margin: 0;
+        font-size: 22px;
+        line-height: 1.45;
+        color: #a0a0a8;
+      }
+      .address {
+        position: absolute;
+        left: 72px;
+        bottom: 44px;
+        font-family: 'IBM Plex Mono', Menlo, monospace;
+        font-size: 19px;
+        color: #8a8a90;
+      }
+      .window {
+        position: absolute;
+        left: 624px;
+        top: 96px;
+        width: 620px;
+        border-radius: 12px;
+        border: 1px solid #2a2a30;
+        box-shadow: 0 24px 80px rgba(0, 0, 0, 0.6);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="words">
+      <div class="name"><i></i>gglib</div>
+      <h1>A library and server for the GGUF models you run with llama.cpp.</h1>
+      <p>Every model you own in one place, as one endpoint, on your laptop and your phone.</p>
+    </div>
+    <div class="address">github.com/mmogr/gglib</div>
+    <img class="window" src="../assets/gui-chat.png" alt="" />
+  </body>
+</html>

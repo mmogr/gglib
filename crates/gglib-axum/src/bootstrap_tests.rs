@@ -59,3 +59,12 @@ async fn bootstrap_deletes_an_old_unlinked_image_and_keeps_a_fresh_one() {
         b"of a turn in flight"
     );
 }
+
+/// The daemon, and the desktop app that runs it, fetch a large file over
+/// the desktop's connections.
+#[test]
+fn the_daemon_fetches_over_the_desktops_connections() {
+    let config = core_config(std::path::PathBuf::from("/data/gglib.db"));
+
+    assert_eq!(config.download_connections, 16);
+}

@@ -31,8 +31,6 @@ pub enum Probe {
     LineLessV,
     /// The version in a compiler's `--version` banner.
     Compiler,
-    /// `--version`'s word 1, when it is a Python 3.
-    Python3,
     /// `pkg-config --modversion <name>`: the names are pkg-config modules.
     PkgConfig,
     /// Where libclang's shared library is (Linux): no name is asked.
@@ -162,16 +160,6 @@ const NODEJS: Source = Source::Url("https://nodejs.org");
 /// they nor what pkg-config is asked about are part of one. npm there is a
 /// `.cmd` script, which a program is not started as under its bare name.
 pub const NEEDS: &[Need] = &[
-    // Running gglib.
-    everywhere(
-        "python3",
-        Purpose::Run,
-        "Turns on the optional hf_xet download accelerator",
-        Probe::Python3,
-        Source::Package,
-        &["python3", "python"],
-    )
-    .optional(),
     // Building gglib from source.
     everywhere(
         "cargo",

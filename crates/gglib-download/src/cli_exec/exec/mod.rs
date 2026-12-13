@@ -1,8 +1,4 @@
 #![doc = include_str!("README.md")]
-pub(crate) mod python_bridge;
-pub(crate) mod python_env;
-mod python_protocol;
-mod python_requirements;
 
 use std::fs;
 use std::future::Future;
@@ -99,6 +95,7 @@ pub(super) async fn download(
         token: request.token.as_deref(),
         force: request.force,
         gate: &request.gate,
+        connections: request.connections,
     };
     fetch_files(id, &resolution.files, &transfer, rows.as_ref(), |plan| {
         let url = hub.file_url(plan.repo_id, plan.file, plan.revision);
@@ -139,16 +136,16 @@ struct Transfer<'a> {
     force: bool,
     /// Where the transfers keep the Hub's rate limit.
     gate: &'a HubGate,
+    /// How many connections a large file is fetched over at once.
+    connections: usize,
 }
 
 /// Fetch the download `id` of `files` with `fetch_one`, one file after
 /// another, handing `rows` the download's row while they are fetched.
 ///
 /// Each file's plan carries the sink the row's bytes are read from. It
-/// carries a sink for notes only when there is a `rows` to show them on.
-/// Without one the plan has none: the accelerator's environment setup then
-/// prints its notes to the console, and a note of the transfer's own is not
-/// shown.
+/// carries a sink for notes only when there is a `rows` to show them on:
+/// without one, a note of the transfer's own is not shown.
 async fn fetch_files<'a, F, Fut>(
     id: DownloadId,
     files: &'a [ResolvedFile],
@@ -175,6 +172,7 @@ where
             expected_size: file.size,
             cancel: None,
             gate: transfer.gate,
+            connections: transfer.connections,
         })
     };
     fetch_solo(id, files, rows, PROGRESS_TICK, fetch).await
@@ -242,6 +240,7 @@ pub async fn update_model(
         token: request.token,
         on_limit: request.on_limit,
         gate: request.gate,
+        connections: request.connections,
     };
 
     download(download_request, parser, rows).await

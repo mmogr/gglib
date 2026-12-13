@@ -17,7 +17,7 @@
    "mark": "title:gglib model download"
   },
   {
-   "type": "gglib model download unsloth/Qwen3-0.6B-GGUF -q Q8_0"
+   "type": "gglib model download unsloth/Qwen3-1.7B-GGUF -q Q8_0"
   },
   {
    "keys": "\r"

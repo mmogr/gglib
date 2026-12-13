@@ -113,16 +113,6 @@
       "word": "Failed"
     }
   ],
-  "fast_downloads": [
-    {
-      "state": "on",
-      "word": "On"
-    },
-    {
-      "state": "off",
-      "word": "Off"
-    }
-  ],
   "models_dir": [
     {
       "state": "writable",

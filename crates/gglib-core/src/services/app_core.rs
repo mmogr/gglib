@@ -37,6 +37,7 @@ pub struct AppCore {
     hf_token: Option<String>,
     on_hub_limit: OnLimit,
     hub_gate: Arc<HubGate>,
+    download_connections: usize,
 }
 
 impl AppCore {
@@ -66,6 +67,7 @@ impl AppCore {
             hf_token: None,
             on_hub_limit: OnLimit::Surface,
             hub_gate: Arc::default(),
+            download_connections: 1,
         }
     }
 
@@ -162,6 +164,21 @@ impl AppCore {
     #[must_use]
     pub fn hub_gate(&self) -> Arc<HubGate> {
         Arc::clone(&self.hub_gate)
+    }
+
+    /// This core, fetching an upgrade's files over `connections` at once,
+    /// as its process's download manager fetches a download's.
+    #[must_use]
+    pub const fn with_download_connections(mut self, connections: usize) -> Self {
+        self.download_connections = connections;
+        self
+    }
+
+    /// How many connections an upgrade's download fetches a file over: one
+    /// unless its process asked for more.
+    #[must_use]
+    pub const fn download_connections(&self) -> usize {
+        self.download_connections
     }
 }
 

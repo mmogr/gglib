@@ -46,6 +46,9 @@ struct CoreHub {
     on_limit: OnLimit,
     /// Where it keeps the Hub's rate limit: the Hub client's gate.
     gate: Arc<HubGate>,
+    /// The connections an upgrade's download fetches a file over: the
+    /// download manager's.
+    connections: usize,
 }
 
 /// Each holder, for `config`: the download manager's config names its models
@@ -69,12 +72,14 @@ fn holders(config: &BootstrapConfig, env_token: impl FnOnce() -> Option<String>)
         download_config: DownloadManagerConfig {
             models_directory: config.models_dir.clone(),
             hub_gate: Arc::clone(&gate),
+            download_connections: config.download_connections,
             ..DownloadManagerConfig::default().with_hf_token(token.clone())
         },
         core: CoreHub {
             token,
             on_limit: config.on_hub_limit.clone(),
             gate,
+            connections: config.download_connections,
         },
     }
 }
@@ -246,7 +251,8 @@ fn wire(
         )
         .with_hf_token(core.token)
         .with_on_hub_limit(core.on_limit)
-        .with_hub_gate(core.gate),
+        .with_hub_gate(core.gate)
+        .with_download_connections(core.connections),
     );
 
     BuiltCore {
@@ -404,6 +410,21 @@ mod tests {
             ),
             "got {refused:?}"
         );
+    }
+
+    /// The connections the config asks for are the download manager's,
+    /// and an upgrade's download off the queue takes the same.
+    #[test]
+    fn the_configs_connections_are_the_download_managers_and_the_cores() {
+        let config = BootstrapConfig {
+            download_connections: 7,
+            ..BootstrapConfig::for_db(PathBuf::from("/data/gglib.db"))
+        };
+
+        let holders = holders(&config, || None);
+
+        assert_eq!(holders.download_config.download_connections, 7);
+        assert_eq!(holders.core.connections, 7);
     }
 
     #[test]

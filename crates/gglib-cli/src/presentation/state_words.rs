@@ -16,8 +16,8 @@ mod tests {
     use std::path::PathBuf;
 
     use gglib_core::domain::{
-        ChoiceSource, EndpointState, EngineState, FastDownloadsState, KeyState, McpState,
-        ModelsDirState, ReachState, ResidencyState,
+        ChoiceSource, EndpointState, EngineState, KeyState, McpState, ModelsDirState, ReachState,
+        ResidencyState,
     };
     use gglib_core::services::{OverallHealth, ShardHealth, damaged_line};
     use serde::Serialize;
@@ -42,7 +42,6 @@ mod tests {
         choice: Vec<Recorded>,
         engine: Vec<Recorded>,
         tool_server: Vec<Recorded>,
-        fast_downloads: Vec<Recorded>,
         models_dir: Vec<Recorded>,
         verdict: Vec<Recorded>,
         file_health: Vec<Recorded>,
@@ -90,10 +89,6 @@ mod tests {
             choice: ChoiceSource::ALL.iter().map(|s| row(s, s.word())).collect(),
             engine: EngineState::ALL.iter().map(|s| row(s, s.word())).collect(),
             tool_server: McpState::ALL.iter().map(|s| row(s, s.word())).collect(),
-            fast_downloads: FastDownloadsState::ALL
-                .iter()
-                .map(|s| row(s, s.word()))
-                .collect(),
             models_dir: ModelsDirState::ALL
                 .iter()
                 .map(|s| row(s, s.word()))
