@@ -6,7 +6,7 @@ Current application settings:
   close-to-tray            None
   default-context-size     None (sized per launch)
   default-image-model-id   None
-  default-model-id         2 (Qwen3-4B-Instruct-2507)
+  default-model-id         1 (Qwen3-4B-Instruct-2507)
   inference-profiles       None
   llama-base-port          9300
   loop-guard               None
@@ -15,7 +15,7 @@ Current application settings:
   max-stagnation-steps     None
   max-tool-iterations      None
   mcp-drawing              None (off)
-  models-dir               /Users/mmogr/.local/share/gglib-demo/models (environment, Writable)
+  models-dir               /Users/mmogr/.local/share/llama_models (environment, Writable)
   proxy-allowed-hosts      None
   proxy-api-key            None
   proxy-autostart          None (on)

@@ -116,9 +116,23 @@ sentence, the flag that answers the question, usually `--yes`.
 
 ## How these pages were made
 
-Every output block on these pages but one was recorded by running the command, with
+Every output block on these pages but two was recorded by running the command, with
 [`docs/screenshots/snippets.py`](../screenshots/snippets.py), against a gglib
-with its own data folder and models; the pages change when the output does. The machine's user is shown as `mmogr`, and a demo proxy recorded on 8081, when the recording machine's own daemon held 8080, is shown on the demo's stored port, 8080. The one exception, the `load`/`unload` block in [model.md](model.md), is marked as illustrative where it stands.
+in a home folder of its own, with three models. A recording shows the gglib
+of the day it was made, and stays as it is when gglib changes:
+
+<!-- recorded -->
+The blocks on these pages were recorded on 2026-12-13, with gglib 0.42.0-rc.1 (a1468c8fcabe).
+<!-- /recorded -->
+
+The checks of a release's pull request fail once the recordings are more
+than 30 days old.
+
+The machine's user is shown as `mmogr`, and the recording copy's ports as the
+ports a default install has: the daemon on 9887, the endpoint on 8080 and
+llama-server from 9300. The two exceptions, the `load`/`unload` block in
+[model.md](model.md) and the question `serve` asks in [proxy.md](proxy.md),
+are marked as illustrative where they stand.
 
 ## See also
 

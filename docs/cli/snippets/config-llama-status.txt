@@ -1,14 +1,14 @@
 $ gglib config llama status
 Status: Installed
 Binary: /Users/mmogr/Library/Application Support/gglib/.llama/bin/llama-server
-Pinned release: b11960, which is the one installed.
+Pinned release: b12977, which is the one installed.
 Health: ✓ Functional
 
 Pre-built download:
-  Version: b11960
+  Version: b12977
   Platform: macOS ARM64 (Metal)
-  Installed: 2026-11-09 10:12:02 UTC
+  Installed: 2026-12-13 10:30:32 UTC
 
-Binary version: version: 0.8.0-dev (build 11960, commit 8642541b2)
-  Build: b11960
+Binary version: version: 1.1.1-dev (build 12977, commit 1579b0254)
+  Build: b12977
   Native capabilities: RuntimeFlags(PEG_NATIVE_TOOL_CALLS)

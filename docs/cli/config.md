@@ -14,7 +14,7 @@ Current application settings:
   close-to-tray            None
   default-context-size     None (sized per launch)
   default-image-model-id   None
-  default-model-id         2 (Qwen3-4B-Instruct-2507)
+  default-model-id         1 (Qwen3-4B-Instruct-2507)
   inference-profiles       None
   llama-base-port          9300
   loop-guard               None
@@ -23,7 +23,7 @@ Current application settings:
   max-stagnation-steps     None
   max-tool-iterations      None
   mcp-drawing              None (off)
-  models-dir               /Users/mmogr/.local/share/gglib-demo/models (environment, Writable)
+  models-dir               /Users/mmogr/.local/share/llama_models (environment, Writable)
   proxy-allowed-hosts      None
   proxy-api-key            None
   proxy-autostart          None (on)
@@ -145,16 +145,16 @@ Not installed.
 $ gglib config llama status
 Status: Installed
 Binary: /Users/mmogr/Library/Application Support/gglib/.llama/bin/llama-server
-Pinned release: b11960, which is the one installed.
+Pinned release: b12977, which is the one installed.
 Health: ✓ Functional
 
 Pre-built download:
-  Version: b11960
+  Version: b12977
   Platform: macOS ARM64 (Metal)
-  Installed: 2026-11-09 10:12:02 UTC
+  Installed: 2026-12-13 10:30:32 UTC
 
-Binary version: version: 0.8.0-dev (build 11960, commit 8642541b2)
-  Build: b11960
+Binary version: version: 1.1.1-dev (build 12977, commit 1579b0254)
+  Build: b12977
   Native capabilities: RuntimeFlags(PEG_NATIVE_TOOL_CALLS)
 ```
 <!-- /snippet -->
@@ -224,31 +224,30 @@ one exists and for one this build refuses.
 <!-- snippet: config-paths -->
 ```console
 $ gglib config paths
-binary = /Users/mmogr/.local/src/gglib/target/release/gglib
-version = 0.31.0-rc.8 (062c4956c712)
-data_root_source = GGLIB_DATA_DIR
-daemon_port = 9907
+binary = /Users/mmogr/.cargo/bin/gglib
+version = 0.42.0-rc.1 (a1468c8fcabe)
+data_root_source = default
+daemon_port = 9887
 data_root = /Users/mmogr/Library/Application Support/gglib
 resource_root = /Users/mmogr/Library/Application Support/gglib
 database_path = /Users/mmogr/Library/Application Support/gglib/data/gglib.db
 llama_server_path = /Users/mmogr/Library/Application Support/gglib/.llama/bin/llama-server
 sd_server_path = /Users/mmogr/Library/Application Support/gglib/.sd/bin/sd-server
-models_dir = /Users/mmogr/Library/Application Support/gglib/models
+models_dir = /Users/mmogr/.local/share/llama_models
 models_source = EnvVar
-gglib_on_path_1 = /Users/mmogr/.local/src/gglib/target/release/gglib (0.31.0-rc.8, runs as `gglib`, this one)
-gglib_on_path_2 = /Users/mmogr/.cargo/bin/gglib (0.31.0-rc.7, shadowed)
-gglib_on_path_3 = /opt/homebrew/bin/gglib (0.30.1, shadowed)
-desktop_app_1 = /Applications/gglib.app (0.30.1)
+schema_generation = 11
+gglib_on_path_1 = /Users/mmogr/.cargo/bin/gglib (0.42.0-rc.1, runs as `gglib`, this one)
+desktop_app_1 = /Applications/gglib.app (0.42.0-rc.1)
 ```
 <!-- /snippet -->
 
 - `data_root` holds the database, the engines, logs and pids; it is per
   user, `~/Library/Application Support/gglib` on a Mac, and every build of
-  gglib shares it unless `GGLIB_DATA_DIR` names another. This recording
-  ran with `GGLIB_DATA_DIR` and `GGLIB_MODELS_DIR` set.
+  gglib shares it unless `GGLIB_DATA_DIR` names another;
+  `data_root_source` says which, `default` here.
 - `daemon_port` is the daemon's management port, not the endpoint's.
-- `schema_generation`, after `models_source` and newer than this
-  recording, is the newest library this build opens. Another copy reads it
+- `schema_generation`, after `models_source`, is the newest library this
+  build opens. Another copy reads it
   to learn whether to hand a command over (see
   [compatibility](../compatibility.md)).
 - `gglib_on_path_N` lists each `gglib` on `PATH` in the order a shell

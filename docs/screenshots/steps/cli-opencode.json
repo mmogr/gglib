@@ -1,10 +1,10 @@
 {
  "cols": 110,
  "rows": 28,
- "env": {"GGLIB_DATA_DIR": "~/.local/share/gglib-demo", "GGLIB_MODELS_DIR": "~/.local/share/gglib-demo/models", "GGLIB_DAEMON_PORT": "9907", "HOME": "~/.local/share/gglib-demo/home", "XDG_CONFIG_HOME": "~/.local/share/gglib-demo/opencode/config", "XDG_DATA_HOME": "~/.local/share/gglib-demo/opencode/data", "XDG_STATE_HOME": "~/.local/share/gglib-demo/opencode/state", "XDG_CACHE_HOME": "~/.local/share/gglib-demo/opencode/cache", "GIT_PAGER": "cat"},
+ "env": {"GGLIB_DAEMON_PORT": "9907", "HOME": "~/.local/share/gglib-demo/home", "XDG_CONFIG_HOME": "~/.local/share/gglib-demo/opencode/config", "XDG_DATA_HOME": "~/.local/share/gglib-demo/opencode/data", "XDG_STATE_HOME": "~/.local/share/gglib-demo/opencode/state", "XDG_CACHE_HOME": "~/.local/share/gglib-demo/opencode/cache", "GIT_PAGER": "cat"},
  "cwd": "~/.local/share/gglib-demo/home/orders-api",
  "panes": [
-  {"name": "gglib", "rows": 11, "cmd": "tail -n 0 -F \"$GGLIB_DATA_DIR/logs/daemon.log\" | grep --line-buffered -v -E '[0-9]{4}-[0-9]{2}-[0-9]{2}T'"}
+  {"name": "gglib", "rows": 11, "cmd": "tail -n 0 -F \"$HOME/Library/Application Support/gglib/logs/daemon.log\" | grep --line-buffered -v -E '[0-9]{4}-[0-9]{2}-[0-9]{2}T'"}
  ],
  "steps": [
   {"mark": "chapter:Ask opencode to fix something"},

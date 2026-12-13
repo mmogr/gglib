@@ -1,4 +1,4 @@
-// Usage: node render.mjs <in.cast> [out.gif|out.png] [--text out.txt] [--idle 1.2] [--hold 4] [--rename from=to]...
+// Usage: node render.mjs <in.cast> [out.gif|out.png] [--text out.txt] [--idle 1.2] [--hold 4] [--rename from=to | 'from=>to']...
 //
 // Plays an asciicast (record.py writes them) into xterm.js in headless
 // Chrome, screenshots each change, and has ffmpeg make the GIF. An output
@@ -51,8 +51,10 @@ const hold = flag('--hold', 4);
 const renames = args.flatMap((a, i) => {
   if (a !== '--rename') return [];
   const pair = args[i + 1];
-  if (!(pair?.indexOf('=') > 0)) throw new Error(`--rename wants from=to, not ${pair}`);
-  return [[pair.slice(0, pair.indexOf('=')), pair.slice(pair.indexOf('=') + 1)]];
+  // `from=>to` when the text to replace holds an `=` of its own.
+  const [at, width] = pair?.includes('=>') ? [pair.indexOf('=>'), 2] : [pair?.indexOf('=') ?? -1, 1];
+  if (!(at > 0)) throw new Error(`--rename wants from=to, not ${pair}`);
+  return [[pair.slice(0, at), pair.slice(at + width)]];
 });
 const fps = +(process.env.FPS || 10);
 const card = +(process.env.CARD || 1.6);

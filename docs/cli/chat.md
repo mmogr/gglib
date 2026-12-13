@@ -12,10 +12,17 @@ chat. While the model loads, the reply waits on one line on stderr,
 <!-- snippet: q -->
 ```console
 $ gglib q "Write a haiku about a cold start"
-The system begins,  
-Cold wake of servers awaiting—  
-Silent, steady light.
-  0.7 s · 94 t/s · 0 tokens reused
+I'll create a haiku about a cold start. A haiku typically follows a 5-7-5 syllable 
+structure and often captures a moment in nature or a simple observation.
+
+Cold engine starts,  
+Silent gears wait for breath—  
+Winter's first step.
+
+This haiku captures the quiet anticipation of a cold start, focusing on the stillness 
+before movement and the initial, hesitant beginning of something new, much like winter's
+first steps.
+  4.3 s · 78 t/s · 3 tokens reused
 
 Continue chatting? (Y/n): 
 n
@@ -35,32 +42,27 @@ default. Under `--remote` it asks the model last asked of that machine.
 <!-- snippet: q-pipe -->
 ```console
 $ grep -E "WARN|ERROR" server.log | gglib q --quiet "What went wrong here?"
-The logs indicate that the application is experiencing a **database connection pool exhaustion** issue. Here's what went wrong:
+The log entries indicate a critical issue with the database connection pool in the application. Here's what went wrong:
 
-1. **Database Pool at Capacity**:
-   - The log shows "pool at 10/10 connections", meaning the database connection pool has reached its maximum limit of 10 connections.
-   - Every request that requires a database connection (like `/orders` or `/orders/export`) is being queued because no additional connections are available.
+1. **Database Connection Pool Exhausted**: The warning messages show that the database connection pool reached its maximum capacity of 10 connections (e.g., "pool at 10/10 connections, request queued"). This means no additional connections could be allocated to handle new requests.
 
-2. **Connection Timeout Errors**:
-   - The error "timed out after 5s waiting for a connection" means the application waited up to 5 seconds for a connection but couldn't get one, resulting in a **500 Internal Server Error**.
+2. **Request Queueing and Timeout**: As new requests arrive (e.g., `/orders/export`, `/orders`), they are placed in a queue because no available database connections exist. Eventually, the application times out after waiting 5 seconds for a connection (shown in `ERROR db: timed out after 5s waiting for a connection`).
 
-3. **Request Failures**:
-   - The failed requests (`GET /orders`, `GET /orders/export`) result in HTTP 500 errors, indicating the server could not fulfill these requests due to the database being unresponsive from the connection pool perspective.
+3. **Application Errors**: The requests fail with HTTP 500 errors, which indicates server-side failures due to the inability to process the database operations.
 
-### Root Cause
-The database connection pool has been filled up with active connections (possibly due to:
-- Too many concurrent requests,
-- Long-running database queries,
-- Inefficient query handling or lack of proper connection reuse,
-- No connection timeout or auto-recovery mechanisms).
+### Root Cause:
+The database connection pool is at capacity because either:
+- There are too many concurrent requests.
+- The application is not releasing database connections properly (leak).
+- The database configuration has a small or misconfigured pool size.
 
-### Recommended Actions
-1. **Increase the connection pool size** in the configuration if possible.
-2. **Optimize queries** to reduce execution time and avoid holding connections for long durations.
-3. **Implement connection pooling recovery** or circuit breakers to handle failures gracefully.
-4. **Add logging** to identify which requests are causing the most connections.
+### Recommendations:
+1. **Increase the Connection Pool Size** in the database configuration to handle more concurrent requests.
+2. **Review and fix connection leaks** by ensuring connections are closed after use.
+3. **Add retry logic or circuit breaking** for database requests to avoid cascading failures.
+4. **Monitor request rates** and implement rate limiting if necessary.
 
-Without additional context (e.g., code, configuration), this is the best interpretation of the problem.
+This is a common performance bottleneck in APIs with high concurrency or slow database response times.
 ```
 <!-- /snippet -->
 
@@ -88,18 +90,19 @@ An interactive session with tool access: gglib's own file tools plus any
 <!-- snippet: chat -->
 ```console
 $ gglib chat Qwen3-4B-Instruct-2507
-Files: /Users/mmogr/Library/Application Support/gglib/home/orders-api (read-only)
+  starting gglib daemon…
+Files: /Users/mmogr/orders-api (read-only)
 Agentic chat ready. Type /help for help, /quit to exit.
-Session #20 — resume later with: gglib chat --continue 20
+Session #1 — resume later with: gglib chat --continue 1
 You: Read app.py and say in one sentence what it serves.
 
   ⚙  Read File  app.py …
   ✓  Read File  0ms  22 lines  import io
-The app.py file serves a Flask application that provides an endpoint to retrieve the 
-latest 50 orders in JSON format and another endpoint to export orders in CSV format.
+The app.py file serves a Flask application that provides a JSON endpoint to retrieve the
+latest 50 orders and a CSV export endpoint to download orders in CSV format.
   0.5 s · 89 t/s · 728 tokens reused
 You: /exit
-Session #20 saved. Resume with: gglib chat --continue 20
+Session #1 saved. Resume with: gglib chat --continue 1
 ```
 <!-- /snippet -->
 
@@ -255,16 +258,16 @@ newest first; `cancel` stops one.
 <!-- snippet: run-start -->
 ```console
 $ gglib run start -m Qwen3-4B-Instruct-2507 "Summarise the builder pattern in two sentences"
-run-4cdda1b431fe
-  Started. Read it with `gglib run show run-4cdda1b431fe`.
+run-8d44255e3d93
+  Started. Read it with `gglib run show run-8d44255e3d93`.
 ```
 <!-- /snippet -->
 
 <!-- snippet: run-show -->
 ```console
-$ gglib run show run-4cdda1b431fe
-The Builder pattern is a creational design pattern that separates the construction of a complex object from its representation, allowing the same construction process to create different representations. It is particularly useful when dealing with objects that have many optional components or when you need to create objects with complex configurations.
-  run run-4cdda1b431fe completed
+$ gglib run show run-8d44255e3d93
+The builder pattern is a creational design pattern that separates the construction of a complex object from its representation, allowing the same construction process to create different representations. It is particularly useful when an object has many optional components or when you want to create objects with different configurations without cluttering the constructor.
+  run run-8d44255e3d93 completed
 ```
 <!-- /snippet -->
 

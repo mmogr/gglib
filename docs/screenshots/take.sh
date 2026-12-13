@@ -5,18 +5,27 @@
 #        ./take.sh --list
 #
 # A picture is named without its extension. Each is one steps file run
-# against the demo copy in ~/.local/share/gglib-demo (README.md says how to
-# build it and what each picture wants in it), with the gglib under test
-# first on PATH. OUT names another folder to write to (docs/assets), and
-# CASTS a folder to keep the terminal recordings in.
+# against the demo copy in ~/.local/share/gglib-demo (./demo.sh builds it,
+# and README.md says what each picture wants in it), with the copy's own
+# gglib first on PATH. OUT names another folder to write to (docs/assets),
+# and CASTS a folder to keep the terminal recordings in.
 #
 # Every picture gets the same renames, so none names the machine that took
-# it: this account becomes mmogr, the demo copy's folder becomes the folder
-# gglib uses by default on a Mac, and the copy's proxy port 9908 is shown as
-# 8080. shot.mjs and render.mjs refuse a picture that still holds a detail of
-# this machine (private.mjs).
+# it: the demo copy's home and this account's become /Users/mmogr, and the
+# copy's daemon port 9907 and proxy port 9908 are shown as 9887 and 8080.
+# shot.mjs and render.mjs refuse a picture that still holds a detail of this
+# machine (private.mjs).
 set -euo pipefail
 cd "$(dirname "$0")"
+# A GGLIB_ variable in the caller's shell would win over the copy's home,
+# in the commands here and in the shells record.py starts: three of them
+# name a folder.
+# GGLIB_LINUX is not gglib's: it names the Linux gglib for cli-remote, and
+# is handed to remote-sandbox.sh alone.
+linux=${GGLIB_LINUX:-}
+for name in $(compgen -e | grep '^GGLIB_' || true); do
+  unset "$name"
+done
 
 PICTURES="cli-up cli-opencode cli-model-download cli-proxy-dashboard cli-remote gui-library gui-chat tray-dashboard social-preview"
 if [ $# -eq 0 ] || [ "$1" = "--list" ]; then
@@ -28,8 +37,8 @@ DEMO=$HOME/.local/share/gglib-demo
 OUT=${OUT:-../assets}
 RENAMES=(
   --rename "$DEMO/home=/Users/mmogr"
-  --rename "$DEMO=/Users/mmogr/Library/Application Support/gglib"
   --rename "$HOME=/Users/mmogr"
+  --rename "127.0.0.1:9907=127.0.0.1:9887"
   --rename "127.0.0.1:9908=127.0.0.1:8080"
   --rename "--port 9908=--port 8080"
 )
@@ -41,9 +50,28 @@ else
   trap 'rm -rf "$casts"' EXIT
 fi
 
-# The demo copy's gglib: its own data, models, daemon port and home.
+# The demo copy's gglib: the copy's home and a daemon port of its own, and
+# nothing else, so it keeps its data where a default install does.
+export PATH="$DEMO/home/.cargo/bin:$PATH"
 demo() {
-  GGLIB_DATA_DIR=$DEMO GGLIB_MODELS_DIR=$DEMO/models GGLIB_DAEMON_PORT=9907 HOME=$DEMO/home gglib "$@"
+  GGLIB_DAEMON_PORT=9907 HOME=$DEMO/home gglib "$@"
+}
+
+# Every picture but the link card and the invite is of the copy. Stops when
+# there is none, or when its gglib would keep its data, engines or models
+# anywhere but under the copy's home: a recording writes, and it must not
+# write to a library of yours.
+need_copy() {
+  [ -x "$DEMO/home/.cargo/bin/gglib" ] || { echo "no demo copy at $DEMO: ./demo.sh builds it" >&2; exit 1; }
+  local paths line key
+  paths=$(demo config paths 2>/dev/null || true)
+  for key in data_root resource_root models_dir; do
+    line=$(printf '%s\n' "$paths" | sed -n "s/^$key = //p")
+    case "$line" in
+      "$DEMO/home"/*) ;;
+      *) echo "the copy's gglib has $key = '$line', not under $DEMO/home: stopping" >&2; exit 1 ;;
+    esac
+  done
 }
 
 # The window's address, with the daemon's token in its fragment.
@@ -58,6 +86,13 @@ terminal() {
 }
 
 for picture in "$@"; do
+  # The link card is a page, and the invite is made in a container that
+  # only wants the folder its terminal starts in.
+  case "$picture" in
+    social-preview) ;;
+    cli-remote) mkdir -p "$DEMO/home" ;;
+    *) need_copy ;;
+  esac
   case "$picture" in
     cli-up) terminal cli-up cli-up.gif 1 5 ;;
     cli-opencode)
@@ -79,7 +114,7 @@ for picture in "$@"; do
     cli-remote)
       # An invite spells its machine's addresses, so this one is made in a
       # container that has none worth keeping; remote-sandbox.sh says how.
-      ./remote-sandbox.sh up || { ./remote-sandbox.sh down; exit 1; }
+      GGLIB_LINUX=$linux ./remote-sandbox.sh up || { ./remote-sandbox.sh down; exit 1; }
       terminal cli-remote cli-remote.png 1 0 || { ./remote-sandbox.sh down; exit 1; }
       ./remote-sandbox.sh down
       ;;

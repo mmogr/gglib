@@ -7,7 +7,7 @@ pipeline between a client and llama-server buys. Every run is kept, and
 
 <!-- snippet: benchmark-compare -->
 ```console
-$ gglib benchmark compare --prompt "Write a haiku about a lighthouse, and nothing else." -m Qwen3-4B-Instruct-2507 -m Qwen3.8-27B --max-tokens 400
+$ gglib benchmark compare --prompt "Write a haiku about a lighthouse, and nothing else." -m Qwen3-4B-Instruct-2507 -m Qwen3.8-27B --max-tokens 1000
 
   ╭─ 📊 Benchmark Compare ─────────────────╮
   Models : Qwen3-4B-Instruct-2507, Qwen3.8-27B
@@ -15,19 +15,19 @@ $ gglib benchmark compare --prompt "Write a haiku about a lighthouse, and nothin
   ╰───────────────────────────────────────╯
 
 [1/2] Qwen3-4B-Instruct-2507
-Silent sentinel,  
-waves whisper past your beam—  
-light cuts the night deep.
-✓ 82.9 tok/s gen  ·  502.4 tok/s prompt  ·  19 tokens  ·  0.2s
+Salt wind bites the stone,  
+beacon burns through fog and night—  
+sea breathes in silence.
+✓ 82.4 tok/s gen  ·  316.1 tok/s prompt  ·  23 tokens  ·  0.3s
 
 [2/2] Qwen3.8-27B
-thought for 10.3s
-Beacon cuts the night
-steady hand against the waves
-rock endures below
-✓ 27.0 tok/s gen  ·  110.2 tok/s prompt  ·  293 tokens  ·  10.8s
+thought for 7.5s
+Beam cuts through the night
+waves crash black against the stone
+light guards lonely shores
+✓ 24.5 tok/s gen  ·  97.8 tok/s prompt  ·  199 tokens  ·  8.1s
 
-✓ Run #7 complete
+✓ Run #1 complete
 ```
 <!-- /snippet -->
 

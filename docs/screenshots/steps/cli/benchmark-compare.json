@@ -2,8 +2,6 @@
  "cols": 88,
  "rows": 30,
  "env": {
-  "GGLIB_DATA_DIR": "~/.local/share/gglib-demo",
-  "GGLIB_MODELS_DIR": "~/.local/share/gglib-demo/models",
   "GGLIB_DAEMON_PORT": "9907",
   "HOME": "~/.local/share/gglib-demo/home",
   "GIT_PAGER": "cat"
@@ -14,7 +12,7 @@
    "sleep": 0.5
   },
   {
-   "type": "gglib benchmark compare --prompt \"Write a haiku about a lighthouse, and nothing else.\" -m Qwen3-4B-Instruct-2507 -m Qwen3.8-27B --max-tokens 400"
+   "type": "gglib benchmark compare --prompt \"Write a haiku about a lighthouse, and nothing else.\" -m Qwen3-4B-Instruct-2507 -m Qwen3.8-27B --max-tokens 1000"
   },
   {
    "keys": "\r"

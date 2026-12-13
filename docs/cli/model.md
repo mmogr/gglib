@@ -11,10 +11,10 @@ $ gglib model list
 Found 3 model(s):
 
 ID  Name                      Model ID               Params   Arch         Quant    Size       Context    Images  Draws Added                File Path
--------------------------------------------------------------------------------------------------------------------------------------------------------------------
-3   Qwen3.8-27B               Qwen3.8-27B            27.0B    qwen35       Q8_0     27.05 GiB  262144     --      --    2026-10-31 06:25:37  /Users/mmogr/Library/Application Support/gglib/models/q38/Qwen3.8-27B-Q8_0.gguf
-2   Qwen3-4B-Instruct-2507    Qwen3-4B-Instruct-2507 4.0B     qwen3        Q8_0     3.99 GiB   262144     --      --    2026-10-31 06:25:37  /Users/mmogr/Library/Application Support/gglib/models/Qwen3-4B-Instruct-2507-Q8_0.gguf
-1   Qwen3-30B-A3B             Qwen3-30B-A3B          30.0B    qwen3moe     Q4_K_M   17.28 GiB  40960      --      --    2026-10-31 06:24:05  /Users/mmogr/Library/Application Support/gglib/models/Qwen3-30B-A3B-Q4_K_M.gguf
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+3   Qwen3.8-27B               Qwen3.8-27B            27.3B    qwen35       UD-Q8_…  30.16 GiB  262144     yes     --    2026-12-13 10:31:05  /Users/mmogr/.local/share/llama_models/unsloth_Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-Q8_K_XL.gguf
+2   Gemma-4-26B-A4B-It        Gemma-4-26B-A4B-It     25.2B    gemma4       UD-Q8_…  27.87 GiB  262144     yes     --    2026-12-13 10:30:51  /Users/mmogr/.local/share/llama_models/unsloth_gemma-4-26B-A4B-it-GGUF/gemma-4-26B-A4B-it-UD-Q8_K_XL.gguf
+1   Qwen3-4B-Instruct-2507    Qwen3-4B-Instruct-2507 4.0B     qwen3        Q8_0     3.99 GiB   262144     --      --    2026-12-13 10:30:31  /Users/mmogr/.local/share/llama_models/unsloth_Qwen3-4B-Instruct-2507-GGUF/Qwen3-4B-Instruct-2507-Q8_0.gguf
 ```
 <!-- /snippet -->
 
@@ -55,17 +55,18 @@ $ gglib model inspect Qwen3-4B-Instruct-2507
 ------------------------------------------------------------
   Model: Qwen3-4B-Instruct-2507
 ------------------------------------------------------------
-  ID             : 2
-  File           : /Users/mmogr/Library/Application Support/gglib/models/Qwen3-4B-Instruct-2507-Q8_0.gguf
+  ID             : 1
+  File           : /Users/mmogr/.local/share/llama_models/unsloth_Qwen3-4B-Instruct-2507-GGUF/Qwen3-4B-Instruct-2507-Q8_0.gguf
   Projector      : none (text only)
   Parameters     : 4.0B
   Architecture   : qwen3
   Quantization   : Q8_0
   Context Length : 262144 tokens
+  Serving        : yes (port 9300)
 
   Tags
 ------------------------------------------------------------
-  agent, reasoning
+  reasoning, agent
 
   Capabilities
 ------------------------------------------------------------
@@ -76,7 +77,7 @@ $ gglib model inspect Qwen3-4B-Instruct-2507
 
   Timestamps
 ------------------------------------------------------------
-  Added          : 2026-10-31 06:25:37 (9 days ago)
+  Added          : 2026-12-13 10:30:31 (1 min ago)
 ------------------------------------------------------------
 ```
 <!-- /snippet -->
@@ -113,10 +114,10 @@ cannot describe a launch or a hierarchy different from the one that happens, and
 ```console
 $ gglib model explain Qwen3-4B-Instruct-2507
 
-  Launch for Qwen3-4B-Instruct-2507 (id 2)
-  '/Users/mmogr/Library/Application Support/gglib/.llama/bin/llama-server' -m '/Users/mmogr/Library/Application Support/gglib/models/Qwen3-4B-Instruct-2507-Q8_0.gguf' --host 127.0.0.1 --port 0 --metrics --parallel 1 -c 131072 --jinja --reasoning-format deepseek --cache-ram 100813 --cache-type-k q8_0 --cache-type-v q8_0
+  Launch for Qwen3-4B-Instruct-2507 (id 1)
+  '/Users/mmogr/Library/Application Support/gglib/.llama/bin/llama-server' -m /Users/mmogr/.local/share/llama_models/unsloth_Qwen3-4B-Instruct-2507-GGUF/Qwen3-4B-Instruct-2507-Q8_0.gguf --host 127.0.0.1 --port 0 --metrics --parallel 1 -c 131072 --jinja --reasoning-format deepseek --cache-ram 100813 --cache-type-k q8_0 --cache-type-v q8_0
 
-  -m                  /Users/mmogr/Library/Application Support/gglib/models/Qwen3-4B-Instruct-2507-Q8_0.gguf ← model author: the weights, as published
+  -m                  /Users/mmogr/.local/share/llama_models/unsloth_Qwen3-4B-Instruct-2507-GGUF/Qwen3-4B-Instruct-2507-Q8_0.gguf ← model author: the weights, as published
   --host              127.0.0.1    ← gglib: loopback only; the endpoint is the address you share
   --port              0            ← gglib: any free port; a load takes the next free one above the base, and the endpoint's port does not move
   --metrics                        ← gglib: the dashboard reads them
@@ -140,7 +141,7 @@ Context
     trained window       262144
     before snapping      262144
 
-  Sampling for Qwen3-4B-Instruct-2507 (id 2)
+  Sampling for Qwen3-4B-Instruct-2507 (id 1)
 -------------------------------------------------------------------------------------
   temperature             1.0     ← per-model defaults (auto-detected: reasoning tag)
   top_p                   0.95    ← per-model defaults (auto-detected: reasoning tag)
@@ -158,6 +159,7 @@ Context
   dry_penalty_last_n      —       ← unset by design
   max_tokens              32768   ← per-model defaults (auto-detected: reasoning tag)
   reasoning_effort        —       ← unset by design
+        · the template lists no level
   reasoning_budget_tokens —       ← unset by design
 -------------------------------------------------------------------------------------
   Operator flags (gglib proxy --temperature, ...) outrank every layer above.
@@ -212,20 +214,20 @@ $ gglib model search "gemma 3 instruct" --limit 5
 
 📋 Found 5 models:
 ────────────────────────────────────────────────────────────────────────────────
- 1. lm-kit/gemma-3-4b-instruct-gguf (↓2.3K ❤4)
-    Quantizations: F16, Q2_K, Q3_K_L, Q3_K_M, Q3_K_S, Q4_K_M, Q4_K_S, Q5_K_M, Q5_K_S, Q6_K, Q8_0
-
- 2. DavidAU/gemma-4-31B-it-Mystery-Fine-Tune-HERETIC-UNCENSORED-Thinking-Instruct-GGUF (↓2.2K ❤65)
+ 1. DavidAU/gemma-4-31B-it-Mystery-Fine-Tune-HERETIC-UNCENSORED-Thinking-Instruct-GGUF (↓12.3K ❤65)
     Quantizations: INSTRUCT-Q4_K_S, INSTRUCT-Q6_K, Thinking-Q4_K_S, Thinking-Q6_K
 
- 3. mradermacher/gemma-3-12b-it-vl-GLM-4.7-Flash-INSTRUCT-Thinking-Hybrid-Heretic-Uncensored-i1-GGUF (↓1.3K ❤3)
+ 2. mradermacher/gemma-3-12b-it-vl-Polaris-GLM-4.7-Flash-VAR-Thinking-Instruct-Heretic-Uncensored-i1-GGUF (↓11.4K ❤6)
     Quantizations: IQ1_M, IQ1_S, IQ2_M, IQ2_S, IQ2_XS, IQ2_XXS, IQ3_M, IQ3_S, IQ3_XS, IQ3_XXS, IQ4_NL, IQ4_XS, Q2_K, Q2_K_S, Q3_K_L, Q3_K_M, Q3_K_S, Q4_0, Q4_1, Q4_K_M, Q4_K_S, Q5_K_M, Q5_K_S, Q6_K
 
- 4. mradermacher/gemma-3-12b-it-vl-Polaris-GLM-4.7-Flash-VAR-Thinking-Instruct-Heretic-Uncensored-i1-GGUF (↓1.3K ❤6)
+ 3. mradermacher/gemma2-9b-cpt-sea-lionv3-instruct-i1-GGUF (↓4.1K ❤1)
     Quantizations: IQ1_M, IQ1_S, IQ2_M, IQ2_S, IQ2_XS, IQ2_XXS, IQ3_M, IQ3_S, IQ3_XS, IQ3_XXS, IQ4_NL, IQ4_XS, Q2_K, Q2_K_S, Q3_K_L, Q3_K_M, Q3_K_S, Q4_0, Q4_1, Q4_K_M, Q4_K_S, Q5_K_M, Q5_K_S, Q6_K
 
- 5. lm-kit/gemma-3-12b-instruct-gguf (↓1.2K ❤1)
-    Quantizations: F16, Q3_K_M, Q4_K_M, Q6_K, Q8_0
+ 4. mradermacher/gemma-3-12b-it-vl-GLM-4.7-Flash-INSTRUCT-Thinking-Hybrid-Heretic-Uncensored-i1-GGUF (↓3.1K ❤3)
+    Quantizations: IQ1_M, IQ1_S, IQ2_M, IQ2_S, IQ2_XS, IQ2_XXS, IQ3_M, IQ3_S, IQ3_XS, IQ3_XXS, IQ4_NL, IQ4_XS, Q2_K, Q2_K_S, Q3_K_L, Q3_K_M, Q3_K_S, Q4_0, Q4_1, Q4_K_M, Q4_K_S, Q5_K_M, Q5_K_S, Q6_K
+
+ 5. lm-kit/gemma-3-1b-instruct-gguf (↓2.7K ❤3)
+    Quantizations: F16, Q2_K, Q3_K_L, Q3_K_M, Q3_K_S, Q4_K_M, Q4_K_S, Q5_K_M, Q5_K_S, Q6_K, Q8_0
 
 💡 To download a model: gglib model download <model_id>
 💡 To list quantizations: gglib model download <model_id> --list-quants

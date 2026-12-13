@@ -20,8 +20,8 @@ gglib proxy stop
 $ gglib daemon status
 
   ╭─ ℹ️ Daemon ───────────────────────────╮
-  Status:  running at http://127.0.0.1:9907
-  PID:     11834
+  Status:  running at http://127.0.0.1:9887
+  PID:     30914
   Proxy:   On at http://127.0.0.1:8080/v1
   API key: None needed
 
@@ -92,14 +92,8 @@ on, by day.
 $ gglib proxy trips
 The loop guard's log, the last 30 day(s):
 DAY (UTC)   MODEL                   VERSION      SCANNED  TRIPS  LOOPS  STAGN.  SESSIONS
-2026-11-09  Qwen3-4B-Instruct-2507  0.31.0-rc.8        9      0      0       0         0
-2026-11-07  Qwen3-4B-Instruct-2507  0.31.0-rc.3        1      0      0       0         0
-2026-11-07  Qwen3-4B-Instruct-2507  0.31.0-rc.5        1      0      0       0         0
-2026-11-07  Qwen3.8-27B             0.31.0-rc.3        1      0      0       0         0
-2026-10-31  Qwen3-30B-A3B           0.29.0-rc.1        1      0      0       0         0
-2026-10-31  Qwen3-4B-Instruct-2507  0.29.0-rc.4        2      0      0       0         0
-2026-10-31  Qwen3.8-27B             0.29.0-rc.1       10      0      0       0         0
-2026-10-31  Qwen3.8-27B             0.29.0-rc.4        1      0      0       0         0
+2026-12-13  Qwen3-4B-Instruct-2507  0.42.0-rc.1        5      0      0       0         0
+2026-12-13  Qwen3.8-27B             0.42.0-rc.1        1      0      0       0         0
 
 A trip is the guard's decision, not a delivery: a noted request can still fail to reach the model.
 ```
@@ -133,7 +127,9 @@ through `/v1/models` need, VS Code Copilot's BYOK endpoint among them.
 
 There is one endpoint, so a `proxy` or `serve` that finds it on otherwise
 than its flags ask changes it, and that cuts off the clients connected to it.
-So it asks first, naming what runs and what switching does:
+So it asks first, naming what runs and what switching does.
+
+Illustrative, not a recording: the question is the command's own sentence.
 
 ```console
 $ gglib serve Qwen3-4B

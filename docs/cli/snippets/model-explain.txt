@@ -1,9 +1,9 @@
 $ gglib model explain Qwen3-4B-Instruct-2507
 
-  Launch for Qwen3-4B-Instruct-2507 (id 2)
-  '/Users/mmogr/Library/Application Support/gglib/.llama/bin/llama-server' -m '/Users/mmogr/Library/Application Support/gglib/models/Qwen3-4B-Instruct-2507-Q8_0.gguf' --host 127.0.0.1 --port 0 --metrics --parallel 1 -c 131072 --jinja --reasoning-format deepseek --cache-ram 100813 --cache-type-k q8_0 --cache-type-v q8_0
+  Launch for Qwen3-4B-Instruct-2507 (id 1)
+  '/Users/mmogr/Library/Application Support/gglib/.llama/bin/llama-server' -m /Users/mmogr/.local/share/llama_models/unsloth_Qwen3-4B-Instruct-2507-GGUF/Qwen3-4B-Instruct-2507-Q8_0.gguf --host 127.0.0.1 --port 0 --metrics --parallel 1 -c 131072 --jinja --reasoning-format deepseek --cache-ram 100813 --cache-type-k q8_0 --cache-type-v q8_0
 
-  -m                  /Users/mmogr/Library/Application Support/gglib/models/Qwen3-4B-Instruct-2507-Q8_0.gguf ← model author: the weights, as published
+  -m                  /Users/mmogr/.local/share/llama_models/unsloth_Qwen3-4B-Instruct-2507-GGUF/Qwen3-4B-Instruct-2507-Q8_0.gguf ← model author: the weights, as published
   --host              127.0.0.1    ← gglib: loopback only; the endpoint is the address you share
   --port              0            ← gglib: any free port; a load takes the next free one above the base, and the endpoint's port does not move
   --metrics                        ← gglib: the dashboard reads them
@@ -27,7 +27,7 @@ Context
     trained window       262144
     before snapping      262144
 
-  Sampling for Qwen3-4B-Instruct-2507 (id 2)
+  Sampling for Qwen3-4B-Instruct-2507 (id 1)
 -------------------------------------------------------------------------------------
   temperature             1.0     ← per-model defaults (auto-detected: reasoning tag)
   top_p                   0.95    ← per-model defaults (auto-detected: reasoning tag)
@@ -45,6 +45,7 @@ Context
   dry_penalty_last_n      —       ← unset by design
   max_tokens              32768   ← per-model defaults (auto-detected: reasoning tag)
   reasoning_effort        —       ← unset by design
+        · the template lists no level
   reasoning_budget_tokens —       ← unset by design
 -------------------------------------------------------------------------------------
   Operator flags (gglib proxy --temperature, ...) outrank every layer above.

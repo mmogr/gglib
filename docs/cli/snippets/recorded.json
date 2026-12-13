@@ -1,0 +1,70 @@
+{
+ "benchmark-compare": {
+  "date": "2026-12-13",
+  "gglib": "0.42.0-rc.1 (a1468c8fcabe)"
+ },
+ "chat": {
+  "date": "2026-12-13",
+  "gglib": "0.42.0-rc.1 (a1468c8fcabe)"
+ },
+ "config-llama-status": {
+  "date": "2026-12-13",
+  "gglib": "0.42.0-rc.1 (a1468c8fcabe)"
+ },
+ "config-paths": {
+  "date": "2026-12-13",
+  "gglib": "0.42.0-rc.1 (a1468c8fcabe)"
+ },
+ "config-show": {
+  "date": "2026-12-13",
+  "gglib": "0.42.0-rc.1 (a1468c8fcabe)"
+ },
+ "daemon-status": {
+  "date": "2026-12-13",
+  "gglib": "0.42.0-rc.1 (a1468c8fcabe)"
+ },
+ "mcp": {
+  "date": "2026-12-13",
+  "gglib": "0.42.0-rc.1 (a1468c8fcabe)"
+ },
+ "model-explain": {
+  "date": "2026-12-13",
+  "gglib": "0.42.0-rc.1 (a1468c8fcabe)"
+ },
+ "model-inspect": {
+  "date": "2026-12-13",
+  "gglib": "0.42.0-rc.1 (a1468c8fcabe)"
+ },
+ "model-list": {
+  "date": "2026-12-13",
+  "gglib": "0.42.0-rc.1 (a1468c8fcabe)"
+ },
+ "model-search": {
+  "date": "2026-12-13",
+  "gglib": "0.42.0-rc.1 (a1468c8fcabe)"
+ },
+ "proxy-trips": {
+  "date": "2026-12-13",
+  "gglib": "0.42.0-rc.1 (a1468c8fcabe)"
+ },
+ "q": {
+  "date": "2026-12-13",
+  "gglib": "0.42.0-rc.1 (a1468c8fcabe)"
+ },
+ "q-pipe": {
+  "date": "2026-12-13",
+  "gglib": "0.42.0-rc.1 (a1468c8fcabe)"
+ },
+ "run-show": {
+  "date": "2026-12-13",
+  "gglib": "0.42.0-rc.1 (a1468c8fcabe)"
+ },
+ "run-start": {
+  "date": "2026-12-13",
+  "gglib": "0.42.0-rc.1 (a1468c8fcabe)"
+ },
+ "up-again": {
+  "date": "2026-12-13",
+  "gglib": "0.42.0-rc.1 (a1468c8fcabe)"
+ }
+}

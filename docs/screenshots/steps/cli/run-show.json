@@ -2,8 +2,6 @@
  "cols": 88,
  "rows": 30,
  "env": {
-  "GGLIB_DATA_DIR": "~/.local/share/gglib-demo",
-  "GGLIB_MODELS_DIR": "~/.local/share/gglib-demo/models",
   "GGLIB_DAEMON_PORT": "9907",
   "HOME": "~/.local/share/gglib-demo/home",
   "GIT_PAGER": "cat"
@@ -14,7 +12,7 @@
    "sleep": 0.5
   },
   {
-   "type": "gglib run show run-4cdda1b431fe"
+   "type": "gglib run show <<run-start:run-[0-9a-f]+>>"
   },
   {
    "keys": "\r"
