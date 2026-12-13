@@ -1,6 +1,6 @@
 {
  "cols": 100,
- "rows": 38,
+ "rows": 41,
  "env": {
   "GGLIB_DATA_DIR": "~/.local/share/gglib-demo",
   "GGLIB_MODELS_DIR": "~/.local/share/gglib-demo/models",
@@ -13,7 +13,7 @@
   {
    "name": "gglib q, in another terminal",
    "rows": 6,
-   "cmd": "sleep 6; gglib q --quiet \"In one sentence, what is a GGUF file?\""
+   "cmd": "sleep 6; gglib q \"In one sentence, what is a GGUF file?\" </dev/null"
   }
  ],
  "steps": [
@@ -33,7 +33,7 @@
    "sleep": 30
   },
   {
-   "keys": "q"
+   "keys": "\u0003"
   },
   {
    "sleep": 1.5

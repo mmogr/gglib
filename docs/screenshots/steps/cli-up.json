@@ -18,7 +18,7 @@
   {"wait": "gglib proxy stop", "timeout": 900},
   {"idle": 1.0},
   {"sleep": 2.5},
-  {"type": "grep -E \"WARN|ERROR|export\" server.log | gglib q \"what went wrong?\""},
+  {"type": "grep -E \"WARN|ERROR|export\" server.log | gglib q \"In two sentences, what went wrong?\""},
   {"sleep": 0.4},
   {"keys": "\r"},
   {"idle": 4, "timeout": 300}

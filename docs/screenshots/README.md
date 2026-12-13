@@ -1,133 +1,193 @@
 # Screenshots
 
-The GUI pictures in `docs/assets/` (`gui-library.png`, `gui-chat.png`,
-`tray-dashboard.png`) are taken by `shot.mjs` here, so
-they are pictures of gglib as it is rather than as it once was. Nothing
-here runs in CI; run it when the GUI changes, and commit the result.
-
-It needs Node 20+ and Google Chrome; `npm install` in this folder fetches
-puppeteer-core, and xterm.js for the terminal GIFs. No browser is
-downloaded: it drives the Chrome at `/Applications/Google Chrome.app` (set
-`CHROME` for another path).
-
-The terminal GIFs (`cli-up.gif`, `cli-opencode.gif`, `cli-model-download.gif`,
-`cli-proxy-dashboard.gif`) are recorded by `record.py` and drawn by
-`render.mjs`; see [Terminal GIFs](#terminal-gifs). The output blocks on the
-[CLI reference](../cli/) pages come from the same recorder, through
-`snippets.py`; see [CLI snippets](#cli-snippets).
-The stills `cli-up.png` and `cli-remote.png` came before these scripts:
-recorded from a pty and rendered with xterm.js by hand. `social-preview.png`
-is the card GitHub shows when the repo is linked, made by hand.
-
-## Against a copy, not your install
-
-Take the shots from a gglib with its own data folder and port, so your
-library and settings stay out of the picture and nothing you do for a photo
-changes them:
+Every picture in `docs/assets/` is taken by the scripts here, from a demo
+copy of gglib, so each is a picture of gglib as it is rather than as it once
+was, and none shows the machine that took it. Nothing here runs in CI; run
+it when what a picture shows changes, and commit the result.
 
 ```bash
-export GGLIB_DATA_DIR=$HOME/gglib-shots GGLIB_DAEMON_PORT=9897
-gglib config set proxy-port 8181   # a Load turns the endpoint on at this port
-gglib model add <a .gguf file>             # once per model; a library worth looking at
-gglib daemon run &                         # then turn the endpoint on from the GUI, or:
-curl -s -X POST -H "Authorization: Bearer $(cat $GGLIB_DATA_DIR/data/daemon_token)" \
-  -H 'content-type: application/json' -d '{"port":8181}' \
-  http://127.0.0.1:$GGLIB_DAEMON_PORT/api/proxy/start
-URL=$(gglib web --no-open 2>&1 | grep -o 'http://[^ ]*')   # the link carries the daemon token
+./take.sh --list                  # the pictures, by name
+./take.sh gui-library cli-up      # retake these
 ```
 
-The chat shot needs a model loaded and a conversation held, so
-send a few turns through a chat first; one that uses a folder (+ › Use a
-folder…) gives a reply with tool calls in its fold. A title the model
-generates can be renamed in the sidebar before the shot. The tray shot waits
-for a loaded model to say Working, so send the endpoint a long request just
-before it. The pictures show whatever
-paths the copy prints, your models folder among them.
+| Picture | Taken by | From |
+|---|---|---|
+| `gui-library.png`, `gui-chat.png`, `tray-dashboard.png` | `shot.mjs` | the window, in headless Chrome |
+| `cli-up.gif`, `cli-opencode.gif`, `cli-model-download.gif`, `cli-proxy-dashboard.gif` | `record.py`, then `render.mjs` | a terminal session |
+| `cli-remote.png` | the same, as a still | a terminal session in a container; see [The remote invite](#the-remote-invite) |
+| `social-preview.png` | `shot.mjs` | `social.html`; see [The link card](#the-link-card) |
 
-## Taking them
+The output blocks on the [CLI reference](../cli/) pages come from the same
+recorder, through `snippets.py`; see [CLI snippets](#cli-snippets).
+
+It needs Node 20+, Google Chrome and, for the GIFs, ffmpeg
+(`brew install ffmpeg`); `npm install` in this folder fetches puppeteer-core
+and xterm.js. No browser is downloaded: it drives the Chrome at
+`/Applications/Google Chrome.app` (set `CHROME` for another path).
+
+## Nothing of the machine that takes them
+
+A path gglib prints starts with the account's home folder, and an invite
+spells the machine's addresses. `private.mjs` reads this machine's account
+name, home folder, full name, computer names, interface addresses and git
+email, and `shot.mjs` and `render.mjs` refuse to draw when the text they are
+about to show, after their renames, still holds one of them: the script
+exits with status 3 and writes no picture. `FORBID=a,b` adds more to look
+for.
+
+`--rename from=to` is how a path is made presentable, on both scripts.
+`take.sh` gives every picture the same list: this account becomes `mmogr`,
+the demo copy's folder becomes the folder gglib uses by default on a Mac,
+and the copy's proxy port 9908 is shown as 8080. So a picture shows the
+paths and the port a reader would see.
+
+The check reads text, not pixels. For a terminal that is each pane's whole
+output and what its screen holds at every frame, since a full-screen
+program can draw a name in pieces. For the window it is the text Chrome
+laid out, in every frame and shadow root, and the page walked as well: its
+text, its fields, their placeholders and a picture's stand-in text. Both
+are read on both sides of the shot, and a frame that cannot be read is
+refused. Text is searched with its white space taken out as well, so a name
+laid out as two pieces is still found. A picture that is only pixels, a
+canvas or an image such as a QR code in the window, is not read at all:
+look at a new picture before committing it.
+
+## The demo copy
+
+The pictures come from a gglib with its own data folder, models, home and
+ports, in `~/.local/share/gglib-demo`, so your library and settings stay out
+of the picture and nothing you do for a photo changes them. It keeps proxy
+port 9908 and llama base port 9600, so your own gglib can stay up on 8080
+and 9300 while you record. Run its commands in a subshell, since they change
+`HOME`:
 
 ```bash
-node shot.mjs "$URL" ../assets/gui-library.png steps/library.json
-H=1040 node shot.mjs "$URL" ../assets/gui-chat.png steps/chat.json
-W=360 H=480 node shot.mjs "${URL%%#*}tray.html#${URL#*#}" ../assets/tray-dashboard.png steps/tray.json
+(
+  export GGLIB_DATA_DIR=~/.local/share/gglib-demo GGLIB_DAEMON_PORT=9907
+  export GGLIB_MODELS_DIR=$GGLIB_DATA_DIR/models HOME=$GGLIB_DATA_DIR/home
+  mkdir -p "$HOME"
+  gglib config set proxy-port 9908
+  gglib config set llama-base-port 9600
+  gglib model add "$GGLIB_MODELS_DIR/unsloth_Qwen3-4B-Instruct-2507-GGUF/Qwen3-4B-Instruct-2507-Q8_0.gguf"
+)
 ```
 
-1440×900 at 2× unless `W` and `H` say otherwise; `SCHEME=light` for the
-light theme. A steps file is a list of actions run before the screenshot:
-`click` (a CSS selector), `clickText` (an element whose text is exactly
-this), `type`, `press`, `waitText`, `sleep`. Edit the model names in
-`steps/*.json` to match the library you built, and the chat's title.
-`DUMP=out.txt` also writes the page's visible text, which is how to find out what to click next.
+A model's file goes in the copy's models folder before it is added: a copy
+of one you already have, or on a Mac a clone of it (`cp -c`), which takes
+no room. The path gglib prints is then the copy's.
+
+Put the gglib under test first on `PATH` for the subshell and for
+`take.sh`, so the pictures are of that build. `take.sh` sets the copy's environment for the
+commands it runs, and each steps file sets it for the shell it records.
+
+Copy `orders-api/` here to `~/.local/share/gglib-demo/home/orders-api`, a
+small project whose export leaks database connections. Change the port in
+its `opencode.json` to 9908, then `git init`, add and commit it, so the
+opencode GIF's last chapter has a `git diff` to show.
+
+The pictures want the copy in this order:
+
+1. **`cli-up`**, while the copy holds only the model above and no engines,
+   so `gglib up` installs them on camera.
+2. **Two larger models**, for a library worth looking at:
+   `gglib model download unsloth/gemma-4-26B-A4B-it-GGUF -q UD-Q8_K_XL` and
+   `gglib model download unsloth/Qwen3.8-27B-GGUF -q UD-Q8_K_XL`. A file
+   already in the copy's models folder is not fetched again.
+3. **`cli-model-download`** and **`cli-proxy-dashboard`**. The first fetches
+   a 1.7 GiB model so the queue monitor is on screen long enough to read;
+   remove it afterwards (`gglib model remove`, and its folder), so the
+   library and the snippets' `model list` stay as they were. The second
+   starts the copy's daemon afresh, because the dashboard lists the
+   requests of this proxy run and its height depends on how many there were.
+4. **Three chats**, for the sidebar. Each `gglib q` saves one; the one in
+   the chat picture is asked from `orders-api`, so its reply reads files
+   and folds two tool calls:
+
+   ```bash
+   gglib q -m 1 --no-tools "Give me a bash one-liner that lists the five largest files under the current directory, and say in one sentence how it works."
+   gglib q -m 1 --no-tools "In three sentences, what problem do Rust lifetimes solve?"
+   cd ~/.local/share/gglib-demo/home/orders-api
+   gglib q -m Qwen3.8-27B "Read db.py and export.py. Does export_orders give back every connection it takes from the pool? Answer in three sentences, then show only the corrected loop."
+   ```
+
+   Rename each in the sidebar; `steps/chat.json` clicks the last by its
+   title, "Connection leak in export_orders".
+5. **`gui-chat`**, **`gui-library`** and **`tray-dashboard`**. The tray shot
+   sends the endpoint one long request and waits for the loaded model to
+   say Working.
+6. **`cli-opencode`**, with opencode on `PATH`
+   (`npm install --prefix ~/.local/share/gglib-demo/opencode-app opencode-ai`
+   keeps it in the copy). Its steps file sets `HOME` and opencode's `XDG_*`
+   folders under the copy, so neither the recording nor opencode touches
+   your own setup. It starts the copy's daemon afresh: the lower pane
+   follows the daemon's log, and the model's launch card lands in it when
+   opencode's first request loads the model. `opencode.json` denies
+   opencode its shell tool: a file listing it ran would name the account
+   that owns the files, and the check would refuse the recording.
+
+Stop the copy's daemon when you are done (`gglib daemon stop`, in the
+subshell above).
+
+## The window
+
+```bash
+./take.sh gui-library gui-chat tray-dashboard
+```
+
+`shot.mjs <url> <out.png> [steps.json] [--rename from=to]...` opens the page
+and screenshots it after the steps have run: 1440×900 at 2× unless `W`, `H`
+and `SCALE` say otherwise; `SCHEME=light` for the light theme. A steps file
+is a list of actions: `click` (a CSS selector), `clickText` (an element
+whose text is exactly this), `type`, `press`, `waitText`, `sleep`. Edit the
+names in `steps/*.json` to match the library and the chats you built.
+`DUMP=out.txt` also writes the page's visible text, which is how to find out
+what to click next.
 
 ## Terminal GIFs
 
 `record.py` runs a script of keystrokes against a bash in a pty and writes
 what it printed, with timings, as an asciicast. `render.mjs` plays that into
-xterm.js in the same headless Chrome and has ffmpeg (`brew install ffmpeg`)
-make the GIF. Pauses are cut to `--idle` seconds, so a download or a model
-load reads as a beat. The scripts are `steps/cli-up.json` and
-`steps/cli-opencode.json`; `record.py` says what a step can be, including the
-chapter cards, the fast-forward and the side pane the opencode one uses.
+xterm.js in the same headless Chrome, at 2×, and has ffmpeg make the GIF; an
+output named `.png` is a still of the last frame. Pauses are cut to `--idle`
+seconds, so a download or a model load reads as a beat. `record.py` says
+what a step can be, including the chapter cards, the fast-forward and the
+side pane the opencode GIF uses. `CASTS=<folder>` keeps the recordings
+`take.sh` makes, to render one again without recording it.
 
-Both run against a copy of their own in `~/.local/share/gglib-demo` and in
-`orders-api/` here, a small project whose export leaks database connections.
-Copy it to `~/.local/share/gglib-demo/home/orders-api`, then `git init`, add
-and commit it, so the last chapter's `git diff` has something to compare
-against. The scripts set `HOME` and opencode's `XDG_*` folders under that
-copy, so neither the recording nor opencode touches your own setup. The copy
-serves on 8080 so the pictures show the default port, which means stopping
-your own proxy (`gglib proxy stop`) while you record:
+A line the program printed from its start and padded with spaces to the
+terminal's width keeps its width when a rename changes its length, so the
+prompt after it starts at the left edge as it did. Once a program moves the
+cursor, its lines are left as they are: a rename that changes a length can
+then shift what a full-screen program draws, so look at such a picture. A
+terminal screen that draws a QR code with no ticket
+in its text is refused, since the ticket is what is read in the code's
+place.
 
-```bash
-export GGLIB_DATA_DIR=$HOME/.local/share/gglib-demo GGLIB_DAEMON_PORT=9907
-export GGLIB_MODELS_DIR=$GGLIB_DATA_DIR/models
-gglib config set proxy-port 8080
-gglib config set llama-base-port 9300
-gglib model add $GGLIB_MODELS_DIR/<the model to serve>.gguf
-```
-
-The CLI snippets need no such stop: they can be recorded with the copy on
-proxy port 9908 and llama base port 9600, and `snippets.py` shows those
-ports as 8080 and 9300.
+## The remote invite
 
 ```bash
-python3 record.py steps/cli-up.json up.cast
-node render.mjs up.cast ../assets/cli-up.gif --idle 1 --hold 5 --rename "$HOME=/Users/mmogr"
+GGLIB_LINUX=<folder holding the release's Linux gglib> ./take.sh cli-remote
 ```
 
-`cli-up.gif` wants an empty copy holding only the model to serve
-(`gglib model add`), so `gglib up` installs the engines on camera.
-`cli-opencode.gif` comes after it, with two more models added and
-`orders-api/opencode.json` naming them. Its lower pane follows the daemon's
-log, so start the proxy with nothing loaded; the model's launch card then
-lands in that pane when opencode's first request does:
+An invite's ticket and its QR code spell the addresses the machine can be
+reached at: its interfaces' and, once it has reached a relay, the public
+address the relay saw. A picture of an invite made on your machine gives
+both to anyone who decodes it. So this one is made by `remote-sandbox.sh`,
+in a podman container on a network with no way out: the ticket holds the
+container's address and nothing else, and the container, its network and
+its identity are removed when the picture is taken. `private.mjs` refuses a
+ticket that holds a public address or one of this machine's.
+
+## The link card
 
 ```bash
-gglib daemon stop && gglib web --no-open   # a fresh daemon, nothing loaded
-curl -s -X POST -H "Authorization: Bearer $(cat $GGLIB_DATA_DIR/data/daemon_token)" \
-  -H 'content-type: application/json' -d '{}' \
-  http://127.0.0.1:$GGLIB_DAEMON_PORT/api/proxy/start   # on the stored proxy_port
-python3 record.py steps/cli-opencode.json opencode.cast
-node render.mjs opencode.cast ../assets/cli-opencode.gif --idle 1 --hold 6 --rename "$HOME=/Users/mmogr"
+./take.sh social-preview
 ```
 
-`--rename` swaps text before it is drawn, so the paths in the picture do not
-name you.
-
-The two GIFs on the CLI reference pages want the same copy with its proxy
-up: `cli-model-download.gif` fetches a small model and shows the queue
-monitor, and `cli-proxy-dashboard.gif` watches the dashboard while a pane
-runs `gglib q`. Remove the downloaded model afterwards so the snippets'
-`model list` stays true.
-
-```bash
-python3 record.py steps/cli-model-download.json dl.cast
-node render.mjs dl.cast ../assets/cli-model-download.gif --idle 1 --hold 4 --rename "$HOME=/Users/mmogr" \
-  --rename "/Users/mmogr/.local/share/gglib-demo=/Users/mmogr/Library/Application Support/gglib"
-python3 record.py steps/cli-proxy-dashboard.json dash.cast
-node render.mjs dash.cast ../assets/cli-proxy-dashboard.gif --idle 1 --hold 4 --rename "$HOME=/Users/mmogr" \
-  --rename "/Users/mmogr/.local/share/gglib-demo=/Users/mmogr/Library/Application Support/gglib"
-```
+`social.html` is the card GitHub shows when the repository is linked:
+1280×640, the README's lead beside the chat picture, so retake `gui-chat`
+first. GitHub reads the card from the repository's Settings › Social
+preview, not from this file: upload it there when it changes.
 
 ## CLI snippets
 
@@ -146,12 +206,16 @@ python3 snippets.py --splice   # after editing a page's prose: no recording
 python3 snippets.py --check    # the pages hold what snippets/ holds
 ```
 
-The steps files use the demo copy above, on 8080 and 9300 or on 9908 and
-9600, the second so your own gglib can keep 8080. The ones that ask a model
-(`q`, `q-pipe`, `chat`, `run-start`, `benchmark-compare`, `up-again`) load the
+The snippets on the pages were recorded against an earlier library and an
+earlier llama.cpp. One recorded now shows the library above, so record them
+all together; `run-show` names a run of the earlier copy, so start a run
+(`run-start`) and put its id in that steps file first.
+
+The steps files use the demo copy above. The ones that ask a model (`q`,
+`q-pipe`, `chat`, `run-start`, `benchmark-compare`, `up-again`) load the
 copy's default model, `Qwen3-4B-Instruct-2507`, and `mcp` adds a filesystem
 server to the copy with `npx`. Put the gglib under test first on `PATH`, as
-above, so `config paths` names it. `--rename` is applied twice: this
-machine's user becomes `mmogr`, and the demo copy's folder becomes the
-folder gglib uses by default on a Mac, so a page shows the paths a reader
-would see.
+above, so `config paths` names it. Its renames are in `snippets.py`: this
+machine's user becomes `mmogr`, the demo copy's folder becomes the folder
+gglib uses by default on a Mac, and the copy's ports 9908 and 9600 are
+shown as 8080 and 9300.
