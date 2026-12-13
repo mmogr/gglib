@@ -5,9 +5,12 @@
 //!
 //! # Selection Rules
 //!
-//! 1. A request names a variant by its label ([`match_variant`]): exactly,
-//!    ignoring case, else as the one label that holds it as a whole token.
-//!    A request that names none, or several, is refused with the labels.
+//! 1. A request names a variant by its label or its file name
+//!    ([`requested_variant`]): exactly, ignoring case, else as the one that
+//!    holds it as a whole token. Where several hold it, their headers are
+//!    read and the one model among them is named; a request that names
+//!    none, or several models, or only drafts, helpers and projectors, is
+//!    refused with the labels.
 //! 2. With no request, the largest quantized variant that fits the memory
 //!    budget ([`pick_variant`]): else the largest that fits, else, or with
 //!    no budget, the smallest. A repository of drafts and helpers alone is
@@ -30,9 +33,10 @@ use std::sync::Arc;
 use gglib_core::download::{
     Contender, DownloadError, FitJudge, MemoryFit, NoWeights, Pick, PickReason, pick_variant,
 };
-use gglib_core::ports::huggingface::{label_refusal, largest_projector, match_variant};
+use gglib_core::ports::huggingface::{label_refusal, largest_projector};
 use gglib_core::ports::{HfQuantInfo, QuantizationResolver};
 
+use crate::resolver::requested_variant;
 use crate::variant_reader::VariantSource;
 
 /// Variant selection service.
@@ -54,8 +58,9 @@ impl QuantizationSelector {
     }
 
     /// The label of the variant of `repo_id` a download fetches: the one
-    /// `requested` names, or with none the one [`pick_variant`] takes
-    /// against `budget_bytes`.
+    /// `requested` names ([`requested_variant`]: where several labels hold
+    /// it, the one model among them), or with none the one [`pick_variant`]
+    /// takes against `budget_bytes`.
     ///
     /// # Errors
     ///
@@ -63,6 +68,8 @@ impl QuantizationSelector {
     /// - the request names no single variant, or names one that is not a
     ///   model
     /// - with no request, the repository holds no model
+    /// - [`DownloadError::HubLimited`] when the Hub's rate limit refused a
+    ///   head the choice read
     pub(crate) async fn select(
         &self,
         repo_id: &str,
@@ -79,7 +86,8 @@ impl QuantizationSelector {
         }
 
         if let Some(request) = requested {
-            let label = match_variant(&available, request)
+            let label = requested_variant(self.resolver.as_ref(), repo_id, &available, request)
+                .await?
                 .map_err(|mismatch| {
                     DownloadError::other(label_refusal(repo_id, request, &labels, &mismatch))
                 })?

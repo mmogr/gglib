@@ -5,7 +5,7 @@ use async_trait::async_trait;
 
 use gglib_core::download::{DownloadError, GgufFileRole};
 use gglib_core::ports::huggingface::{
-    download_group, image_companions, label_refusal, match_variant, variant_role,
+    LabelMismatch, download_group, image_companions, label_refusal, match_variant, variant_role,
 };
 use gglib_core::ports::{
     GgufParserPort, HfClientPort, HfQuantInfo, QuantizationResolver, Resolution, ResolvedFile,
@@ -43,14 +43,57 @@ impl HfQuantizationResolver {
     }
 }
 
+/// The variant of `variants` (listed for `repo_id`) that `request` names
+/// for a download.
+///
+/// That is the one [`match_variant`] reads it as naming. Where several
+/// labels hold the request, the role of each of those variants is read
+/// through `resolver` ([`QuantizationResolver::role_of`]), and a draft, a
+/// helper or a projector is set aside: when exactly one model is left, the
+/// request names it (`Q4_K_M` names `UD-Q4_K_M` beside the draft
+/// `dflash-X-Q4_K_M`). No role is read for a request that names one
+/// variant, or none.
+///
+/// # Errors
+///
+/// What `role_of` answers when a role cannot be read, as for the Hub's rate
+/// limit: what the variants are was not read, and none is guessed. The
+/// inner result is the match's: [`LabelMismatch::None`], or
+/// [`LabelMismatch::Ambiguous`] with every label that holds the request
+/// when no model, or more than one, is among them.
+pub(crate) async fn requested_variant<'a>(
+    resolver: &dyn QuantizationResolver,
+    repo_id: &str,
+    variants: &'a [HfQuantInfo],
+    request: &str,
+) -> Result<Result<&'a HfQuantInfo, LabelMismatch>, DownloadError> {
+    let labels = match match_variant(variants, request) {
+        Err(LabelMismatch::Ambiguous(labels)) => labels,
+        matched => return Ok(matched),
+    };
+    let mut models = Vec::new();
+    for variant in variants.iter().filter(|v| labels.contains(&v.label)) {
+        if resolver.role_of(repo_id, variant).await?.is_weights() {
+            models.push(variant);
+        }
+    }
+    Ok(match models.as_slice() {
+        [model] => Ok(model),
+        _ => Err(LabelMismatch::Ambiguous(labels)),
+    })
+}
+
 #[async_trait]
 impl QuantizationResolver for HfQuantizationResolver {
-    /// The variant is the one `label` names as a request does, and the
-    /// resolution carries its label as the listing gives it.
+    /// The variant is the one `label` names as a request for a download
+    /// does ([`requested_variant`]): where several labels hold it, the one
+    /// model among them. The resolution carries its label as the listing
+    /// gives it.
     async fn resolve(&self, repo_id: &str, label: &str) -> Result<Resolution, DownloadError> {
         let variants = self.list_available(repo_id).await?;
         let labels: Vec<&str> = variants.iter().map(|v| v.label.as_str()).collect();
-        let label = match_variant(&variants, label)
+        let label = requested_variant(self, repo_id, &variants, label)
+            .await?
             .map_err(|mismatch| {
                 DownloadError::resolution_failed(label_refusal(repo_id, label, &labels, &mismatch))
             })?
@@ -170,3 +213,6 @@ impl QuantizationResolver for HfQuantizationResolver {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod request_tests;
