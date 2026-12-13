@@ -21,7 +21,7 @@ $ gglib daemon status
 
   ╭─ ℹ️ Daemon ───────────────────────────╮
   Status:  running at http://127.0.0.1:9887
-  PID:     80627
+  PID:     30914
   Proxy:   On at http://127.0.0.1:8080/v1
   API key: None needed
 
@@ -92,8 +92,8 @@ on, by day.
 $ gglib proxy trips
 The loop guard's log, the last 30 day(s):
 DAY (UTC)   MODEL                   VERSION      SCANNED  TRIPS  LOOPS  STAGN.  SESSIONS
-2026-12-13  Qwen3-4B-Instruct-2507  0.42.0-rc.1        6      0      0       0         0
-2026-12-13  Qwen3.8-27B             0.42.0-rc.1        2      0      0       0         0
+2026-12-13  Qwen3-4B-Instruct-2507  0.42.0-rc.1        5      0      0       0         0
+2026-12-13  Qwen3.8-27B             0.42.0-rc.1        1      0      0       0         0
 
 A trip is the guard's decision, not a delivery: a noted request can still fail to reach the model.
 ```

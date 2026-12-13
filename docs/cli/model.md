@@ -12,9 +12,9 @@ Found 3 model(s):
 
 ID  Name                      Model ID               Params   Arch         Quant    Size       Context    Images  Draws Added                File Path
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-3   Qwen3.8-27B               Qwen3.8-27B            27.3B    qwen35       UD-Q8_…  30.16 GiB  262144     yes     --    2026-12-13 09:38:17  /Users/mmogr/.local/share/llama_models/unsloth_Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-Q8_K_XL.gguf
-2   Gemma-4-26B-A4B-It        Gemma-4-26B-A4B-It     25.2B    gemma4       UD-Q8_…  27.87 GiB  262144     yes     --    2026-12-13 09:38:03  /Users/mmogr/.local/share/llama_models/unsloth_gemma-4-26B-A4B-it-GGUF/gemma-4-26B-A4B-it-UD-Q8_K_XL.gguf
-1   Qwen3-4B-Instruct-2507    Qwen3-4B-Instruct-2507 4.0B     qwen3        Q8_0     3.99 GiB   262144     --      --    2026-12-13 09:37:43  /Users/mmogr/.local/share/llama_models/unsloth_Qwen3-4B-Instruct-2507-GGUF/Qwen3-4B-Instruct-2507-Q8_0.gguf
+3   Qwen3.8-27B               Qwen3.8-27B            27.3B    qwen35       UD-Q8_…  30.16 GiB  262144     yes     --    2026-12-13 10:31:05  /Users/mmogr/.local/share/llama_models/unsloth_Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-Q8_K_XL.gguf
+2   Gemma-4-26B-A4B-It        Gemma-4-26B-A4B-It     25.2B    gemma4       UD-Q8_…  27.87 GiB  262144     yes     --    2026-12-13 10:30:51  /Users/mmogr/.local/share/llama_models/unsloth_gemma-4-26B-A4B-it-GGUF/gemma-4-26B-A4B-it-UD-Q8_K_XL.gguf
+1   Qwen3-4B-Instruct-2507    Qwen3-4B-Instruct-2507 4.0B     qwen3        Q8_0     3.99 GiB   262144     --      --    2026-12-13 10:30:31  /Users/mmogr/.local/share/llama_models/unsloth_Qwen3-4B-Instruct-2507-GGUF/Qwen3-4B-Instruct-2507-Q8_0.gguf
 ```
 <!-- /snippet -->
 
@@ -77,7 +77,7 @@ $ gglib model inspect Qwen3-4B-Instruct-2507
 
   Timestamps
 ------------------------------------------------------------
-  Added          : 2026-12-13 09:37:43 (1 min ago)
+  Added          : 2026-12-13 10:30:31 (1 min ago)
 ------------------------------------------------------------
 ```
 <!-- /snippet -->
@@ -214,16 +214,16 @@ $ gglib model search "gemma 3 instruct" --limit 5
 
 📋 Found 5 models:
 ────────────────────────────────────────────────────────────────────────────────
- 1. DavidAU/gemma-4-31B-it-Mystery-Fine-Tune-HERETIC-UNCENSORED-Thinking-Instruct-GGUF (↓12.4K ❤65)
+ 1. DavidAU/gemma-4-31B-it-Mystery-Fine-Tune-HERETIC-UNCENSORED-Thinking-Instruct-GGUF (↓12.3K ❤65)
     Quantizations: INSTRUCT-Q4_K_S, INSTRUCT-Q6_K, Thinking-Q4_K_S, Thinking-Q6_K
 
- 2. mradermacher/gemma-3-12b-it-vl-Polaris-GLM-4.7-Flash-VAR-Thinking-Instruct-Heretic-Uncensored-i1-GGUF (↓11.2K ❤6)
+ 2. mradermacher/gemma-3-12b-it-vl-Polaris-GLM-4.7-Flash-VAR-Thinking-Instruct-Heretic-Uncensored-i1-GGUF (↓11.4K ❤6)
     Quantizations: IQ1_M, IQ1_S, IQ2_M, IQ2_S, IQ2_XS, IQ2_XXS, IQ3_M, IQ3_S, IQ3_XS, IQ3_XXS, IQ4_NL, IQ4_XS, Q2_K, Q2_K_S, Q3_K_L, Q3_K_M, Q3_K_S, Q4_0, Q4_1, Q4_K_M, Q4_K_S, Q5_K_M, Q5_K_S, Q6_K
 
  3. mradermacher/gemma2-9b-cpt-sea-lionv3-instruct-i1-GGUF (↓4.1K ❤1)
     Quantizations: IQ1_M, IQ1_S, IQ2_M, IQ2_S, IQ2_XS, IQ2_XXS, IQ3_M, IQ3_S, IQ3_XS, IQ3_XXS, IQ4_NL, IQ4_XS, Q2_K, Q2_K_S, Q3_K_L, Q3_K_M, Q3_K_S, Q4_0, Q4_1, Q4_K_M, Q4_K_S, Q5_K_M, Q5_K_S, Q6_K
 
- 4. mradermacher/gemma-3-12b-it-vl-GLM-4.7-Flash-INSTRUCT-Thinking-Hybrid-Heretic-Uncensored-i1-GGUF (↓3.0K ❤3)
+ 4. mradermacher/gemma-3-12b-it-vl-GLM-4.7-Flash-INSTRUCT-Thinking-Hybrid-Heretic-Uncensored-i1-GGUF (↓3.1K ❤3)
     Quantizations: IQ1_M, IQ1_S, IQ2_M, IQ2_S, IQ2_XS, IQ2_XXS, IQ3_M, IQ3_S, IQ3_XS, IQ3_XXS, IQ4_NL, IQ4_XS, Q2_K, Q2_K_S, Q3_K_L, Q3_K_M, Q3_K_S, Q4_0, Q4_1, Q4_K_M, Q4_K_S, Q5_K_M, Q5_K_S, Q6_K
 
  5. lm-kit/gemma-3-1b-instruct-gguf (↓2.7K ❤3)

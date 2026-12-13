@@ -12,10 +12,17 @@ chat. While the model loads, the reply waits on one line on stderr,
 <!-- snippet: q -->
 ```console
 $ gglib q "Write a haiku about a cold start"
-I see a cold start,  
-A frozen dawn with no light—  
-Silent, waiting.
-  3.4 s · 83 t/s · 0 tokens reused
+I'll create a haiku about a cold start. A haiku typically follows a 5-7-5 syllable 
+structure and often captures a moment in nature or a simple observation.
+
+Cold engine starts,  
+Silent gears wait for breath—  
+Winter's first step.
+
+This haiku captures the quiet anticipation of a cold start, focusing on the stillness 
+before movement and the initial, hesitant beginning of something new, much like winter's
+first steps.
+  4.3 s · 78 t/s · 3 tokens reused
 
 Continue chatting? (Y/n): 
 n
@@ -35,29 +42,27 @@ default. Under `--remote` it asks the model last asked of that machine.
 <!-- snippet: q-pipe -->
 ```console
 $ grep -E "WARN|ERROR" server.log | gglib q --quiet "What went wrong here?"
-The logs indicate a database connection issue in the application. Here's what went wrong:
+The log entries indicate a critical issue with the database connection pool in the application. Here's what went wrong:
 
-1. **Database Pool Exhausted**: The error messages show that the database connection pool reached its maximum capacity of 10 connections, and requests were being queued. This happened multiple times:
-   - `WARN db: pool at 10/10 connections, request queued` (two instances)
-   - `ERROR db: timed out after 5s waiting for a connection` (three instances)
+1. **Database Connection Pool Exhausted**: The warning messages show that the database connection pool reached its maximum capacity of 10 connections (e.g., "pool at 10/10 connections, request queued"). This means no additional connections could be allocated to handle new requests.
 
-2. **Service Unavailable Errors**: The application returned 500 Internal Server Errors for requests to `/orders/export` and `/orders`, because it couldn't acquire a database connection within the 5-second timeout period.
+2. **Request Queueing and Timeout**: As new requests arrive (e.g., `/orders/export`, `/orders`), they are placed in a queue because no available database connections exist. Eventually, the application times out after waiting 5 seconds for a connection (shown in `ERROR db: timed out after 5s waiting for a connection`).
 
-3. **Root Cause**: The issue is likely due to:
-   - Too many concurrent requests hitting the API.
-   - A bug in the application that doesn't properly release database connections (leaks).
-   - The connection pool configuration being too small for the current load.
+3. **Application Errors**: The requests fail with HTTP 500 errors, which indicates server-side failures due to the inability to process the database operations.
 
-**Recommendations**:
-- Increase the database connection pool size in configuration files (e.g., `config/database.json` or `application.yml`).
-- Add connection timeout and retry logic in the API to handle transient failures.
-- Implement rate limiting on the API to prevent overwhelming the database.
-- Audit the code for any potential database connection leaks or improper cleanup.
+### Root Cause:
+The database connection pool is at capacity because either:
+- There are too many concurrent requests.
+- The application is not releasing database connections properly (leak).
+- The database configuration has a small or misconfigured pool size.
 
-To troubleshoot further, check:
-- The application's configuration files for database pool settings.
-- Any logs related to connection usage (e.g., when connections are opened/closed).
-- The actual database server logs for connection rejection or timeouts.
+### Recommendations:
+1. **Increase the Connection Pool Size** in the database configuration to handle more concurrent requests.
+2. **Review and fix connection leaks** by ensuring connections are closed after use.
+3. **Add retry logic or circuit breaking** for database requests to avoid cascading failures.
+4. **Monitor request rates** and implement rate limiting if necessary.
+
+This is a common performance bottleneck in APIs with high concurrency or slow database response times.
 ```
 <!-- /snippet -->
 
@@ -93,9 +98,9 @@ You: Read app.py and say in one sentence what it serves.
 
   ⚙  Read File  app.py …
   ✓  Read File  0ms  22 lines  import io
-The app.py file serves a Flask application that provides an endpoint to retrieve the 
-latest 50 orders and another to export orders in CSV format.
-  0.5 s · 90 t/s · 728 tokens reused
+The app.py file serves a Flask application that provides a JSON endpoint to retrieve the
+latest 50 orders and a CSV export endpoint to download orders in CSV format.
+  0.5 s · 89 t/s · 728 tokens reused
 You: /exit
 Session #1 saved. Resume with: gglib chat --continue 1
 ```
@@ -253,16 +258,16 @@ newest first; `cancel` stops one.
 <!-- snippet: run-start -->
 ```console
 $ gglib run start -m Qwen3-4B-Instruct-2507 "Summarise the builder pattern in two sentences"
-run-41cd9d01d268
-  Started. Read it with `gglib run show run-41cd9d01d268`.
+run-8d44255e3d93
+  Started. Read it with `gglib run show run-8d44255e3d93`.
 ```
 <!-- /snippet -->
 
 <!-- snippet: run-show -->
 ```console
-$ gglib run show run-41cd9d01d268
-The Builder pattern is a creational design pattern that separates the construction of a complex object from its representation, allowing the same construction process to create different representations. It is particularly useful when an object has many optional components or when you want to build objects step by step, providing a clean and flexible interface for constructing complex objects.
-  run run-41cd9d01d268 completed
+$ gglib run show run-8d44255e3d93
+The builder pattern is a creational design pattern that separates the construction of a complex object from its representation, allowing the same construction process to create different representations. It is particularly useful when an object has many optional components or when you want to create objects with different configurations without cluttering the constructor.
+  run run-8d44255e3d93 completed
 ```
 <!-- /snippet -->
 

@@ -7,7 +7,7 @@ Health: ✓ Functional
 Pre-built download:
   Version: b12977
   Platform: macOS ARM64 (Metal)
-  Installed: 2026-12-13 09:37:44 UTC
+  Installed: 2026-12-13 10:30:32 UTC
 
 Binary version: version: 1.1.1-dev (build 12977, commit 1579b0254)
   Build: b12977

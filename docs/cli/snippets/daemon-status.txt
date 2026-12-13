@@ -2,7 +2,7 @@ $ gglib daemon status
 
   ╭─ ℹ️ Daemon ───────────────────────────╮
   Status:  running at http://127.0.0.1:9887
-  PID:     80627
+  PID:     30914
   Proxy:   On at http://127.0.0.1:8080/v1
   API key: None needed
 

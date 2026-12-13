@@ -3,6 +3,6 @@ Found 3 model(s):
 
 ID  Name                      Model ID               Params   Arch         Quant    Size       Context    Images  Draws Added                File Path
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-3   Qwen3.8-27B               Qwen3.8-27B            27.3B    qwen35       UD-Q8_…  30.16 GiB  262144     yes     --    2026-12-13 09:38:17  /Users/mmogr/.local/share/llama_models/unsloth_Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-Q8_K_XL.gguf
-2   Gemma-4-26B-A4B-It        Gemma-4-26B-A4B-It     25.2B    gemma4       UD-Q8_…  27.87 GiB  262144     yes     --    2026-12-13 09:38:03  /Users/mmogr/.local/share/llama_models/unsloth_gemma-4-26B-A4B-it-GGUF/gemma-4-26B-A4B-it-UD-Q8_K_XL.gguf
-1   Qwen3-4B-Instruct-2507    Qwen3-4B-Instruct-2507 4.0B     qwen3        Q8_0     3.99 GiB   262144     --      --    2026-12-13 09:37:43  /Users/mmogr/.local/share/llama_models/unsloth_Qwen3-4B-Instruct-2507-GGUF/Qwen3-4B-Instruct-2507-Q8_0.gguf
+3   Qwen3.8-27B               Qwen3.8-27B            27.3B    qwen35       UD-Q8_…  30.16 GiB  262144     yes     --    2026-12-13 10:31:05  /Users/mmogr/.local/share/llama_models/unsloth_Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-Q8_K_XL.gguf
+2   Gemma-4-26B-A4B-It        Gemma-4-26B-A4B-It     25.2B    gemma4       UD-Q8_…  27.87 GiB  262144     yes     --    2026-12-13 10:30:51  /Users/mmogr/.local/share/llama_models/unsloth_gemma-4-26B-A4B-it-GGUF/gemma-4-26B-A4B-it-UD-Q8_K_XL.gguf
+1   Qwen3-4B-Instruct-2507    Qwen3-4B-Instruct-2507 4.0B     qwen3        Q8_0     3.99 GiB   262144     --      --    2026-12-13 10:30:31  /Users/mmogr/.local/share/llama_models/unsloth_Qwen3-4B-Instruct-2507-GGUF/Qwen3-4B-Instruct-2507-Q8_0.gguf
