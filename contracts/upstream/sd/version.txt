@@ -1,1 +1,1 @@
-stable-diffusion.cpp version unknown, commit e637c7b
+stable-diffusion.cpp version unknown, commit c4adf9c
