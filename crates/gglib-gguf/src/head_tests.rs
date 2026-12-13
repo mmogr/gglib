@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use gglib_core::{GgufParseError, GgufParserPort, HeadMetadata};
+use gglib_core::{GgufFileRole, GgufParseError, GgufParserPort, HeadMetadata};
 
 use crate::GgufParser;
 use crate::parser::parse_internal;
@@ -296,6 +296,44 @@ fn a_head_that_ends_inside_the_header_holds_nothing() {
     assert!(read.metadata.metadata.is_empty());
     assert!(!read.complete && !read.reached_tokenizer);
     assert_eq!(read.bytes_used, 0);
+}
+
+/// A header with the role-deciding keys of unsloth's
+/// `mtp-Qwen4-35B-A3B-…` heads, an MTP block cut out of a 41-block model,
+/// then a token list that runs past a head, as the file's pairs run to
+/// about 11 MB.
+fn qwen4_mtp_header() -> Vec<u8> {
+    let tokens: Vec<Vec<u8>> = (0..20_000).map(|i| string(&format!("tok{i}"))).collect();
+    Gguf::new(32)
+        .text("general.architecture", "qwen4exp")
+        .text("general.type", "model")
+        .u32("qwen4exp.block_count", 41)
+        .u32("qwen4exp.nextn_predict_layers", 1)
+        .text("tokenizer.ggml.model", "gpt2")
+        .array("tokenizer.ggml.tokens", STRING, &tokens)
+        .text("tokenizer.chat_template", "{{ messages }}")
+        .0
+}
+
+/// A head that ends before the pairs do settles an MTP head short of blocks
+/// as a sidecar when the file's name is no shard's, and leaves it unsettled
+/// when it is.
+#[test]
+fn a_head_of_an_mtp_head_in_its_own_file_is_a_sidecar() {
+    let bytes = qwen4_mtp_header();
+    assert!(bytes.len() > HEAD_BYTES, "{} bytes", bytes.len());
+    let head = &bytes[..HEAD_BYTES];
+
+    let plain = head_of(head, "mtp-Qwen4-35B-A3B-Q8_0.gguf").unwrap();
+    assert!(!plain.complete);
+    assert_eq!(plain.tensor_count, 32);
+    assert_eq!(plain.role, Some(GgufFileRole::Sidecar));
+    assert_eq!(plain.metadata.role, GgufFileRole::Sidecar);
+
+    let shard = head_of(head, "X-00001-of-00002.gguf").unwrap();
+    assert!(!shard.complete);
+    assert_eq!(shard.role, None);
+    assert_eq!(shard.metadata.role, GgufFileRole::Weights);
 }
 
 /// What is not a GGUF file is refused, cut or not, and so is a malformed

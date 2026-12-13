@@ -27,3 +27,11 @@ fn a_file_goes_by_its_name_less_the_extension_and_the_numbering() {
     );
     assert_eq!(gguf_stem("weights.bin"), "weights.bin");
 }
+
+#[test]
+fn a_name_is_a_shards_only_with_the_numbering() {
+    assert!(is_shard_name("Qwen4-35B-A3B-Q8_0-00001-of-00003.gguf"));
+    assert!(is_shard_name("BIG-00002-of-00003.GGUF"));
+    assert!(!is_shard_name("mtp-Qwen4-35B-A3B-Q8_0.gguf"));
+    assert!(!is_shard_name("one-of-us.gguf"));
+}

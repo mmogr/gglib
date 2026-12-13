@@ -19,6 +19,7 @@ use std::path::Path;
 
 use gglib_core::HeadMetadata;
 use gglib_core::domain::gguf::RawMetadata;
+use gglib_core::domain::is_shard_name;
 
 use crate::error::{GgufInternalError, GgufResult};
 use crate::parser::extract_metadata;
@@ -34,7 +35,12 @@ pub(crate) fn read(head: &[u8], file_name: &str) -> GgufResult<HeadMetadata> {
         Err(error) if ran_out(&error) => {}
         Err(error) => return Err(error),
     }
-    let role = crate::role::head_role(&found.pairs, found.tensor_count, found.complete);
+    let role = crate::role::head_role(
+        &found.pairs,
+        found.tensor_count,
+        found.complete,
+        is_shard_name(file_name),
+    );
     let mut metadata = extract_metadata(&found.pairs, Path::new(file_name));
     metadata.role = role.unwrap_or_default();
     Ok(HeadMetadata {

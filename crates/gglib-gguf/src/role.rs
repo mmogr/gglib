@@ -20,8 +20,11 @@
 //!   block present, and stays weights.
 //!
 //! A shard holds fewer tensors than its model has blocks too, so the last
-//! test holds only when `split.count` says the file is whole. A head that has
-//! not reached `split.count` cannot tell, and leaves the role unsettled.
+//! test holds only when the file is known to be whole: `split.count` says
+//! so, or the header holds none and was read to its end, or the file's name
+//! carries no shard's numbering (`<name>-00001-of-00003.gguf`, as llama.cpp
+//! names a shard). A head of a file named as a shard that has not reached
+//! `split.count` cannot tell, and leaves the role unsettled.
 
 use gglib_core::GgufFileRole;
 use gglib_core::domain::gguf::{GgufValue, RawMetadata};
@@ -30,12 +33,13 @@ use gglib_core::domain::gguf::{GgufValue, RawMetadata};
 /// declares.
 pub(crate) fn file_role(raw: &RawMetadata, tensor_count: u64) -> GgufFileRole {
     Header::new(raw, tensor_count)
-        .role(true)
+        .role(true, false)
         .unwrap_or(GgufFileRole::Weights)
 }
 
 /// The role the pairs of a head state, when they settle it: `complete` when
-/// the head holds every pair the file declares.
+/// the head holds every pair the file declares, `named_as_shard` when the
+/// file's name carries a shard's numbering.
 ///
 /// A head settles a projector or a sidecar on the first sign of one. It
 /// settles weights only when it holds every pair: the sign of a draft can
@@ -44,8 +48,9 @@ pub(crate) fn head_role(
     raw: &RawMetadata,
     tensor_count: u64,
     complete: bool,
+    named_as_shard: bool,
 ) -> Option<GgufFileRole> {
-    Header::new(raw, tensor_count).role(complete)
+    Header::new(raw, tensor_count).role(complete, named_as_shard)
 }
 
 /// The keys a role is read from.
@@ -75,7 +80,8 @@ impl<'a> Header<'a> {
     }
 
     /// The role, or `None` when a pair past a head's end could change it.
-    fn role(&self, complete: bool) -> Option<GgufFileRole> {
+    /// `named_as_shard` bears only on a header not read to its end.
+    fn role(&self, complete: bool, named_as_shard: bool) -> Option<GgufFileRole> {
         let general_type = text(self.raw, "general.type");
         if general_type == Some("mmproj") || self.architecture == Some("clip") {
             return Some(GgufFileRole::Projector);
@@ -94,7 +100,7 @@ impl<'a> Header<'a> {
             return match self.raw.get("split.count").and_then(GgufValue::as_u64) {
                 Some(shards) if shards > 1 => Some(GgufFileRole::Weights),
                 Some(_) => Some(GgufFileRole::Sidecar),
-                None if complete => Some(GgufFileRole::Sidecar),
+                None if complete || !named_as_shard => Some(GgufFileRole::Sidecar),
                 None => None,
             };
         }
