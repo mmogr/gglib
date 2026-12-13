@@ -3,9 +3,12 @@
 //! Each fixture is a repository's tree as
 //! `https://huggingface.co/api/models/<repo>/tree/main?recursive=true`
 //! answered it on 2026-11-02 (`DavidAU`'s and mradermacher's gemma on
-//! 2026-11-12), kept to each entry's type, path and size.
+//! 2026-11-12, Unsloth's Qwen4 on 2026-12-13), kept to each entry's type,
+//! path and size.
 
-use gglib_core::ports::huggingface::{HfQuantInfo, match_label, said_as_a_quantization};
+use gglib_core::ports::huggingface::{
+    HfQuantInfo, LabelMismatch, match_label, said_as_a_quantization,
+};
 
 use super::{parse_tree_entries, variant_files, variants};
 use crate::models::{HfEntryType, HfFileEntry};
@@ -325,4 +328,71 @@ fn a_two_file_repository_of_neighbouring_quants_keeps_both_whole() {
             assert_eq!(chosen[0].path, format!("model-{label}.gguf"));
         }
     }
+}
+
+/// Unsloth's Qwen4 holds two drafts named ahead of the model's name
+/// (`MTP/dflash-Qwen4-35B-A3B-Q4_K_M`): the models are labelled by their
+/// quant, and the drafts, the MTP heads and the projectors by their whole
+/// names. `Q4_K_M`, which a model's label and a draft's both hold as a token,
+/// names neither.
+#[test]
+fn unsloth_qwen4_labels_its_models_short_beside_drafts_named_ahead() {
+    let variants = listed(fixture!("unsloth_Qwen4-35B-A3B-GGUF"));
+
+    assert_eq!(
+        labels(&variants),
+        [
+            "BF16",
+            "Q8_0",
+            "UD-IQ1_M",
+            "UD-IQ1_S",
+            "UD-IQ2_M",
+            "UD-IQ2_S",
+            "UD-IQ2_XS",
+            "UD-IQ2_XXS",
+            "UD-IQ3_S",
+            "UD-IQ3_XXS",
+            "UD-IQ4_NL",
+            "UD-IQ4_XS",
+            "UD-Q2_K_XL",
+            "UD-Q3_K_XL",
+            "UD-Q4_K_M",
+            "UD-Q4_K_S",
+            "UD-Q4_K_XL",
+            "UD-Q5_K_M",
+            "UD-Q5_K_S",
+            "UD-Q5_K_XL",
+            "UD-Q6_K",
+            "UD-Q6_K_XL",
+            "UD-Q8_K_XL",
+            "dflash-Qwen4-35B-A3B-Q4_K_M",
+            "dflash-Qwen4-35B-A3B-Q8_0",
+            "mmproj-BF16",
+            "mmproj-F16",
+            "mmproj-F32",
+            "mtp-Qwen4-35B-A3B-BF16",
+            "mtp-Qwen4-35B-A3B-Q4_K",
+            "mtp-Qwen4-35B-A3B-Q5_K",
+            "mtp-Qwen4-35B-A3B-Q6_K",
+            "mtp-Qwen4-35B-A3B-Q8_0",
+        ]
+    );
+    assert_eq!(shards(&variants, "BF16"), 3);
+    assert_eq!(shards(&variants, "UD-Q4_K_M"), 2);
+    assert_eq!(shards(&variants, "dflash-Qwen4-35B-A3B-Q4_K_M"), 1);
+
+    let labels = labels(&variants);
+    assert_eq!(match_label(labels.iter().copied(), "Q8_0"), Ok("Q8_0"));
+    assert_eq!(match_label(labels.iter().copied(), "BF16"), Ok("BF16"));
+    assert_eq!(
+        match_label(labels.iter().copied(), "UD-Q4_K_M"),
+        Ok("UD-Q4_K_M")
+    );
+    assert_eq!(
+        match_label(labels.iter().copied(), "Q4_K_M"),
+        Err(LabelMismatch::Ambiguous(vec![
+            "UD-Q4_K_M".to_owned(),
+            "dflash-Qwen4-35B-A3B-Q4_K_M".to_owned(),
+        ]))
+    );
 }

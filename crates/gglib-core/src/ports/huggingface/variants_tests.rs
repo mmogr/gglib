@@ -392,3 +392,146 @@ fn the_largest_weights_are_a_models() {
     ]);
     assert_eq!(largest(&qwopus).as_deref(), Some("BF16"));
 }
+
+/// A draft named ahead of its model's name starts with another token: the
+/// prefix is read from the models' names, which are labelled by their
+/// quant, and the drafts keep their whole names.
+#[test]
+fn a_draft_named_ahead_of_the_models_name_keeps_its_whole_name() {
+    assert_eq!(
+        labels(&[
+            "X-BF16.gguf",
+            "X-Q4_K_M.gguf",
+            "X-Q8_0.gguf",
+            "draft-X-Q4_K_M.gguf",
+            "draft-X-Q8_0.gguf",
+        ]),
+        ["BF16", "Q4_K_M", "Q8_0", "draft-X-Q4_K_M", "draft-X-Q8_0"]
+    );
+}
+
+/// Two groups of names of the same largest size give no prefix: every
+/// variant is labelled by its whole name.
+#[test]
+fn two_groups_of_the_same_size_read_no_prefix() {
+    assert_eq!(
+        labels(&[
+            "alpha-Q4_K_M.gguf",
+            "alpha-Q8_0.gguf",
+            "beta-Q4_K_M.gguf",
+            "beta-Q8_0.gguf",
+        ]),
+        ["alpha-Q4_K_M", "alpha-Q8_0", "beta-Q4_K_M", "beta-Q8_0"]
+    );
+}
+
+/// Two model lines of different names in one repository: the larger line
+/// is labelled by its quants and the smaller by its whole names, so a
+/// request for a quant both lines hold names the larger line's variant.
+#[test]
+fn the_larger_of_two_model_lines_takes_the_short_labels() {
+    let variants = variants_of(
+        [
+            "ModelA-Q4_K_M.gguf",
+            "ModelA-Q5_K_M.gguf",
+            "ModelA-Q8_0.gguf",
+            "ModelB-Q4_K_M.gguf",
+            "ModelB-Q8_0.gguf",
+        ]
+        .map(|path| (path, 1)),
+    );
+
+    assert_eq!(
+        variants
+            .iter()
+            .map(|v| v.label.as_str())
+            .collect::<Vec<_>>(),
+        ["ModelB-Q4_K_M", "ModelB-Q8_0", "Q4_K_M", "Q5_K_M", "Q8_0"]
+    );
+    assert_eq!(
+        match_variant(&variants, "Q4_K_M").unwrap().file_paths,
+        ["ModelA-Q4_K_M.gguf"]
+    );
+}
+
+/// A `_` ends no leading token, so names that are quants alone are each a
+/// group of one and keep their whole names: two of them sharing `Q4_` are
+/// not a group that drops it.
+#[test]
+fn names_that_are_quants_alone_keep_their_whole_names() {
+    assert_eq!(
+        labels(&[
+            "Q4_0.gguf",
+            "Q4_K_M.gguf",
+            "Q4_K_S.gguf",
+            "Q5_K_M.gguf",
+            "Q8_0.gguf"
+        ]),
+        ["Q4_0", "Q4_K_M", "Q4_K_S", "Q5_K_M", "Q8_0"]
+    );
+    assert_eq!(
+        labels(&["IQ4_NL.gguf", "IQ4_XS.gguf", "Q8_0.gguf"]),
+        ["IQ4_NL", "IQ4_XS", "Q8_0"]
+    );
+}
+
+/// With one model's name to read, the prefix is what every name but a
+/// projector's shares, and no group is taken: MTP heads that outnumber the
+/// model do not take the short labels, and a quant the model and a head
+/// both hold names neither.
+#[test]
+fn heads_beside_one_model_do_not_take_the_short_labels() {
+    let variants = variants_of(
+        [
+            "X-Q4_K_M.gguf",
+            "mtp-X-BF16.gguf",
+            "mtp-X-Q4_K_M.gguf",
+            "mtp-X-Q8_0.gguf",
+        ]
+        .map(|path| (path, 1)),
+    );
+
+    assert_eq!(
+        variants
+            .iter()
+            .map(|v| v.label.as_str())
+            .collect::<Vec<_>>(),
+        ["X-Q4_K_M", "mtp-X-BF16", "mtp-X-Q4_K_M", "mtp-X-Q8_0"]
+    );
+    assert_eq!(
+        match_variant(&variants, "Q4_K_M").map(|v| v.label.as_str()),
+        Err(LabelMismatch::Ambiguous(vec![
+            "X-Q4_K_M".to_owned(),
+            "mtp-X-Q4_K_M".to_owned()
+        ]))
+    );
+}
+
+/// Every name that starts with the group's token takes part in the prefix,
+/// so a name that shares only that token shortens the prefix for all.
+#[test]
+fn a_name_that_shares_the_first_token_shortens_every_label() {
+    assert_eq!(
+        labels(&[
+            "Qwen4-0.6B-Q8_0.gguf",
+            "Qwen4-35B-A3B-Q8_0.gguf",
+            "Qwen4-35B-A3B-Q4_K_M.gguf",
+        ]),
+        ["0.6B-Q8_0", "35B-A3B-Q4_K_M", "35B-A3B-Q8_0"]
+    );
+    assert_eq!(
+        labels(&[
+            "Qwen4-0.6B-Q8_0.gguf",
+            "Qwen4-35B-A3B-Q8_0.gguf",
+            "Qwen4-35B-A3B-Q4_K_M.gguf",
+            "draft-Qwen4-35B-A3B-Q4_K_M.gguf",
+        ]),
+        [
+            "0.6B-Q8_0",
+            "35B-A3B-Q4_K_M",
+            "35B-A3B-Q8_0",
+            "draft-Qwen4-35B-A3B-Q4_K_M"
+        ],
+        "and the same as the largest group beside a name that starts otherwise"
+    );
+}
