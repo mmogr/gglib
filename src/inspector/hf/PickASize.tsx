@@ -44,8 +44,12 @@ function files(q: HfQuantization): string {
   return q.is_sharded && q.shard_count ? `${q.shard_count} files, from ${first}` : first;
 }
 
-/** One grid for the header and every row. */
-const COLUMNS = 'grid grid-cols-[minmax(0,1fr)_4.5rem_minmax(0,1.2fr)] items-baseline gap-sm';
+/**
+ * One grid for the header and every row. The Size column holds on one line
+ * the eleven characters of the longest size `formatSize` writes below a
+ * tebibyte, of which `1023.99 MiB` is the widest.
+ */
+const COLUMNS = 'grid grid-cols-[minmax(0,1fr)_5.5rem_minmax(0,1.2fr)] items-baseline gap-sm';
 
 interface PickASizeProps {
   /** The repository's variants, smallest first, no projector among them. */
@@ -104,7 +108,7 @@ export const PickASize: FC<PickASizeProps> = ({ quantizations, selected, onSelec
                     </span>
                   )}
                 </span>
-                <span className="text-right tabular-nums" title={files(q)}>
+                <span className="text-right whitespace-nowrap tabular-nums" title={files(q)}>
                   {formatSize(q.size_bytes)}
                 </span>
                 {!model ? (
