@@ -293,3 +293,151 @@ async fn a_pick_whose_reads_met_the_rate_limit_is_the_limit() {
         "got {picked:?}"
     );
 }
+
+// ── A request several labels hold ────────────────────────────────────────
+
+/// A resolver of [`Repo`] that keeps the label of each variant whose role
+/// is read, and, limited, refuses every such read for the Hub's rate limit.
+struct Watched {
+    repo: Repo,
+    limited: bool,
+    roles_read: std::sync::Mutex<Vec<String>>,
+}
+
+impl Watched {
+    fn new(repo: Repo) -> Self {
+        Self {
+            repo,
+            limited: false,
+            roles_read: std::sync::Mutex::new(Vec::new()),
+        }
+    }
+}
+
+#[async_trait]
+impl QuantizationResolver for Watched {
+    async fn resolve(&self, repo_id: &str, label: &str) -> Result<Resolution, DownloadError> {
+        self.repo.resolve(repo_id, label).await
+    }
+
+    async fn list_available(&self, repo_id: &str) -> Result<Vec<HfQuantInfo>, DownloadError> {
+        self.repo.list_available(repo_id).await
+    }
+
+    async fn role_of(
+        &self,
+        repo_id: &str,
+        variant: &HfQuantInfo,
+    ) -> Result<GgufFileRole, DownloadError> {
+        self.roles_read.lock().unwrap().push(variant.label.clone());
+        if self.limited {
+            return Err(DownloadError::from_hub(
+                gglib_core::ports::HfPortError::RateLimited {
+                    bucket: gglib_core::hub_limit::HubBucket::Resolvers,
+                    resets_in: std::time::Duration::from_mins(2),
+                },
+                |_| unreachable!("a rate limit"),
+            ));
+        }
+        self.repo.role_of(repo_id, variant).await
+    }
+}
+
+/// The selection `request` makes of `watched`, and the label of each
+/// variant whose role it read, in order.
+async fn select_watched(
+    watched: Watched,
+    request: &str,
+) -> (Result<String, DownloadError>, Vec<String>) {
+    let source = Arc::new(watched.repo.clone());
+    let watched = Arc::new(watched);
+    let selected = QuantizationSelector::new(watched.clone(), source)
+        .select("test/model", Some(request), None)
+        .await;
+    let read = watched.roles_read.lock().unwrap().clone();
+    (selected, read)
+}
+
+/// A model, a second size of it, and a draft labelled by its whole file
+/// name, which holds the model's quant as a token.
+fn model_and_draft() -> Repo {
+    Repo(vec![
+        ("Q8_0", 1, GgufFileRole::Weights, FileType(7)),
+        ("UD-Q4_K_M", 1, GgufFileRole::Weights, FileType(15)),
+        ("dflash-X-Q4_K_M", 1, GgufFileRole::Sidecar, FileType(15)),
+    ])
+}
+
+#[tokio::test]
+async fn a_request_a_model_and_a_draft_both_hold_selects_the_model() {
+    assert_eq!(
+        select(model_and_draft(), Some("Q4_K_M"), None).await,
+        Ok("UD-Q4_K_M".into())
+    );
+}
+
+#[tokio::test]
+async fn a_request_two_models_hold_is_refused_with_every_label_that_holds_it() {
+    let mut repo = model_and_draft();
+    repo.0
+        .push(("Thinking-Q4_K_M", 1, GgufFileRole::Weights, FileType(15)));
+
+    let refused = select(repo, Some("Q4_K_M"), None).await.unwrap_err();
+
+    assert_eq!(
+        refused,
+        "'Q4_K_M' names several variants of test/model: \
+         Thinking-Q4_K_M, UD-Q4_K_M, dflash-X-Q4_K_M. Ask for one by its label."
+    );
+}
+
+/// No model among them is not one model: the request names none of them.
+#[tokio::test]
+async fn a_request_only_drafts_and_helpers_hold_is_refused_with_their_labels() {
+    let repo = Repo(vec![
+        ("Q8_0", 1, GgufFileRole::Weights, FileType(7)),
+        ("dflash-X-Q4_K_M", 1, GgufFileRole::Sidecar, FileType(15)),
+        ("eagle-X-Q4_K_M", 1, GgufFileRole::Sidecar, FileType(15)),
+    ]);
+
+    let refused = select(repo, Some("Q4_K_M"), None).await.unwrap_err();
+
+    assert_eq!(
+        refused,
+        "'Q4_K_M' names several variants of test/model: \
+         dflash-X-Q4_K_M, eagle-X-Q4_K_M. Ask for one by its label."
+    );
+}
+
+/// A request that names one variant reads only that variant's role, to
+/// refuse it if it is no model; one that several labels hold reads the role
+/// of each of them first.
+#[tokio::test]
+async fn a_request_that_names_one_variant_reads_only_its_own_role() {
+    let exact = select_watched(Watched::new(model_and_draft()), "q8_0").await;
+    let token = select_watched(Watched::new(model_and_draft()), "UD").await;
+    let held = select_watched(Watched::new(model_and_draft()), "Q4_K_M").await;
+
+    assert_eq!(exact.0.ok().as_deref(), Some("Q8_0"));
+    assert_eq!(exact.1, ["Q8_0"]);
+    assert_eq!(token.0.ok().as_deref(), Some("UD-Q4_K_M"));
+    assert_eq!(token.1, ["UD-Q4_K_M"]);
+    assert_eq!(held.0.ok().as_deref(), Some("UD-Q4_K_M"));
+    assert_eq!(held.1, ["UD-Q4_K_M", "dflash-X-Q4_K_M", "UD-Q4_K_M"]);
+}
+
+#[tokio::test]
+async fn a_rate_limited_role_read_is_the_limit_not_an_ambiguity() {
+    let watched = Watched {
+        limited: true,
+        ..Watched::new(model_and_draft())
+    };
+
+    let (selected, read) = select_watched(watched, "Q4_K_M").await;
+
+    assert!(
+        matches!(selected, Err(DownloadError::HubLimited { .. })),
+        "got {selected:?}"
+    );
+    assert_eq!(read, ["UD-Q4_K_M"]);
+}

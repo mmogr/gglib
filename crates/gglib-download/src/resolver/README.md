@@ -7,6 +7,16 @@
 This module resolves quantization-specific files from `HuggingFace` repositories
 using the `HfClientPort` abstraction.
 
+A request names its variant as `match_variant` reads it: by its label or
+its file name exactly, else as the one label, or file name, that holds it
+as a token. Where several hold it, `requested_variant` reads the role of
+each of those variants from the head of its first file and sets aside a
+draft, a helper or a projector: when exactly one model is left, the request
+names it (`Q4_K_M` names `UD-Q4_K_M` beside the draft `dflash-X-Q4_K_M`);
+otherwise it is refused with every label that holds it. The resolver and the selector both
+ask it; it reads no role for a request that names one variant, or none. A
+rate limit on one of those reads is the error, not a refusal.
+
 A resolution is a download group: the variant's weights first, in shard
 order, then the projector fetched with them when the repository has one (the
 largest file whose head says it is one), then an image model's companions,

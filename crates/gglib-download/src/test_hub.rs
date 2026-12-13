@@ -18,8 +18,10 @@ use gglib_core::ports::{
 
 /// One repository, whose files are grouped and labelled into variants as
 /// the Hub's listing is. A file named with `mmproj` holds a projector's
-/// header, [`PROJECTOR_HEAD`], and any other a model's; a variant's role is
-/// what its first file's header says. A file's OID is `oid-<path>`.
+/// header, [`PROJECTOR_HEAD`], one named with `dflash` a draft's,
+/// [`DRAFT_HEAD`], and any other a model's; a variant's role is what its
+/// first file's header says, listed with it unless
+/// [`RepoHub::roles_unlisted`]. A file's OID is `oid-<path>`.
 ///
 /// An image repository's weights also have a head, which
 /// [`ImageHeadParser`] reads as the family's tensor table, and its family's
@@ -34,7 +36,16 @@ pub(crate) struct RepoHub {
     elsewhere: Vec<(String, HfFileInfo)>,
     /// Each head read asked of it, as repository and path, oldest first.
     pub(crate) heads_asked: Mutex<Vec<(String, String)>>,
+    /// Whether the listing gives each variant's role; without it, each is
+    /// read from its head, as the Hub's listing leaves them.
+    roles_listed: bool,
+    /// Every head read is refused for the Hub's rate limit.
+    heads_limited: bool,
 }
+
+/// The head [`RepoHub`] gives a draft's file, which [`ImageHeadParser`]
+/// reads as a draft's whole header.
+pub(crate) const DRAFT_HEAD: &[u8] = b"draft";
 
 impl RepoHub {
     /// A repository holding `files`, each a path and a size.
@@ -53,6 +64,26 @@ impl RepoHub {
             head: None,
             elsewhere: Vec::new(),
             heads_asked: Mutex::new(Vec::new()),
+            roles_listed: true,
+            heads_limited: false,
+        }
+    }
+
+    /// This repository listed as the Hub lists it: with no variant's role,
+    /// each read from the head of its first file.
+    pub(crate) fn roles_unlisted(self) -> Self {
+        Self {
+            roles_listed: false,
+            ..self
+        }
+    }
+
+    /// This repository with every head read refused for the Hub's rate
+    /// limit, its file allowance spent for two minutes.
+    pub(crate) fn heads_limited(self) -> Self {
+        Self {
+            heads_limited: true,
+            ..self
         }
     }
 
@@ -83,13 +114,18 @@ impl RepoHub {
     }
 
     /// The repository's variants, each with the role its first file's
-    /// header says.
+    /// header says while roles are listed.
     fn variants(&self) -> Vec<HfQuantInfo> {
         let mut variants = variants_of(self.files.iter().map(|f| (f.path.as_str(), f.size)));
+        if !self.roles_listed {
+            return variants;
+        }
         for variant in &mut variants {
             variant.role = variant.file_paths.first().map(|first| {
                 if holds_a_projector(first) {
                     GgufFileRole::Projector
+                } else if holds_a_draft(first) {
+                    GgufFileRole::Sidecar
                 } else {
                     GgufFileRole::Weights
                 }
@@ -105,6 +141,13 @@ impl RepoHub {
 /// test reads the header [`RepoHub`] serves for it.
 fn holds_a_projector(path: &str) -> bool {
     path.contains("mmproj")
+}
+
+/// Whether the file at `path` holds a draft's header in this fake: a test
+/// names its drafts with `dflash`, as the fake's own data, in the way of
+/// [`holds_a_projector`].
+fn holds_a_draft(path: &str) -> bool {
+    path.contains("dflash")
 }
 
 #[async_trait]
@@ -149,9 +192,10 @@ impl HfClientPort for RepoHub {
             model_id: model_id.to_string(),
         })
     }
-    /// [`PROJECTOR_HEAD`] for a file holding a projector, an image
-    /// repository's head for any other of its files, and no head for any
-    /// other file.
+    /// [`PROJECTOR_HEAD`] for a file holding a projector, [`DRAFT_HEAD`]
+    /// for one holding a draft, an image repository's head for any other of
+    /// its files, and no head for any other file. Every read is refused for
+    /// the rate limit when heads are limited.
     async fn read_head(
         &self,
         model_id: &str,
@@ -161,9 +205,18 @@ impl HfClientPort for RepoHub {
         let mut asked = self.heads_asked.lock().unwrap();
         asked.push((model_id.to_string(), path.to_string()));
         drop(asked);
+        if self.heads_limited {
+            return Err(HfPortError::RateLimited {
+                bucket: gglib_core::hub_limit::HubBucket::Resolvers,
+                resets_in: std::time::Duration::from_mins(2),
+            });
+        }
         let known = self.files.iter().any(|file| file.path == path);
         if known && holds_a_projector(path) {
             return Ok(PROJECTOR_HEAD.to_vec());
+        }
+        if known && holds_a_draft(path) {
+            return Ok(DRAFT_HEAD.to_vec());
         }
         self.head
             .clone()
@@ -265,11 +318,19 @@ impl GgufParserPort for ImageHeadParser {
     }
 
     /// A projector's head is its whole header, as [`RoleParser`] reads it;
-    /// a head that names a family holds an image model's whole header, which
-    /// states no type; any other is no GGUF header.
+    /// [`DRAFT_HEAD`] is a draft's whole header; a head that names a family
+    /// holds an image model's whole header, which states no type; any other
+    /// is no GGUF header.
     fn parse_head(&self, head: &[u8], file_name: &str) -> Result<HeadMetadata, GgufParseError> {
         if head == PROJECTOR_HEAD {
             return RoleParser.parse_head(head, file_name);
+        }
+        if head == DRAFT_HEAD {
+            return Ok(HeadMetadata {
+                complete: true,
+                role: Some(GgufFileRole::Sidecar),
+                ..HeadMetadata::default()
+            });
         }
         self.tensor_table_of_head(head)?;
         Ok(HeadMetadata {
