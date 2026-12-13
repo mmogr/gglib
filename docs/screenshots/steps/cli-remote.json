@@ -1,0 +1,29 @@
+{
+ "cols": 100,
+ "rows": 36,
+ "env": {
+  "PATH": "~/.local/share/gglib-demo/sandbox:/usr/bin:/bin"
+ },
+ "cwd": "~/.local/share/gglib-demo/home",
+ "steps": [
+  {
+   "sleep": 0.8
+  },
+  {
+   "mark": "title:gglib remote enable --invite"
+  },
+  {
+   "type": "gglib remote enable --invite"
+  },
+  {
+   "keys": "\r"
+  },
+  {
+   "wait": "Waiting for a device",
+   "timeout": 180
+  },
+  {
+   "sleep": 1
+  }
+ ]
+}

@@ -1,1 +1,1 @@
-[{"clickText":"Qwen3.8-27B"},{"sleep":4000}]
+[{"clickText":"Qwen3.8-27B"},{"waitText":"How it runs","timeout":15000},{"sleep":4000}]
