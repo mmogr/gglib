@@ -20,9 +20,11 @@ cd "$(dirname "$0")"
 # A GGLIB_ variable in the caller's shell would win over the copy's home,
 # in the commands here and in the shells record.py starts: three of them
 # name a folder.
-# GGLIB_LINUX is not gglib's: it names the Linux gglib for cli-remote.
+# GGLIB_LINUX is not gglib's: it names the Linux gglib for cli-remote, and
+# is handed to remote-sandbox.sh alone.
+linux=${GGLIB_LINUX:-}
 for name in $(compgen -e | grep '^GGLIB_' || true); do
-  [ "$name" = GGLIB_LINUX ] || unset "$name"
+  unset "$name"
 done
 
 PICTURES="cli-up cli-opencode cli-model-download cli-proxy-dashboard cli-remote gui-library gui-chat tray-dashboard social-preview"
@@ -55,10 +57,10 @@ demo() {
   GGLIB_DAEMON_PORT=9907 HOME=$DEMO/home gglib "$@"
 }
 
-# Every picture but the link card is of the copy. Stops when there is none,
-# or when its gglib would keep its data, engines or models anywhere but
-# under the copy's home: a recording writes, and it must not write to a
-# library of yours.
+# Every picture but the link card and the invite is of the copy. Stops when
+# there is none, or when its gglib would keep its data, engines or models
+# anywhere but under the copy's home: a recording writes, and it must not
+# write to a library of yours.
 need_copy() {
   [ -x "$DEMO/home/.cargo/bin/gglib" ] || { echo "no demo copy at $DEMO: ./demo.sh builds it" >&2; exit 1; }
   local paths line key
@@ -84,7 +86,13 @@ terminal() {
 }
 
 for picture in "$@"; do
-  [ "$picture" = social-preview ] || need_copy
+  # The link card is a page, and the invite is made in a container that
+  # only wants the folder its terminal starts in.
+  case "$picture" in
+    social-preview) ;;
+    cli-remote) mkdir -p "$DEMO/home" ;;
+    *) need_copy ;;
+  esac
   case "$picture" in
     cli-up) terminal cli-up cli-up.gif 1 5 ;;
     cli-opencode)
@@ -106,7 +114,7 @@ for picture in "$@"; do
     cli-remote)
       # An invite spells its machine's addresses, so this one is made in a
       # container that has none worth keeping; remote-sandbox.sh says how.
-      ./remote-sandbox.sh up || { ./remote-sandbox.sh down; exit 1; }
+      GGLIB_LINUX=$linux ./remote-sandbox.sh up || { ./remote-sandbox.sh down; exit 1; }
       terminal cli-remote cli-remote.png 1 0 || { ./remote-sandbox.sh down; exit 1; }
       ./remote-sandbox.sh down
       ;;

@@ -75,12 +75,14 @@ keeps its data, engines and models where a default install keeps them,
 under that home, and what it prints is what a default install prints:
 `config paths` says `data_root_source = default`. It stores proxy port 9908
 and llama base port 9600, so your own gglib can stay up on 9887, 8080 and
-9300 while you record. Before any of `demo.sh`, `take.sh` and `snippets.py`
-changes anything, it asks that gglib where it keeps its data, its engines
-and its models, and stops if any of the three is not under the copy's home.
+9300 while you record. Before `demo.sh`, `take.sh` or `snippets.py` runs a
+command of that gglib that writes, it asks it where it keeps its data, its
+engines and its models, and stops if any of the three is not under the
+copy's home. What they do before asking stays in the copy's own folder:
+`demo.sh` puts the gglib there, and `--remove` deletes that folder.
 
 The gglib recorded is a copy of the one on `PATH` when `demo.sh` runs, or of
-`GGLIB_BIN`. It sits in the copy's `~/.cargo/bin`, and `take.sh` and
+`GGLIB_BIN` (a path from where you stand, as `MODELS_FROM` is). It sits in the copy's `~/.cargo/bin`, and `take.sh` and
 `snippets.py` put that folder first on `PATH`. The three models are copied
 from `~/.local/share/llama_models` (`MODELS_FROM` names another folder), on
 a Mac as clones, which take no room; `demo.sh` names the file it wants when
@@ -260,11 +262,12 @@ id as `<<run-start:run-[0-9a-f]+>>`, the first match of that pattern in
 whether it was asked for or not, and when it fails `run-show` is not
 recorded. The blocks that show what the copy has done (`benchmark-compare`,
 `up-again`, `proxy-trips`, `daemon-status`) are recorded last, in that
-order. A recording that fails is named at the end; the others are still
-spliced.
+order. A recording that fails, or that `render.mjs` refuses, is named at
+the end; the others are still spliced.
 
 The gglib recorded is the copy's alone: another one on `PATH` is hidden for
-the recording, so `config paths` lists what the copy has.
+the recording, its folder stood in for by one in the copy that links to
+everything else in it, so `config paths` lists what the copy has.
 
 The renames are in `snippets.py`: the copy's home and this machine's become
 `/Users/mmogr`, and the copy's ports 9907, 9908 and 9600 are shown as 9887,

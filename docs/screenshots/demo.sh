@@ -27,15 +27,20 @@
 set -euo pipefail
 # A GGLIB_ variable in the caller's shell would win over the copy's home:
 # GGLIB_DATA_DIR, GGLIB_MODELS_DIR and GGLIB_RESOURCE_DIR each name a folder.
+# GGLIB_BIN is this script's own, so it is read first. It and MODELS_FROM
+# are taken from where the caller stands, not from this folder.
+from_bin=${GGLIB_BIN:-}
+case "$from_bin" in "" | /*) ;; *) from_bin=$PWD/$from_bin ;; esac
+MODELS_FROM=${MODELS_FROM:-$HOME/.local/share/llama_models}
+case "$MODELS_FROM" in /*) ;; *) MODELS_FROM=$PWD/$MODELS_FROM ;; esac
 for name in $(compgen -e | grep '^GGLIB_' || true); do
-  [ "$name" = GGLIB_BIN ] || unset "$name"
+  unset "$name"
 done
 
 DEMO=$HOME/.local/share/gglib-demo
 DEMO_HOME=$DEMO/home
 BIN=$DEMO_HOME/.cargo/bin
 MODELS=$DEMO_HOME/.local/share/llama_models
-MODELS_FROM=${MODELS_FROM:-$HOME/.local/share/llama_models}
 
 # The demo copy's gglib.
 demo() {
@@ -109,10 +114,12 @@ place() {
 
 # 1. The gglib under test, where a source install puts it.
 mkdir -p "$BIN"
-if [ ! -x "$BIN/gglib" ] || [ -n "${GGLIB_BIN:-}" ]; then
-  from=${GGLIB_BIN:-$(command -v gglib || true)}
+if [ ! -x "$BIN/gglib" ] || [ -n "$from_bin" ]; then
+  from=${from_bin:-$(command -v gglib || true)}
   [ -n "$from" ] || { echo "no gglib on PATH: name one with GGLIB_BIN" >&2; exit 1; }
-  cp "$from" "$BIN/gglib.new" && mv "$BIN/gglib.new" "$BIN/gglib"
+  [ -x "$from" ] || { echo "no gglib at $from" >&2; exit 1; }
+  cp "$from" "$BIN/gglib.new"
+  mv "$BIN/gglib.new" "$BIN/gglib"
 fi
 
 # 2. It must keep everything under the copy's home.

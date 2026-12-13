@@ -28,11 +28,11 @@ that file says between
 in ../cli/README.md, where a reader sees how old the blocks are.
 
 The gglib recorded is the demo copy's own, first on PATH. Another gglib on
-PATH is hidden, its folder stood in for by links to everything else in it,
-so `config paths` lists what the copy has and no other tool is lost. Every
-GGLIB_ variable is dropped from the environment, and nothing is recorded
-unless that gglib says its data, engines and models are under the copy's
-home: a recording writes.
+PATH is hidden, its folder stood in for by a folder in the copy that links
+to everything else in it, so `config paths` lists what the copy has and no
+other tool is lost. Every GGLIB_ variable is dropped from the environment,
+and nothing is recorded unless that gglib says its data, engines and models
+are under the copy's home: a recording writes.
 
 A steps file may name a value another recording printed, as
 <<run-start:run-[0-9a-f]+>>: the first match of that pattern in
@@ -44,8 +44,8 @@ copy's home and this machine's become /Users/mmogr, and the copy's daemon
 port 9907, proxy port 9908 and llama base port 9600 are shown as the ports a
 default install has, 9887, 8080 and 9300.
 
-A recording that times out is named at the end, and the others still run
-and are spliced. --splice records nothing and splices the .txt files
+A recording that times out, or that render.mjs refuses, is named at the
+end, and the others still run and are spliced. --splice records nothing and splices the .txt files
 already there, after a page's prose has been edited. --check writes nothing
 and exits 1 when a page's block or the dated sentence differs from what
 snippets/ holds, ../cli/README.md has no place for that sentence, a marker
@@ -61,6 +61,7 @@ import datetime
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -75,8 +76,12 @@ MARKER = re.compile(r"(<!-- snippet: (\S+) -->\n)(.*?)(<!-- /snippet -->)", re.S
 RECORDED = re.compile(r"(<!-- recorded -->\n)(.*?)(<!-- /recorded -->)", re.S)
 FROM = re.compile(r"<<([\w-]+):(.+?)>>")
 HOME = os.path.expanduser("~")
-DEMO_HOME = f"{HOME}/.local/share/gglib-demo/home"
+DEMO = f"{HOME}/.local/share/gglib-demo"
+DEMO_HOME = f"{DEMO}/home"
 DEMO_BIN = f"{DEMO_HOME}/.cargo/bin"
+# Where the folders that stand in for PATH entries are kept: in the copy, so
+# a daemon a recording started still finds them after the recording.
+STAND_INS = Path(DEMO) / "path"
 RENAMES = [
     f"{DEMO_HOME}=/Users/mmogr",
     f"{HOME}=/Users/mmogr",
@@ -102,23 +107,25 @@ LATE = ["benchmark-compare", "up-again", "proxy-trips", "daemon-status"]
 UNDER_HOME = ["data_root", "resource_root", "models_dir"]
 
 
-def demo_env(tmp):
+def demo_env():
     """The environment of a recording: the copy's gglib and no other on PATH,
     and no GGLIB_ variable, since one that names a folder would win over the
     copy's home.
 
     A PATH folder that holds another gglib is stood in for by a folder under
-    `tmp` linking to everything in it but that gglib, so the tools beside it
-    (a Homebrew node, say) are still found.
+    STAND_INS linking to everything in it but that gglib, so the tools beside
+    it (a Homebrew node, say) are still found.
     """
+    shutil.rmtree(STAND_INS, ignore_errors=True)
     path = [DEMO_BIN]
     for i, entry in enumerate(d for d in os.environ.get("PATH", "").split(os.pathsep) if d):
-        if not (Path(entry) / "gglib").exists() or Path(entry) == Path(DEMO_BIN):
+        folder = Path(entry).resolve()
+        if not (folder / "gglib").exists() or folder == Path(DEMO_BIN).resolve():
             path.append(entry)
             continue
-        stand_in = Path(tmp) / f"path-{i}"
-        stand_in.mkdir()
-        for tool in Path(entry).iterdir():
+        stand_in = STAND_INS / str(i)
+        stand_in.mkdir(parents=True)
+        for tool in folder.iterdir():
             if tool.name != "gglib":
                 (stand_in / tool.name).symlink_to(tool)
         path.append(str(stand_in))
@@ -163,12 +170,17 @@ def ordered(names):
     for name in names:
         want(name)
     out = []
+    placing = []
 
     def place(name):
         if name in out:
             return
+        if name in placing:
+            sys.exit(f"steps files take values from each other in a circle: {' -> '.join([*placing, name])}")
+        placing.append(name)
         for source in sources(name):
             place(source)
+        placing.pop()
         out.append(name)
 
     for name in sorted(wanted, key=lambda n: (LATE.index(n) if n in LATE else -1, n)):
@@ -177,21 +189,31 @@ def ordered(names):
 
 
 def filled(name):
-    """The steps file's text, with each <<snippet:pattern>> replaced."""
+    """The steps file's text, with each <<snippet:pattern>> replaced; None,
+    and why on stderr, when a recording it takes a value from holds none."""
+    missing = []
 
     def value(match):
         source, pattern = match.group(1), match.group(2)
         txt = SNIPPETS / f"{source}.txt"
         found = re.search(pattern, txt.read_text()) if txt.exists() else None
         if not found:
-            sys.exit(f"{name} takes a value from {source}, and {txt} holds no {pattern!r}")
+            missing.append(f"{name} takes a value from {source}, and {txt} holds no {pattern!r}")
+            return ""
         return found.group(0)
 
-    return FROM.sub(value, (STEPS / f"{name}.json").read_text())
+    text = FROM.sub(value, (STEPS / f"{name}.json").read_text())
+    for line in missing:
+        print(line, file=sys.stderr)
+    return None if missing else text
 
 
 def read_stamps():
-    return json.loads(STAMPS.read_text()) if STAMPS.exists() else {}
+    """recorded.json: for each snippet, a `gglib` and a `date`."""
+    stamps = json.loads(STAMPS.read_text()) if STAMPS.exists() else {}
+    if not isinstance(stamps, dict) or not all(isinstance(s, dict) for s in stamps.values()):
+        sys.exit(f"{STAMPS} wants an object holding, for each snippet, an object with a gglib and a date")
+    return stamps
 
 
 def record(names):
@@ -202,7 +224,7 @@ def record(names):
     SNIPPETS.mkdir(parents=True, exist_ok=True)
     failed = []
     with tempfile.TemporaryDirectory(prefix="gglib-snippets-") as tmp:
-        env = demo_env(tmp)
+        env = demo_env()
         # A recording writes: `mcp add`, `chat` and `up` all do. Not to a
         # library of the person recording.
         outside = outside_home(env)
@@ -215,16 +237,26 @@ def record(names):
             if any(source in failed for source in sources(name)):
                 failed.append(name)
                 continue
+            text = filled(name)
+            if text is None:
+                failed.append(name)
+                continue
             steps = Path(tmp) / f"{name}.json"
-            steps.write_text(filled(name))
+            steps.write_text(text)
             cast = Path(tmp) / f"{name}.cast"
             if subprocess.run([sys.executable, HERE / "record.py", steps, cast], cwd=HERE, env=env).returncode:
                 failed.append(name)
                 continue
-            render = ["node", HERE / "render.mjs", cast, "--text", SNIPPETS / f"{name}.txt"]
+            # Rendered beside the page's text and moved in when it succeeds:
+            # render.mjs refuses a recording that shows this machine.
+            out = Path(tmp) / f"{name}.txt"
+            render = ["node", HERE / "render.mjs", cast, "--text", out]
             for pair in RENAMES:
                 render += ["--rename", pair]
-            subprocess.run(render, check=True, cwd=HERE)
+            if subprocess.run(render, cwd=HERE).returncode or not out.exists():
+                failed.append(name)
+                continue
+            shutil.copyfile(out, SNIPPETS / f"{name}.txt")
             stamps[name] = stamp
             STAMPS.write_text(json.dumps(stamps, indent=1, sort_keys=True) + "\n")
     return failed
@@ -275,6 +307,8 @@ def splice(check, max_age_days):
     used = set()
     stale = []
     stamps = read_stamps()
+    if not (CLI / "README.md").exists():
+        sys.exit(f"no {CLI / 'README.md'}, which holds the sentence that dates the recordings")
     for page in sorted(CLI.glob("*.md")):
         before = page.read_text()
         after = spliced(page, before, used, stamps)
