@@ -447,6 +447,10 @@ enforce: ## Run the architecture enforcement checks
 	@# What an engine pin pull request's body says of the readings that moved
 	@# and the questions the engine refused, on planted trees.
 	@./scripts/engine_pin_body.sh self-test
+	@# The output blocks on the CLI pages are recordings. This fails when a
+	@# page holds anything but what docs/cli/snippets holds, or a recording
+	@# has no date. It records nothing: that takes a loaded model.
+	@python3 docs/screenshots/snippets.py --check
 
 # The ADR readings in contracts/upstream against their approvals. Not
 # in `enforce`: CI runs it as a job of its own, `ADR criterion moved`, so one

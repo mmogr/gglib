@@ -189,6 +189,15 @@ jobs:
       - name: Run the architecture checks
         run: ./scripts/annotate_failure.py "Architecture checks" -- make enforce
 
+      # The CLI pages show the gglib of the day their output blocks were
+      # recorded, and no job here can record: that takes a loaded model. So
+      # age fails a release's pull request only (a branch release-please
+      # opens), where the pages are about to ship; every other one is left
+      # alone.
+      - name: The CLI pages' recordings are at most 30 days old
+        if: startsWith(github.head_ref, 'release-please--')
+        run: ./scripts/annotate_failure.py "CLI page recordings" -- python3 docs/screenshots/snippets.py --check --max-age-days 30
+
   # Each reading an ADR's criterion names, in contracts/upstream/llama's
   # observed.json, against its approval. It reads two committed
   # files and never starts an engine, so a recorder that fails cannot turn it
