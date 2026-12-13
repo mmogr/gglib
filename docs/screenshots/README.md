@@ -2,8 +2,10 @@
 
 Every picture in `docs/assets/` is taken by the scripts here, from a demo
 copy of gglib, so each is a picture of gglib as it is rather than as it once
-was, and none shows the machine that took it. Nothing here runs in CI; run
-it when what a picture shows changes, and commit the result.
+was, and none shows the machine that took it. Nothing here records in CI: a
+recording takes a loaded model. Run it when what a picture shows changes,
+and commit the result. CI checks only that the CLI pages hold what was
+recorded, and how old that is; see [CLI snippets](#cli-snippets).
 
 ```bash
 ./take.sh --list                  # the pictures, by name
@@ -73,8 +75,8 @@ keeps its data, engines and models where a default install keeps them,
 under that home, and what it prints is what a default install prints:
 `config paths` says `data_root_source = default`. It stores proxy port 9908
 and llama base port 9600, so your own gglib can stay up on 9887, 8080 and
-9300 while you record. Before either of `demo.sh` and `take.sh` changes
-anything, it asks that gglib where it keeps its data, its engines
+9300 while you record. Before any of `demo.sh`, `take.sh` and `snippets.py`
+changes anything, it asks that gglib where it keeps its data, its engines
 and its models, and stops if any of the three is not under the copy's home.
 
 The gglib recorded is a copy of the one on `PATH` when `demo.sh` runs, or of
@@ -201,7 +203,7 @@ preview, not from this file: upload it there when it changes.
 
 ## CLI snippets
 
-Every ```` ```console ```` block on the [CLI reference](../cli/) pages sits
+Every recorded ```` ```console ```` block on the [CLI reference](../cli/) pages sits
 between `<!-- snippet: <name> -->` and `<!-- /snippet -->`, and is the
 recording of `steps/cli/<name>.json`: `record.py` runs it against the demo
 copy, `render.mjs --text` writes what the terminal showed to
@@ -210,22 +212,60 @@ waiting at the end left off, and `snippets.py` splices each file into its
 page.
 
 ```bash
-PATH=$(cd ../../target/release && pwd):$PATH python3 snippets.py          # every snippet
-PATH=$(cd ../../target/release && pwd):$PATH python3 snippets.py model-list q   # some
-python3 snippets.py --splice   # after editing a page's prose: no recording
-python3 snippets.py --check    # the pages hold what snippets/ holds
+./demo.sh --remove && ./demo.sh    # a fresh copy
+python3 snippets.py                # every snippet
+python3 snippets.py model-list q   # some
+python3 snippets.py --splice       # after editing a page's prose: no recording
+python3 snippets.py --check        # the pages hold what snippets/ holds
 ```
 
-The snippets on the pages were recorded against an earlier library and an
-earlier llama.cpp. One recorded now shows the library above, so record them
-all together; `run-show` names a run of the earlier copy, so start a run
-(`run-start`) and put its id in that steps file first.
+### A recording has a date
+
+A recording shows the gglib of the day it was made, and it does not change
+when gglib does: versions, the engine's build, the library and the dates in
+a block are that day's. So `snippets.py` writes the gglib and the day of each
+recording to `../cli/snippets/recorded.json`, and the splice writes what that
+file says into [`docs/cli/README.md`](../cli/README.md), between
+`<!-- recorded -->` and `<!-- /recorded -->`, where a reader sees it.
+
+Two checks read it, and neither records anything:
+
+- `snippets.py --check` fails when a page's block or the dated sentence
+  differs from what `snippets/` holds, the page has no place for that
+  sentence, a recording has no date, or one has no steps file to record it
+  again with. `make enforce` runs it, so it fails any pull request.
+- `snippets.py --check --max-age-days 30` also fails when the oldest
+  recording is older than that. CI runs it on a release's pull request
+  only (a branch release-please opens), where the pages are about to ship;
+  a pull request that cannot record is not failed for age.
+
+When the second fails, record them all again and commit. Do it on a fresh
+copy, so the library's ids read 1 to 3 and `proxy trips` shows that day
+only. Read each block before committing it: a model's answer is part of the
+recording, and one can be a refusal, or a reply cut off before it says
+anything, which is a reason to record that block again.
+
+### What a steps file wants
 
 The steps files use the demo copy above. The ones that ask a model (`q`,
-`q-pipe`, `chat`, `run-start`, `benchmark-compare`, `up-again`) load the
-copy's default model, `Qwen3-4B-Instruct-2507`, and `mcp` adds a filesystem
-server to the copy with `npx`. Put the gglib under test first on `PATH`, as
-above, so `config paths` names it. Its renames are in `snippets.py`: this
-machine's user becomes `mmogr`, the demo copy's folder becomes the folder
-gglib uses by default on a Mac, and the copy's ports 9908 and 9600 are
-shown as 8080 and 9300.
+`q-pipe`, `chat`, `run-start`, `benchmark-compare`) ask the copy's small
+model, `Qwen3-4B-Instruct-2507`; `benchmark-compare` asks `Qwen3.8-27B`
+after it, and `up-again` shows the model `gglib up` picks, which in this
+copy is `Qwen3.8-27B`. `mcp` adds a filesystem server to the copy with
+`npx`, and `model-search` asks the Hub.
+
+`run-show` shows the run that `run-start` started: its steps file names the
+id as `<<run-start:run-[0-9a-f]+>>`, the first match of that pattern in
+`run-start`'s recording. So `run-start` is recorded in the same pass, first,
+whether it was asked for or not, and when it fails `run-show` is not
+recorded. The blocks that show what the copy has done (`benchmark-compare`,
+`up-again`, `proxy-trips`, `daemon-status`) are recorded last, in that
+order. A recording that fails is named at the end; the others are still
+spliced.
+
+The gglib recorded is the copy's alone: another one on `PATH` is hidden for
+the recording, so `config paths` lists what the copy has.
+
+The renames are in `snippets.py`: the copy's home and this machine's become
+`/Users/mmogr`, and the copy's ports 9907, 9908 and 9600 are shown as 9887,
+8080 and 9300, the ports a default install has.
