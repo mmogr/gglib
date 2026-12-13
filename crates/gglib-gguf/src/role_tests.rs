@@ -245,15 +245,24 @@ fn a_shard_of_a_model_with_an_mtp_head_is_weights() {
 // What a head settles
 // =============================================================================
 
+/// A file named as llama.cpp names a shard: `<name>-00001-of-00003.gguf`.
+const NAMED_AS_A_SHARD: bool = true;
+
+/// A file named with no shard's numbering, so one whole file.
+const PLAIN_NAME: bool = false;
+
 /// An EAGLE3 draft whose head ends after its block count and before
-/// `target_layers`, and a model with every block: neither is weights yet.
+/// `target_layers`, and a model with every block: neither is weights yet,
+/// under a plain name or a shard's.
 #[test]
 fn a_head_never_settles_weights_before_the_whole_header() {
     let draft = model("eagle3", &[("eagle3.block_count", count(1))]);
-    assert_eq!(head_role(&draft, 13, false), None);
-    assert_eq!(head_role(&qwen_mtp_head(), 866, false), None);
+    for name in [PLAIN_NAME, NAMED_AS_A_SHARD] {
+        assert_eq!(head_role(&draft, 13, false, name), None);
+        assert_eq!(head_role(&qwen_mtp_head(), 866, false, name), None);
+    }
     assert_eq!(
-        head_role(&qwen_mtp_head(), 866, true),
+        head_role(&qwen_mtp_head(), 866, true, PLAIN_NAME),
         Some(GgufFileRole::Weights)
     );
 }
@@ -263,22 +272,82 @@ fn a_head_never_settles_weights_before_the_whole_header() {
 #[test]
 fn a_head_that_has_not_reached_the_blocks_is_unsettled() {
     let raw = header(&[("general.architecture", "qwen35")]);
-    assert_eq!(head_role(&raw, 19, false), None);
-    assert_eq!(head_role(&raw, 19, true), Some(GgufFileRole::Weights));
+    assert_eq!(head_role(&raw, 19, false, PLAIN_NAME), None);
+    assert_eq!(
+        head_role(&raw, 19, true, PLAIN_NAME),
+        Some(GgufFileRole::Weights)
+    );
 }
 
-/// Short of blocks, it could be a shard whose `split.count` lies further on.
+/// Short of blocks and named as a shard, it could be a shard whose
+/// `split.count` lies further on.
 #[test]
-fn a_head_short_of_blocks_without_a_split_count_is_unsettled() {
-    assert_eq!(head_role(&qwen_mtp_head(), 19, false), None);
+fn a_head_short_of_blocks_without_a_split_count_named_as_a_shard_is_unsettled() {
     assert_eq!(
-        head_role(&qwen_mtp_head(), 19, true),
+        head_role(&qwen_mtp_head(), 19, false, NAMED_AS_A_SHARD),
+        None
+    );
+    assert_eq!(
+        head_role(&qwen_mtp_head(), 19, true, NAMED_AS_A_SHARD),
         Some(GgufFileRole::Sidecar)
     );
+}
+
+/// unsloth's `MTP/mtp-Qwen4-35B-A3B-Q4_K.gguf`: Qwen4's MTP block cut out,
+/// 32 tensors of 41 blocks, no `split.count`, its pairs ending about 11 MB
+/// in, after the tokenizer.
+fn qwen4_mtp_head() -> RawMetadata {
+    model(
+        "qwen4exp",
+        &[
+            ("qwen4exp.block_count", count(41)),
+            ("qwen4exp.nextn_predict_layers", count(1)),
+        ],
+    )
+}
+
+/// A file with no shard's numbering is whole, so short of blocks it is a
+/// head cut out, whether or not the head reached the end of its pairs.
+#[test]
+fn a_head_short_of_blocks_under_a_plain_name_is_a_sidecar() {
+    for (raw, tensors) in [(qwen4_mtp_head(), 32), (qwen_mtp_head(), 19)] {
+        assert_eq!(
+            head_role(&raw, tensors, false, PLAIN_NAME),
+            Some(GgufFileRole::Sidecar)
+        );
+        assert_eq!(head_role(&raw, tensors, false, NAMED_AS_A_SHARD), None);
+    }
+}
+
+/// A plain name says the file is whole, not that it is short of blocks: a
+/// model with every block stays unsettled until the whole header is read.
+#[test]
+fn a_head_of_a_model_with_every_block_under_a_plain_name_is_unsettled() {
+    assert_eq!(head_role(&qwen4_mtp_head(), 733, false, PLAIN_NAME), None);
+    assert_eq!(
+        head_role(&qwen4_mtp_head(), 733, true, PLAIN_NAME),
+        Some(GgufFileRole::Weights)
+    );
+}
+
+/// `split.count` read in the head decides over the name.
+#[test]
+fn a_split_count_in_the_head_says_a_shard_whatever_the_name() {
+    let mut raw = qwen4_mtp_head();
+    raw.insert("split.count".to_owned(), GgufValue::U16(3));
+    for name in [PLAIN_NAME, NAMED_AS_A_SHARD] {
+        assert_eq!(
+            head_role(&raw, 32, false, name),
+            Some(GgufFileRole::Weights)
+        );
+    }
 }
 
 #[test]
 fn a_head_settles_a_sidecar_as_soon_as_it_reads_one_sign() {
     let raw = model("eagle3", &[("eagle3.target_layers", layers(&[2]))]);
-    assert_eq!(head_role(&raw, 13, false), Some(GgufFileRole::Sidecar));
+    assert_eq!(
+        head_role(&raw, 13, false, NAMED_AS_A_SHARD),
+        Some(GgufFileRole::Sidecar)
+    );
 }

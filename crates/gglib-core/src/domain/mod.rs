@@ -186,6 +186,7 @@ pub use file_type::FileType;
 pub use gguf::{
     CapabilityFlags, GgufCapabilities, GgufMetadata, GgufValue, HeadMetadata, RawMetadata,
 };
+pub use shard_name::is_shard_name;
 pub use tensor_table::{TensorInfo, TensorPayload, TensorTable, WeightsFormat};
 
 // Re-export image-model types at the domain level for convenience

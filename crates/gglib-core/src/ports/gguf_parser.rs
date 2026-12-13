@@ -97,7 +97,9 @@ pub trait GgufParserPort: Send + Sync {
     /// Read the metadata of a GGUF file from `head`, its first bytes, as far
     /// as they hold it. `file_name` stands in for the file's path where
     /// [`Self::parse`] reads the name (the quantization and the parameter
-    /// count, when the header has neither).
+    /// count, when the header has neither), and says whether the file is
+    /// named as a shard of a split model, which [`HeadMetadata::role`] can
+    /// turn on.
     ///
     /// A head that ends inside the header or a pair is the normal case and
     /// no error: what it holds whole is returned, and

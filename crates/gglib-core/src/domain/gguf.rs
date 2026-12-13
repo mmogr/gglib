@@ -291,8 +291,9 @@ pub struct HeadMetadata {
     /// The tensors the file declares, which the header states before any
     /// metadata; zero when the head ends inside the header.
     pub tensor_count: u64,
-    /// The file's role when the pairs the head holds settle it; `None`
-    /// when a key that could change it may lie past the head's end.
+    /// The file's role when the pairs the head holds settle it, read with
+    /// the file's name: a file not named as a shard is taken to be whole.
+    /// `None` when a key past the head's end could still change it.
     pub role: Option<crate::download::GgufFileRole>,
 }
 
