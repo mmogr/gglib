@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.42.0-rc.2](https://github.com/mmogr/gglib/compare/v0.42.0-rc.1...v0.42.0-rc.2) (2026-12-13)
+
+
+### What it stopped getting wrong
+
+* **core:** a label drops the prefix most models' names share ([#2405](https://github.com/mmogr/gglib/issues/2405)) ([1498cac](https://github.com/mmogr/gglib/commit/1498cac8f81ada891142d9b599d7495d62890455))
+* **download:** a request a model and a helper both hold names the model ([#2407](https://github.com/mmogr/gglib/issues/2407)) ([e8188cf](https://github.com/mmogr/gglib/commit/e8188cffdeae8cdff58374fcc915d844e78b0e0b))
+* **gguf:** an MTP head in a file of its own is a helper ([#2404](https://github.com/mmogr/gglib/issues/2404)) ([9d571d0](https://github.com/mmogr/gglib/commit/9d571d0e2eb7ae0ecbea03756e2587f472ba37f0))
+* **gui:** a size stays on one line in Pick a size ([#2403](https://github.com/mmogr/gglib/issues/2403)) ([2090597](https://github.com/mmogr/gglib/commit/2090597f08c76bbfc0f7150cc4090cc38207a8a2))
+
+
+### Documentation
+
+* **assets:** every picture is retaken from 0.42.0-rc.1, and the recorder refuses one that shows its machine ([#2393](https://github.com/mmogr/gglib/issues/2393)) ([0f4ca6a](https://github.com/mmogr/gglib/commit/0f4ca6aeb4bafe6b3cd0384798cb49b36ac2b489)), refs [#2392](https://github.com/mmogr/gglib/issues/2392)
+* **cli:** every output block is recorded again, and says how old it is ([#2397](https://github.com/mmogr/gglib/issues/2397)) ([1320a57](https://github.com/mmogr/gglib/commit/1320a57f1db904085cbea659b53c62a261d5d2b8))
+
+
+### Internal
+
+* **deps:** move stable-diffusion.cpp's pin from master-1141-e637c7b to master-1176-c4adf9c ([#2364](https://github.com/mmogr/gglib/issues/2364)) ([eaa783c](https://github.com/mmogr/gglib/commit/eaa783cd4fac154ca8800796a1ce1400e3e48ef9))
+
 ## [0.42.0-rc.1](https://github.com/mmogr/gglib/compare/v0.41.4-rc.1...v0.42.0-rc.1) (2026-12-13)
 
 
