@@ -2,8 +2,6 @@
  "cols": 100,
  "rows": 41,
  "env": {
-  "GGLIB_DATA_DIR": "~/.local/share/gglib-demo",
-  "GGLIB_MODELS_DIR": "~/.local/share/gglib-demo/models",
   "GGLIB_DAEMON_PORT": "9907",
   "HOME": "~/.local/share/gglib-demo/home",
   "GIT_PAGER": "cat"
