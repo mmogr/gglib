@@ -30,5 +30,5 @@ with Vitest's own matchers.
 
 | File | Pins |
 |------|------|
-| `PickASize.test.tsx` | Moving the size picker's selection and closing it raises nothing, with the engine's own `scrollIntoView` and with one that returns a Promise as Chromium and Edge do |
+| `PickASize.test.tsx` | Moving the size picker's selection and closing it raises nothing, with the engine's own `scrollIntoView` and with one that returns a Promise as Chromium and Edge do; a size of nine, ten or eleven characters is drawn on one line inside the Size column, at the inspector's narrowest, with and without a scrollbar's room, and wider, every row the same height and every size ending at one edge |
 | `MenuLayout.test.tsx` | A `Menu`'s rows as the engine lays them out, in a submenu beside its item and in a menu under its own button: each row under the one before it with every line of its label inside it; a label that fits is one line; the menu is as wide as its rows, whatever a note says, and no wider than 24rem, a submenu 20rem, which beside the composer's `[+]` ends inside the chat at the app's smallest window; a label longer than that wraps, its row growing and each line starting where the first does; a name with nowhere to break is broken inside the menu |
