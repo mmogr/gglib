@@ -1,27 +1,24 @@
 $ grep -E "WARN|ERROR" server.log | gglib q --quiet "What went wrong here?"
-The logs indicate that the application is experiencing a **database connection pool exhaustion** issue. Here's what went wrong:
+The logs indicate a database connection issue in the application. Here's what went wrong:
 
-1. **Database Pool at Capacity**:
-   - The log shows "pool at 10/10 connections", meaning the database connection pool has reached its maximum limit of 10 connections.
-   - Every request that requires a database connection (like `/orders` or `/orders/export`) is being queued because no additional connections are available.
+1. **Database Pool Exhausted**: The error messages show that the database connection pool reached its maximum capacity of 10 connections, and requests were being queued. This happened multiple times:
+   - `WARN db: pool at 10/10 connections, request queued` (two instances)
+   - `ERROR db: timed out after 5s waiting for a connection` (three instances)
 
-2. **Connection Timeout Errors**:
-   - The error "timed out after 5s waiting for a connection" means the application waited up to 5 seconds for a connection but couldn't get one, resulting in a **500 Internal Server Error**.
+2. **Service Unavailable Errors**: The application returned 500 Internal Server Errors for requests to `/orders/export` and `/orders`, because it couldn't acquire a database connection within the 5-second timeout period.
 
-3. **Request Failures**:
-   - The failed requests (`GET /orders`, `GET /orders/export`) result in HTTP 500 errors, indicating the server could not fulfill these requests due to the database being unresponsive from the connection pool perspective.
+3. **Root Cause**: The issue is likely due to:
+   - Too many concurrent requests hitting the API.
+   - A bug in the application that doesn't properly release database connections (leaks).
+   - The connection pool configuration being too small for the current load.
 
-### Root Cause
-The database connection pool has been filled up with active connections (possibly due to:
-- Too many concurrent requests,
-- Long-running database queries,
-- Inefficient query handling or lack of proper connection reuse,
-- No connection timeout or auto-recovery mechanisms).
+**Recommendations**:
+- Increase the database connection pool size in configuration files (e.g., `config/database.json` or `application.yml`).
+- Add connection timeout and retry logic in the API to handle transient failures.
+- Implement rate limiting on the API to prevent overwhelming the database.
+- Audit the code for any potential database connection leaks or improper cleanup.
 
-### Recommended Actions
-1. **Increase the connection pool size** in the configuration if possible.
-2. **Optimize queries** to reduce execution time and avoid holding connections for long durations.
-3. **Implement connection pooling recovery** or circuit breakers to handle failures gracefully.
-4. **Add logging** to identify which requests are causing the most connections.
-
-Without additional context (e.g., code, configuration), this is the best interpretation of the problem.
+To troubleshoot further, check:
+- The application's configuration files for database pool settings.
+- Any logs related to connection usage (e.g., when connections are opened/closed).
+- The actual database server logs for connection rejection or timeouts.

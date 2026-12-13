@@ -1,13 +1,14 @@
 $ gglib chat Qwen3-4B-Instruct-2507
-Files: /Users/mmogr/Library/Application Support/gglib/home/orders-api (read-only)
+  starting gglib daemon…
+Files: /Users/mmogr/orders-api (read-only)
 Agentic chat ready. Type /help for help, /quit to exit.
-Session #20 — resume later with: gglib chat --continue 20
+Session #1 — resume later with: gglib chat --continue 1
 You: Read app.py and say in one sentence what it serves.
 
   ⚙  Read File  app.py …
   ✓  Read File  0ms  22 lines  import io
 The app.py file serves a Flask application that provides an endpoint to retrieve the 
-latest 50 orders in JSON format and another endpoint to export orders in CSV format.
-  0.5 s · 89 t/s · 728 tokens reused
+latest 50 orders and another to export orders in CSV format.
+  0.5 s · 90 t/s · 728 tokens reused
 You: /exit
-Session #20 saved. Resume with: gglib chat --continue 20
+Session #1 saved. Resume with: gglib chat --continue 1

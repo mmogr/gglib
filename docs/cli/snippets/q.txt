@@ -1,8 +1,8 @@
 $ gglib q "Write a haiku about a cold start"
-The system begins,  
-Cold wake of servers awaiting—  
-Silent, steady light.
-  0.7 s · 94 t/s · 0 tokens reused
+I see a cold start,  
+A frozen dawn with no light—  
+Silent, waiting.
+  3.4 s · 83 t/s · 0 tokens reused
 
 Continue chatting? (Y/n): 
 n

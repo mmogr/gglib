@@ -2,17 +2,18 @@ $ gglib model inspect Qwen3-4B-Instruct-2507
 ------------------------------------------------------------
   Model: Qwen3-4B-Instruct-2507
 ------------------------------------------------------------
-  ID             : 2
-  File           : /Users/mmogr/Library/Application Support/gglib/models/Qwen3-4B-Instruct-2507-Q8_0.gguf
+  ID             : 1
+  File           : /Users/mmogr/.local/share/llama_models/unsloth_Qwen3-4B-Instruct-2507-GGUF/Qwen3-4B-Instruct-2507-Q8_0.gguf
   Projector      : none (text only)
   Parameters     : 4.0B
   Architecture   : qwen3
   Quantization   : Q8_0
   Context Length : 262144 tokens
+  Serving        : yes (port 9300)
 
   Tags
 ------------------------------------------------------------
-  agent, reasoning
+  reasoning, agent
 
   Capabilities
 ------------------------------------------------------------
@@ -23,5 +24,5 @@ $ gglib model inspect Qwen3-4B-Instruct-2507
 
   Timestamps
 ------------------------------------------------------------
-  Added          : 2026-10-31 06:25:37 (9 days ago)
+  Added          : 2026-12-13 09:37:43 (1 min ago)
 ------------------------------------------------------------

@@ -32,7 +32,7 @@ $ gglib up
 [1/5] Hardware
     backend   Metal
     memory    96.0 GiB  (unified, usable share)
-    models    /Users/mmogr/Library/Application Support/gglib/models
+    models    /Users/mmogr/.local/share/llama_models
 
 [2/5] Engines
     chat      llama.cpp already installed
@@ -44,7 +44,8 @@ $ gglib up
 [4/5] Endpoint
   The endpoint is already on at port 8080, serving every model, as asked.
 
-  ✓ answered in 2.6s by Qwen3.8-27B
+  ✓ answered in 0.2s by Qwen3.8-27B
+  Fits this machine with 128K context, of 256K trained.
 
   Connect your client  Model ID Qwen3.8-27B · gglib id 3
 
