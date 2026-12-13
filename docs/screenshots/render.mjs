@@ -1,7 +1,8 @@
-// Usage: node render.mjs <in.cast> [out.gif] [--text out.txt] [--idle 1.2] [--hold 4] [--rename from=to]...
+// Usage: node render.mjs <in.cast> [out.gif|out.png] [--text out.txt] [--idle 1.2] [--hold 4] [--rename from=to]...
 //
 // Plays an asciicast (record.py writes them) into xterm.js in headless
-// Chrome, screenshots each change, and has ffmpeg make the GIF. A pause
+// Chrome, screenshots each change, and has ffmpeg make the GIF. An output
+// named .png is a still of the last frame instead. A pause
 // longer than --idle seconds is shortened to it, so a download or a model
 // load reads as a beat rather than dead air; --hold keeps the last frame up
 // before the loop starts again. --rename replaces text in what was printed
@@ -11,6 +12,10 @@
 // prompt waiting at the end is left off. With no GIF path, that is all it
 // does.
 //
+// Nothing is drawn when what was printed, after the renames, still holds a
+// detail of this machine: its account, its names, its addresses. private.mjs
+// has the list.
+//
 // A cast with `panes` in its header (record.py's side panes) gets one more
 // terminal per pane under the main one, labelled with the pane's name.
 //
@@ -18,8 +23,9 @@
 // card and keeps the title in the window's title bar, "title:<text>" changes
 // the title bar alone, and "speed:<n>" plays
 // what follows n times faster, with a badge saying so, until "speed:1".
-// FPS (10), FONT_SIZE (15) and CARD (seconds a title card shows, 1.6) are
-// read from the environment.
+// FPS (10), FONT_SIZE (15), CARD (seconds a title card shows, 1.6) and SCALE
+// (device pixels per CSS pixel, 2, so the picture is crisp at README width)
+// are read from the environment.
 import puppeteer from 'puppeteer-core';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -27,12 +33,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { ANSI, assertClean, findPrivate, qrWithoutTicket } from './private.mjs';
 
 const args = process.argv.slice(2);
 const [castFile, out] = args.filter((a, i) => !a.startsWith('--') && !args[i - 1]?.startsWith('--'));
 const textOut = args.includes('--text') ? args[args.indexOf('--text') + 1] : undefined;
 if (!castFile || (!out && !textOut)) {
-  console.error('usage: node render.mjs <in.cast> [out.gif] [--text out.txt] [--idle s] [--hold s] [--rename from=to]...');
+  console.error('usage: node render.mjs <in.cast> [out.gif|out.png] [--text out.txt] [--idle s] [--hold s] [--rename from=to]...');
   process.exit(2);
 }
 const flag = (name, dflt) => {
@@ -107,9 +114,84 @@ for (const line of lines) {
 for (const [stream, text] of Object.entries(held)) {
   if (text) actions.push({ at: actions.at(-1)?.at ?? 0, stream, text });
 }
+// A program that fills a line with spaces to the terminal's width counted
+// the text it printed. When a rename changes that text's length, the
+// difference comes out of the spaces, so the line still ends at the edge
+// and what follows starts where it did. A line can arrive in several
+// writes, so each terminal keeps its count until the line ends.
+//
+// The columns a character takes: two for the wide ones of East Asian text
+// and emoji, none for a mark that joins the character before it.
+const columns = (text) => {
+  let n = 0;
+  for (const ch of text) {
+    const c = ch.codePointAt(0);
+    if ((c >= 0x300 && c <= 0x36f) || (c >= 0x200b && c <= 0x200f) || (c >= 0xfe00 && c <= 0xfe0f)) continue;
+    const wide =
+      (c >= 0x1100 && c <= 0x115f) || (c >= 0x2e80 && c <= 0xa4cf) || (c >= 0xac00 && c <= 0xd7a3) ||
+      (c >= 0xf900 && c <= 0xfaff) || (c >= 0xfe30 && c <= 0xfe4f) || (c >= 0xff00 && c <= 0xff60) ||
+      (c >= 0xffe0 && c <= 0xffe6) || (c >= 0x1f300 && c <= 0x1faff) || (c >= 0x20000 && c <= 0x3fffd);
+    n += wide ? 2 : 1;
+  }
+  return n;
+};
+// Per terminal: `width`, the columns printed so far on its current line, as
+// recorded; `owed`, the columns the renames have added since spaces last
+// took them. A program that moves the cursor is no longer printing a line
+// from its start, so the column is not known until the next line break and
+// nothing is taken from its spaces: they may be there to clear old text.
+const lineOf = {};
+const MOVES = /^\x1b(\[[0-9;]*[ABCDEFGHdfsu]|[78DEM])$/;
+const renameLine = (line, count) => {
+  let out = '';
+  const piece = (text) => {
+    let renamed = text;
+    for (const [from, to] of renames) renamed = renamed.replaceAll(from, to);
+    count.owed += columns(renamed) - columns(text);
+    count.width += columns(text);
+    const spaces = renamed.match(/ *$/)[0].length;
+    if (count.owed && spaces && count.width % cols === 0) {
+      renamed =
+        count.owed < 0 ? renamed + ' '.repeat(-count.owed) : renamed.slice(0, renamed.length - Math.min(count.owed, spaces));
+      count.owed = 0;
+    }
+    out += renamed;
+  };
+  // Colours and cursor moves take no column, and are passed through.
+  let at = 0;
+  for (const m of line.matchAll(ANSI)) {
+    piece(line.slice(at, m.index));
+    out += m[0];
+    at = m.index + m[0].length;
+    if (MOVES.test(m[0])) count.width = NaN;
+  }
+  piece(line.slice(at));
+  return out;
+};
 for (const a of actions) {
-  if (a.text !== undefined) for (const [from, to] of renames) a.text = a.text.replaceAll(from, to);
+  if (a.text === undefined) continue;
+  const count = (lineOf[a.stream] ??= { width: 0, owed: 0 });
+  a.text = a.text
+    .split(/(\r\n|\r|\n)/)
+    .map((part, i) => {
+      if (i % 2 === 0) return renameLine(part, count);
+      count.width = 0;
+      count.owed = 0;
+      return part;
+    })
+    .join('');
 }
+// Each terminal's whole output is searched as one text, since a name can be
+// printed in two writes; then the words this script draws itself.
+const printed = {};
+for (const a of actions) if (a.text !== undefined) printed[a.stream] = (printed[a.stream] ?? '') + a.text;
+for (const [stream, text] of Object.entries(printed)) {
+  assertClean(text, stream === 'o' ? `${castFile}, the terminal` : `${castFile}, the pane "${stream.slice(2)}"`);
+}
+assertClean(
+  [...panes.map((p) => p.name), ...actions.map((a) => a.chapter ?? a.title ?? '')].join('\n'),
+  `${castFile}, a title or a pane's name`,
+);
 
 const require = createRequire(import.meta.url);
 const xtermDir = path.dirname(require.resolve('@xterm/xterm/package.json'));
@@ -120,7 +202,7 @@ const browser = await puppeteer.launch({
   args: ['--force-color-profile=srgb'],
 });
 const page = await browser.newPage();
-await page.setViewport({ width: 1600, height: 1200, deviceScaleFactor: 1 });
+await page.setViewport({ width: 1600, height: 1200, deviceScaleFactor: +(process.env.SCALE || 2) });
 await page.setContent(`<!doctype html><html><body style="margin:0;background:#0b0b0d;font-family:-apple-system,'Helvetica Neue',sans-serif">
   <div id="win" style="display:inline-block;position:relative;background:#0b0b0d;padding:18px 28px 28px">
     <div style="position:relative;display:flex;align-items:center;gap:9px;height:20px;margin:0 0 20px 4px">
@@ -178,7 +260,43 @@ const win = await page.$('#win');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gglib-render-'));
 const frames = [];
 let last = '';
+// What the terminals hold right now, a wrapped line as one line: `all`,
+// with what has scrolled off, and `visible`, what the frame shows. A program
+// that draws its screen in pieces can spell a name no single write held, so
+// each frame is searched as well as each terminal's output.
+const screens = () =>
+  page.evaluate(() => {
+    const read = (t, from, to) => {
+      const buf = t.buffer.active;
+      let text = '';
+      for (let y = from(buf); y < to(buf); y++) {
+        const line = buf.getLine(y);
+        if (!line) continue;
+        text += (line.isWrapped ? '' : '\n') + line.translateToString(true);
+      }
+      return text;
+    };
+    const each = (from, to) =>
+      Object.values(terms)
+        .map((t) => read(t, from, (buf) => to(buf, t)))
+        .join('\n');
+    return {
+      all: each(() => 0, (buf) => buf.length),
+      visible: each((buf) => buf.viewportY, (buf, t) => buf.viewportY + t.rows),
+    };
+  });
+const refuse = async (at, what) => {
+  await browser.close();
+  fs.rmSync(dir, { recursive: true });
+  console.error(`refused: ${castFile}, ${at.toFixed(1)}s in, the screen shows ${what}.`);
+  console.error('Add a --rename for it, or record from a copy that does not print it.');
+  process.exit(3);
+};
 const shoot = async (at) => {
+  const screen = await screens();
+  const kinds = findPrivate(screen.all);
+  if (kinds.length) await refuse(at, `${kinds.join(' and ')} of this machine`);
+  if (qrWithoutTicket(screen.visible)) await refuse(at, 'a QR code with no ticket beside it to read in its place');
   if (!out) return;
   const png = await win.screenshot({ type: 'png' });
   const hash = createHash('sha1').update(png).digest('hex');
@@ -229,6 +347,7 @@ if (textOut) {
     return lines;
   });
   while (shown.length && /^(\$ ?)?$/.test(shown.at(-1))) shown.pop();
+  assertClean(shown.join('\n'), `${castFile}, the text for ${textOut}`);
   fs.writeFileSync(textOut, `${shown.join('\n')}\n`);
   console.log(`wrote ${textOut}: ${shown.length} lines`);
 }
@@ -236,6 +355,13 @@ const end = (frames.at(-1)?.at ?? 0) + hold;
 await browser.close();
 if (!out) {
   fs.rmSync(dir, { recursive: true });
+  process.exit(0);
+}
+
+if (out.endsWith('.png')) {
+  fs.copyFileSync(frames.at(-1).file, out);
+  fs.rmSync(dir, { recursive: true });
+  console.log(`wrote ${out}: the last of ${frames.length} frames`);
   process.exit(0);
 }
 
