@@ -6,6 +6,11 @@
 //! but that: the label is the uploader's own word for the variant, whatever
 //! quant it states, and what the variant *is* comes from its first file's
 //! header ([`super::variant_role`]).
+//!
+//! A label is the file name less the prefix the names share. Where the
+//! models' names share none, the prefix is read from the largest group of
+//! them that start with the same token, and a name outside that group is
+//! labelled by its whole name ([`variants_of`]).
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -79,9 +84,15 @@ pub fn largest_weights(variants: &[HfQuantInfo]) -> Option<&HfQuantInfo> {
 /// own label. The prefix is read from every name but a projector's
 /// (`mmproj`), and but a helper's (`imatrix`, `mtp`) while two others are
 /// left: that is all a label takes from a name's tokens, and a variant's
-/// role comes from its header. A name that several folders hold is labelled
-/// by its folder, and a repository with one name to read a prefix from
-/// labels every variant by its whole name. A token of a label that spells a
+/// role comes from its header. Where two or more models' names share no
+/// prefix, it is read from the largest group of them that starts with the
+/// same token, the text before the first `-` or `.` ([`prefix_group`]), so
+/// a draft named ahead of the model's name (`dflash-X-Q4_K_M` beside
+/// `X-Q4_K_M` and `X-Q8_0`) keeps its whole name and leaves the models'
+/// labels short. A group of one name, or two groups of the same largest
+/// size, give no prefix. A name that several folders hold is labelled by
+/// its folder, and a repository with one name to read a prefix from labels
+/// every variant by its whole name. A token of a label that spells a
 /// quantisation is written in capitals (`Q6_k` is `Q6_K`), so a variant
 /// reads one way whoever uploaded it; a request still matches it in any
 /// case.
@@ -194,16 +205,18 @@ fn labels_of(stems: &[&str]) -> Vec<String> {
         .copied()
         .filter(|name| !HELPER_TOKENS.iter().any(|token| names_a(name, token)))
         .collect();
-    let named = if models.len() > 1 {
-        models
-    } else {
-        not_projectors
-    };
-    let prefix = if named.len() > 1 {
+    let models_named = models.len() > 1;
+    let named = if models_named { models } else { not_projectors };
+    let mut prefix = if named.len() > 1 {
         shared_prefix(&named)
     } else {
         ""
     };
+    // Models' names that share nothing start with different tokens: the
+    // prefix is read from the single largest group that starts alike.
+    if prefix.is_empty() && models_named {
+        prefix = shared_prefix(&prefix_group(&named));
+    }
 
     stems
         .iter()
@@ -221,6 +234,38 @@ fn labels_of(stems: &[&str]) -> Vec<String> {
             label.replace(RESERVED, "-")
         })
         .collect()
+}
+
+/// The names of `names` a prefix is read from when they share none as a
+/// whole: the largest group of them that starts with the same
+/// [`leading_token`], in their order. Empty when no group holds two names,
+/// or when two groups are largest.
+///
+/// A draft named ahead of its model's name (`dflash-X-Q4_K_M` beside
+/// `X-Q4_K_M` and `X-Q8_0`) starts with another token, so it is outside
+/// the group and keeps its whole name.
+fn prefix_group<'a>(names: &[&'a str]) -> Vec<&'a str> {
+    let mut sizes: HashMap<&str, usize> = HashMap::new();
+    for name in names {
+        *sizes.entry(leading_token(name)).or_default() += 1;
+    }
+    let largest = sizes.values().copied().max().unwrap_or_default();
+    let mut at_largest = sizes.into_iter().filter(|&(_, size)| size == largest);
+    match (at_largest.next(), at_largest.next()) {
+        (Some((token, _)), None) if largest > 1 => names
+            .iter()
+            .copied()
+            .filter(|name| leading_token(name) == token)
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// A name's text before its first `-` or `.`: the whole name when it holds
+/// neither. A `_` ends no token: it joins the parts of one quant's name, so
+/// `Q4_K_M` and `Q4_K_S` start with different tokens.
+fn leading_token(name: &str) -> &str {
+    name.split(['-', '.']).next().unwrap_or(name)
 }
 
 /// `label` with each token, between `-` and `.`, that spells a
