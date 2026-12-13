@@ -20,8 +20,9 @@ cd "$(dirname "$0")"
 # A GGLIB_ variable in the caller's shell would win over the copy's home,
 # in the commands here and in the shells record.py starts: three of them
 # name a folder.
+# GGLIB_LINUX is not gglib's: it names the Linux gglib for cli-remote.
 for name in $(compgen -e | grep '^GGLIB_' || true); do
-  unset "$name"
+  [ "$name" = GGLIB_LINUX ] || unset "$name"
 done
 
 PICTURES="cli-up cli-opencode cli-model-download cli-proxy-dashboard cli-remote gui-library gui-chat tray-dashboard social-preview"
