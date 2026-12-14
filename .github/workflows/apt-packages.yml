@@ -2,7 +2,7 @@ name: System packages action
 
 # The apt-packages action on the runners CI uses, each time the action, its
 # script or this workflow changes, so a change to it is seen to work before
-# every job that installs a system package depends on it. Three things only a
+# every job that installs a system package depends on it. Four things only a
 # real runner shows:
 #
 #   cold      a run with no entry downloads, installs and saves one;
@@ -10,7 +10,9 @@ name: System packages action
 #             nothing downloaded;
 #   rotation  a mirror that never answers, put first on the runner's own
 #             list, is given up on when its budget runs out, the packages
-#             come from the next mirror, and the list is put back as it was.
+#             come from the next mirror, and the list is put back as it was;
+#   source    a source no package comes from, answering every request with
+#             an error, fails `apt-get update` and not the install.
 #
 # Not one of CI's jobs: `CI Success` does not wait on it.
 
@@ -181,5 +183,75 @@ jobs:
           fi
           if ! diff "$RUNNER_TEMP/mirrors.txt" "$LIST"; then
             echo "::error title=mirror list changed::The runner's mirror list was not put back as the action found it."
+            exit 1
+          fi
+
+  failing-source:
+    name: Carry on past a source that fails (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-26.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # A server on this runner with nothing to serve, so every request is
+      # answered 404, as a source beside the runner's own. A runner image
+      # carries sources no job here takes a package from, and one of those
+      # answering with an error is what this stands for.
+      - name: Add a source that answers every request with an error
+        run: |
+          mkdir -p "$RUNNER_TEMP/no-repository"
+          nohup python3 -m http.server 8098 --bind 127.0.0.1 --directory "$RUNNER_TEMP/no-repository" > /dev/null 2>&1 &
+          # A server not yet listening refuses the connection, which apt
+          # only warns about.
+          for _ in $(seq 50); do
+            curl --silent --output /dev/null http://127.0.0.1:8098/ && break
+            sleep 0.2
+          done
+          curl --silent --output /dev/null http://127.0.0.1:8098/
+          echo "deb http://127.0.0.1:8098/ nothing main" | sudo tee /etc/apt/sources.list.d/zz-answers-with-an-error.list
+
+      # Asked of that source alone, so no mirror is waited on. Without this
+      # the job would pass on a runner whose apt lets such a source go.
+      - name: The source fails apt-get update
+        run: |
+          status=0
+          sudo apt-get update \
+            -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/zz-answers-with-an-error.list \
+            -o Dir::Etc::sourceparts=- || status=$?
+          echo "apt-get update: status $status"
+          if [[ $status -ne 100 ]]; then
+            echo "::error title=the source did not fail::apt-get update ended with status $status for a source that answers 404, so the install below shows nothing."
+            exit 1
+          fi
+
+      # A package no runner image ships and no other package needs, so
+      # there is something to download.
+      - name: Install through the action
+        id: packages
+        uses: ./.github/actions/apt-packages
+        with:
+          packages: hello
+
+      - name: The package is installed
+        run: command -v hello
+
+      # A mirror given up on is not held against this job: one of the
+      # runner's own can be slow on the day, and `rotation` holds that rule.
+      - name: It was downloaded
+        env:
+          DROPPED: ${{ steps.packages.outputs.mirrors-dropped }}
+          SOURCE: ${{ steps.packages.outputs.source }}
+        run: |
+          echo "source=$SOURCE mirrors-dropped=$DROPPED"
+          if [[ $SOURCE != mirror ]]; then
+            echo "::error title=nothing downloaded::The package was installed with nothing downloaded, so no update ran against the source that fails."
             exit 1
           fi
