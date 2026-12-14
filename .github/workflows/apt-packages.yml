@@ -158,16 +158,17 @@ jobs:
             echo "list=$list"
           } >> "$GITHUB_OUTPUT"
 
-      # A package no entry holds, so there is something to download.
+      # A package no runner image ships and no other package needs, so
+      # there is something to download.
       - name: Install through the action
         id: packages
         uses: ./.github/actions/apt-packages
         with:
-          packages: patchelf
+          packages: hello
           budget-seconds: "20"
 
       - name: The package is installed
-        run: command -v patchelf
+        run: command -v hello
 
       - name: The stalled mirror was given up on, and the list put back
         if: steps.stall.outputs.listed == 'true'
