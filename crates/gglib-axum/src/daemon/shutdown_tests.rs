@@ -337,29 +337,31 @@ async fn started_stand_in(state: &AppState, dir: &std::path::Path, n: u32) -> Be
 struct Behind(u32);
 
 impl Behind {
-    /// A view of the system holding the process, while it runs.
-    fn process(&self) -> Option<sysinfo::System> {
+    /// A view of the system holding the process, while it runs; an error
+    /// when the system cannot be read, which says nothing of the process.
+    fn process(&self) -> Result<Option<sysinfo::System>, sysinfo::Error> {
         let pid = sysinfo::Pid::from_u32(self.0);
-        let mut system = sysinfo::System::new();
+        let mut system = sysinfo::System::new()?;
         system.refresh_processes_specifics(
             sysinfo::ProcessesToUpdate::Some(&[pid]),
             true,
             sysinfo::ProcessRefreshKind::nothing(),
         );
-        system
+        Ok(system
             .process(pid)
             .is_some_and(|p| p.status() != sysinfo::ProcessStatus::Zombie)
-            .then_some(system)
+            .then_some(system))
     }
 
     fn running(&self) -> bool {
-        self.process().is_some()
+        self.process().expect("a process table").is_some()
     }
 }
 
 impl Drop for Behind {
     fn drop(&mut self) {
-        if let Some(system) = self.process()
+        // A drop does not panic: with no process table, nothing is killed.
+        if let Ok(Some(system)) = self.process()
             && let Some(process) = system.process(sysinfo::Pid::from_u32(self.0))
         {
             process.kill();

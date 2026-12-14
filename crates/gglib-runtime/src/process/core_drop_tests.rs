@@ -39,7 +39,7 @@ fn config(dir: &Path, model_id: i64) -> SpawnConfig {
 
 /// The OS's process table, read for `pid` alone.
 fn process_table(pid: sysinfo::Pid) -> System {
-    let mut sys = System::new();
+    let mut sys = System::new().expect("a process table");
     sys.refresh_processes_specifics(
         ProcessesToUpdate::Some(&[pid]),
         true,

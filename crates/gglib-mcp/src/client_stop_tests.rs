@@ -129,7 +129,7 @@ async fn read_pid(file: &Path) -> u32 {
 /// Whether a process with `pid` is running.
 fn running(pid: u32) -> bool {
     let pid = Pid::from_u32(pid);
-    let mut system = System::new();
+    let mut system = System::new().expect("a process table");
     system.refresh_processes_specifics(
         ProcessesToUpdate::Some(&[pid]),
         true,
@@ -145,7 +145,10 @@ struct Behind(u32);
 
 impl Drop for Behind {
     fn drop(&mut self) {
-        let mut system = System::new();
+        // A drop does not panic: with no process table, nothing is killed.
+        let Ok(mut system) = System::new() else {
+            return;
+        };
         let pid = Pid::from_u32(self.0);
         system.refresh_processes_specifics(
             ProcessesToUpdate::Some(&[pid]),

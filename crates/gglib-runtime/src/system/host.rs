@@ -12,12 +12,14 @@ use sysinfo::Disks;
 
 /// This machine's name, the first label of its host name.
 ///
-/// `None` when [`gglib_core::domain::machine_name`] does not keep it. What
+/// `None` when the host name cannot be read, or when
+/// [`gglib_core::domain::machine_name`] does not keep it. What
 /// `/v1/models` publishes as `machine_name`, and what a pairing tells the
 /// machine it pairs with this one is called.
 #[must_use]
 pub fn this_machine_name() -> Option<String> {
     sysinfo::System::host_name()
+        .ok()
         .as_deref()
         .and_then(gglib_core::domain::machine_name)
 }
@@ -26,11 +28,11 @@ pub fn this_machine_name() -> Option<String> {
 /// point is the longest prefix of `path`, the most specific mount covering it.
 ///
 /// `None` when no mounted disk covers `path`, which is always the case for a
-/// relative one.
+/// relative one, and when the disks cannot be listed.
 #[must_use]
 pub fn free_disk_bytes(path: &Path) -> Option<u64> {
     Disks::new_with_refreshed_list()
-        .list()
+        .ok()?
         .iter()
         .filter(|disk| path.starts_with(disk.mount_point()))
         .max_by_key(|disk| disk.mount_point().as_os_str().len())
