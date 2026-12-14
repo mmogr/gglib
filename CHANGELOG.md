@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.42.1-rc.1](https://github.com/mmogr/gglib/compare/v0.42.0-rc.2...v0.42.1-rc.1) (2026-12-14)
+
+
+### What it stopped getting wrong
+
+* **ci:** a source no package comes from does not fail a job's system packages ([#2415](https://github.com/mmogr/gglib/issues/2415)) ([61a2e84](https://github.com/mmogr/gglib/commit/61a2e84fb52611d20cae48fc07c5cde6b30e7dd6)), refs [#2414](https://github.com/mmogr/gglib/issues/2414)
+
+
+### Internal
+
+* **deps:** bump the cargo-compatible group across 1 directory with 16 updates ([#2412](https://github.com/mmogr/gglib/issues/2412)) ([d735f3b](https://github.com/mmogr/gglib/commit/d735f3b003c0777499255531d97f1d1e2edbbdf9))
+* **deps:** sysinfo moves to 0.40, and the older windows crates leave the lockfile ([#2411](https://github.com/mmogr/gglib/issues/2411)) ([1e28f11](https://github.com/mmogr/gglib/commit/1e28f11294a0148bed528d0ab5edc66fe00742c7)), refs [#2410](https://github.com/mmogr/gglib/issues/2410)
+
 ## [0.42.0-rc.2](https://github.com/mmogr/gglib/compare/v0.42.0-rc.1...v0.42.0-rc.2) (2026-12-13)
 
 
