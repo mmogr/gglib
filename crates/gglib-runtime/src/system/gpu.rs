@@ -183,17 +183,18 @@ fn query_nvidia_memory(field: &str) -> Option<u64> {
     Some(mib * 1024 * 1024)
 }
 
-/// Host RAM currently available, in bytes.
+/// Host RAM currently available, in bytes; `None` when it cannot be read,
+/// which is not the same as none being available.
 ///
 /// Deliberately `System::new()` + `refresh_memory()` rather than
 /// [`System::new_all`]: the latter enumerates every process on the machine,
 /// which is many milliseconds of work to answer a question about memory. This
 /// is on the admission path (via `free_gpu_memory_bytes` on unified-memory
 /// Macs), so the difference matters.
-pub(crate) fn get_available_ram_bytes() -> u64 {
-    let mut sys = System::new();
+pub(crate) fn get_available_ram_bytes() -> Option<u64> {
+    let mut sys = System::new().ok()?;
     sys.refresh_memory();
-    sys.available_memory()
+    Some(sys.available_memory())
 }
 
 /// Get system memory information for model fit calculations.
@@ -204,8 +205,8 @@ pub(crate) fn get_system_memory_info() -> SystemMemoryInfo {
 /// [`get_system_memory_info`] for the GPU `gpu_info` already found, so a
 /// caller that needs both probes the GPU once.
 pub(crate) fn memory_info_for(gpu_info: &GpuInfo) -> SystemMemoryInfo {
-    let sys = System::new_all();
-    let total_ram_bytes = sys.total_memory();
+    // A total that cannot be read is 0.
+    let total_ram_bytes = System::new_all().map_or(0, |sys| sys.total_memory());
 
     let (gpu_memory_bytes, is_unified_memory) = if gpu_info.has_metal {
         // Apple Silicon: unified memory architecture.

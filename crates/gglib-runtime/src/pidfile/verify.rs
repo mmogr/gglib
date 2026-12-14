@@ -66,7 +66,7 @@ fn runtime_running(pid: u32, binaries: &[(RuntimeKind, PathBuf)]) -> Option<Runt
 #[cfg(any(target_os = "macos", windows))]
 fn executable_of(pid: u32) -> Option<PathBuf> {
     // Use new_all() to ensure processes are loaded
-    let sys = System::new_all();
+    let sys = System::new_all().ok()?;
     sys.process(sysinfo::Pid::from_u32(pid))?
         .exe()
         .map(std::path::Path::to_path_buf)
@@ -106,13 +106,17 @@ pub fn pid_exists(pid: u32) -> bool {
 
 /// Check if a PID exists (without verifying it's our process).
 ///
-/// Off Unix, asks `sysinfo` whether its process snapshot lists the pid.
+/// Off Unix, asks `sysinfo` whether its process snapshot lists the pid. A
+/// snapshot that cannot be taken does not say the process has gone, so the
+/// pid exists, as it does on Unix for any answer but "no such process".
 #[cfg(not(unix))]
 pub fn pid_exists(pid: u32) -> bool {
     use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate};
 
     let pid = Pid::from_u32(pid);
-    let mut sys = sysinfo::System::new();
+    let Ok(mut sys) = sysinfo::System::new() else {
+        return true;
+    };
     sys.refresh_processes_specifics(
         ProcessesToUpdate::Some(&[pid]),
         true,

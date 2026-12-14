@@ -154,7 +154,7 @@ libloading = "0.7"
 ksni = "0.3"
 
 # System info
-sysinfo = "0.37"
+sysinfo = { version = "0.40", default-features = false, features = ["system", "disk"] }
 
 # Testing
 tempfile = "3.10"

@@ -142,8 +142,8 @@ pub fn free_gpu_memory_bytes_within(max_age: std::time::Duration) -> Option<u64>
         FreeVramSource::UnifiedMemory => {
             #[allow(clippy::cast_precision_loss, clippy::cast_sign_loss)]
             #[allow(clippy::cast_possible_truncation)]
-            let free = (gpu::get_available_ram_bytes() as f64 * UNIFIED_MEMORY_GPU_SHARE) as u64;
-            Some(free)
+            let share = |ram: u64| (ram as f64 * UNIFIED_MEMORY_GPU_SHARE) as u64;
+            gpu::get_available_ram_bytes().map(share)
         }
         FreeVramSource::Unavailable => None,
     };

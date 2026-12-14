@@ -123,7 +123,9 @@ async fn kill_pid_unix(pid: u32) -> io::Result<()> {
 /// `sysinfo::Process::kill` runs `taskkill /PID <pid> /F`, which terminates
 /// the process at once: nothing is asked first, and the process gets no
 /// chance to clean up. A kill that reports failure is not an error if the
-/// process has gone anyway, since it may have exited on its own meanwhile.
+/// process has gone anyway, since it may have exited on its own meanwhile. A
+/// process table that cannot be read is an error: nothing was killed, and
+/// nothing says the process has gone.
 #[cfg(not(unix))]
 async fn kill_pid_windows(pid: u32) -> io::Result<()> {
     use crate::pidfile::pid_exists;
@@ -132,7 +134,7 @@ async fn kill_pid_windows(pid: u32) -> io::Result<()> {
     // Scoped so no `System` is held across an await.
     let killed = {
         let target = sysinfo::Pid::from_u32(pid);
-        let mut sys = System::new();
+        let mut sys = System::new().map_err(io::Error::other)?;
         sys.refresh_processes_specifics(
             ProcessesToUpdate::Some(&[target]),
             true,
