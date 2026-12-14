@@ -26,7 +26,10 @@ directories alone:
    the download together. Past that, the mirror the list ranks first is taken
    off the list and the download carries on from the next, keeping what has
    arrived. No mirror is named here: the list is the runner's own, found in
-   apt's sources.
+   apt's sources. `apt-get update` asks every source the runner has, and
+   fails when one no package comes from answers with an error, so its
+   failure does not end an attempt that has budget left: the download says
+   whether the lists that arrived are enough.
 3. A budget is for finding a faster mirror, never a reason to fail. After
    every mirror has had its turn, the download runs once more from the
    runner's list as it was, with no budget, and that run's failure is the
@@ -66,6 +69,8 @@ SOURCES = ("/etc/apt/sources.list", "/etc/apt/sources.list.d/*.list", "/etc/apt/
 PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.:-]*")
 MIRROR_FILE = re.compile(r"mirror\+file:(/[^\s\]]+)")
 PRIORITY = re.compile(r"priority:(\d+)")
+# `timeout`'s status for a command it stopped.
+TIMED_OUT = 124
 
 
 class Attempt(NamedTuple):
@@ -142,6 +147,17 @@ def without_first(text: str, dropped: int) -> str:
     return "\n".join(lines) + "\n"
 
 
+def goes_on(status: int, left: Optional[float]) -> bool:
+    """Whether an attempt goes on to the download after `apt-get update`
+    ended with `status`, with `left` seconds of its budget, `None` for an
+    attempt that has no budget. An update that worked always does. One that
+    failed does while there is budget: the failure can be a source no package
+    comes from, and then the lists that arrived are enough, which the
+    download finds out. One that was stopped has none left, whatever status
+    being stopped gave it."""
+    return status == 0 or (status != TIMED_OUT and (left is None or left > 0))
+
+
 def plan(mirrors: int, budget: int) -> List[Attempt]:
     """Each mirror in turn with a budget, where there is another to turn to,
     then the list as it was with none."""
@@ -164,7 +180,7 @@ def root() -> List[str]:
 
 def apt(directory: str, arguments: Sequence[str], budget: Optional[float] = None) -> int:
     """Run apt-get against the directory's lists and packages. Past `budget`
-    seconds it is stopped, and the status is `timeout`'s 124."""
+    seconds it is stopped, and the status is `TIMED_OUT`."""
     command = root()
     if budget is not None:
         command += ["timeout", "--kill-after=15", str(max(int(budget), 1))]
@@ -247,15 +263,17 @@ def download(directory: str, names: Sequence[str], budget_seconds: int) -> Tuple
             # One budget for the lists and the packages together.
             started = time.monotonic()
             status = apt(directory, ["update"], attempt.budget)
-            if status == 0:
-                left = None if attempt.budget is None else attempt.budget - (time.monotonic() - started)
+            left = None if attempt.budget is None else attempt.budget - (time.monotonic() - started)
+            if goes_on(status, left):
+                if status != 0:
+                    say(f"::warning title=apt source::apt-get update ended with status {status}: a source could not be read. Downloading with the lists that arrived.")
                 status = apt(directory, ["install", "-y", "--download-only", *names], left)
             if status == 0:
                 return 0, gave_up
             if attempt.budget is None:
                 break
             gave_up += 1
-            why = f"did not finish in {attempt.budget} seconds" if status == 124 else f"failed with status {status}"
+            why = f"did not finish in {attempt.budget} seconds" if status == TIMED_OUT else f"failed with status {status}"
             say(f"::warning title=slow apt mirror::The package download {why} from the mirror the runner's list ranks first; trying the next.")
     finally:
         if path is not None and original is not None:
@@ -387,6 +405,15 @@ def self_test() -> bool:
     check("three mirrors: each with a budget, then the list with none", plan(3, 240), [Attempt(0, 240), Attempt(1, 240), Attempt(2, 240), Attempt(0, None)])
     check("one mirror has none to turn to", plan(1, 240), [Attempt(0, None)])
     check("no list has none to turn to", plan(0, 240), [Attempt(0, None)])
+
+    check("an update that worked goes on to the download", goes_on(0, 200.0), True)
+    check("an update that worked goes on with the last of its budget", goes_on(0, -0.5), True)
+    check("an update a source failed goes on while there is budget", goes_on(100, 200.0), True)
+    check("an update a source failed goes on in an attempt with no budget", goes_on(100, None), True)
+    check("an update a source failed with no budget left ends the attempt", goes_on(100, 0.0), False)
+    check("an update stopped at its budget ends the attempt", goes_on(124, 0.0), False)
+    check("an update killed past its budget ends the attempt", goes_on(137, -15.0), False)
+    check("an update killed as this user ends the attempt", goes_on(-9, -15.0), False)
 
     if not failures:
         print(f"✅ self-test: {total} planted cases, each as planted", file=sys.stderr)
