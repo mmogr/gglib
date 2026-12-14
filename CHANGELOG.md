@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.42.0](https://github.com/mmogr/gglib/compare/v0.41.3...v0.42.0) (2026-12-14)
+
+0.42.0-rc.2, promoted unchanged. The candidates below make up this release.
+
 ## [0.42.0-rc.2](https://github.com/mmogr/gglib/compare/v0.42.0-rc.1...v0.42.0-rc.2) (2026-12-13)
 
 
