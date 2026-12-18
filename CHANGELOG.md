@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.42.1-rc.2](https://github.com/mmogr/gglib/compare/v0.42.1-rc.1...v0.42.1-rc.2) (2026-12-18)
+
+
+### Internal
+
+* **deps:** bump taiki-e/install-action ([#2418](https://github.com/mmogr/gglib/issues/2418)) ([2c92c88](https://github.com/mmogr/gglib/commit/2c92c88cc5d65ac605e7721547fac19c3faa92a5))
+* **deps:** bump the npm-compatible group with 4 updates ([#2416](https://github.com/mmogr/gglib/issues/2416)) ([8c5077b](https://github.com/mmogr/gglib/commit/8c5077bd2865293d23043bd4a150d7aea9b4e3aa))
+
 ## [0.42.1-rc.1](https://github.com/mmogr/gglib/compare/v0.42.0-rc.2...v0.42.1-rc.1) (2026-12-14)
 
 
