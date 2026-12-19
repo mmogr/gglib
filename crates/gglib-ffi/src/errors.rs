@@ -95,11 +95,7 @@ impl From<DownloadError> for GglibError {
                 status_code: Some(401 | 403),
                 ..
             } => Self::AuthRequired,
-            DownloadError::Network {
-                status_code: Some(404),
-                ..
-            }
-            | DownloadError::NotFound { .. } => Self::NotFound,
+            DownloadError::NotFound { .. } => Self::NotFound,
             DownloadError::Network {
                 status_code: Some(429),
                 ..

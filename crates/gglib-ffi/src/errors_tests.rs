@@ -84,7 +84,6 @@ fn a_hub_that_cannot_be_reached_or_read_is_a_network_error_in_its_words() {
 fn a_downloads_http_status_says_which_case_it_is() {
     assert_eq!(GglibError::from(network(401)), GglibError::AuthRequired);
     assert_eq!(GglibError::from(network(403)), GglibError::AuthRequired);
-    assert_eq!(GglibError::from(network(404)), GglibError::NotFound);
     assert_eq!(GglibError::from(network(429)), GglibError::RateLimited);
     assert_eq!(
         GglibError::from(network(503)),

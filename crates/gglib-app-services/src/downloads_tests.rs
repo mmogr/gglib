@@ -2,6 +2,8 @@
 
 use std::sync::{Arc, Mutex};
 
+use gglib_core::download::DownloadError;
+
 use super::*;
 use crate::error::GuiError;
 use crate::test_support::{MockDownloadManager, listed_hub};
@@ -141,4 +143,35 @@ async fn a_hub_repo_calls_tools_by_cores_guess() {
 
     assert!(hermes.supports_tool_calls);
     assert!(!plain.supports_tool_calls);
+}
+
+/// A repository or label the resolver did not find is missing in the
+/// resolver's own sentence, and a full queue is a conflict led by the
+/// queueing: neither is an internal failure.
+#[tokio::test]
+async fn a_queue_the_resolver_finds_nothing_for_is_missing_and_a_full_queue_a_conflict() {
+    let refusing = |refused| {
+        make_ops(MockDownloadManager {
+            queue_refusal: Some(refused),
+            ..MockDownloadManager::default()
+        })
+    };
+    let said = "owner/none is not a repository on Hugging Face";
+
+    let missing = refusing(DownloadError::not_found(said))
+        .queue_download("owner/none".to_owned(), None)
+        .await;
+    let full = refusing(DownloadError::queue_full(3))
+        .queue_download("owner/repo".to_owned(), None)
+        .await;
+
+    assert!(
+        matches!(&missing, Err(GuiError::Missing(message)) if message == said),
+        "{missing:?}"
+    );
+    assert!(
+        matches!(&full, Err(GuiError::Conflict(message))
+            if message == "Could not queue the download: Queue full: maximum 3 downloads allowed"),
+        "{full:?}"
+    );
 }

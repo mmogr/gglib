@@ -25,6 +25,11 @@ pub enum GuiError {
         id: String,
     },
 
+    /// What was asked for does not exist (404-ish), in the words of
+    /// whoever looked for it: the sentence is shown as it is, where
+    /// [`Self::NotFound`] names an entity and an id.
+    Missing(String),
+
     /// Request validation failed (400-ish).
     ValidationFailed(String),
 
@@ -85,7 +90,9 @@ impl fmt::Display for GuiError {
                     "llama-server not installed: {reason} at {expected_path}\nRun: {suggested_command}"
                 )
             }
-            Self::HubLimited { message, .. } | Self::LoadFailed(message) => f.write_str(message),
+            Self::Missing(message)
+            | Self::HubLimited { message, .. }
+            | Self::LoadFailed(message) => f.write_str(message),
             Self::Internal(msg) => write!(f, "internal error: {msg}"),
         }
     }
@@ -198,6 +205,7 @@ impl GuiError {
             },
             // A failed load is its own sentence, which already says what.
             named @ (Self::NotFound { .. }
+            | Self::Missing(_)
             | Self::LlamaServerNotInstalled { .. }
             | Self::LoadFailed(_)) => named,
         }
@@ -232,17 +240,20 @@ impl GuiError {
     }
 
     /// `error`, a download's, met while `doing`: the Hub's rate limit is
-    /// [`Self::HubLimited`], led by `doing`, and any other error is what
-    /// `otherwise` makes of it.
+    /// [`Self::HubLimited`] and a full queue a conflict, each led by
+    /// `doing`; a repository or label that does not exist is
+    /// [`Self::Missing`], in the resolver's own sentence; and any other
+    /// error is what `otherwise` makes of it.
     pub(crate) fn from_download_or(
         doing: &str,
         error: DownloadError,
         otherwise: impl FnOnce(DownloadError) -> Self,
     ) -> Self {
-        if error.hub_limit().is_some() {
-            Self::from(error).context(doing)
-        } else {
-            otherwise(error)
+        match error {
+            limited if limited.hub_limit().is_some() => Self::from(limited).context(doing),
+            DownloadError::NotFound { message } => Self::Missing(message),
+            full @ DownloadError::QueueFull { .. } => Self::Conflict(format!("{doing}: {full}")),
+            other => otherwise(other),
         }
     }
 }

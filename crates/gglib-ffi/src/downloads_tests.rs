@@ -14,7 +14,7 @@ use tempfile::TempDir;
 use crate::download_feed::Standing;
 use crate::library::Library;
 use crate::test_gguf::chat_model;
-use gglib_core::ports::huggingface::fake_hub::{FakeHub, sha256_hex};
+use gglib_core::ports::huggingface::fake_hub::{FakeHub, hub_file, sha256_hex};
 
 use crate::test_hub::{HubFile, holding, recorded_hub};
 use crate::test_library::{dirs_in, library_over, library_over_shared, wait};
@@ -313,6 +313,43 @@ fn a_repository_the_hub_does_not_have_is_not_found() {
 
     assert_eq!(missing.err(), Some(GglibError::NotFound));
     assert!(rig.server.asked().is_empty());
+}
+
+/// A repository that holds no GGUF file has nothing to download: the
+/// phone reads it as not found, as it reads a repository that is not there.
+#[test]
+fn a_repository_with_no_gguf_files_is_not_found() {
+    let root = TempDir::new().unwrap();
+    let hub = FakeHub::repo(REPO, vec![hub_file("README.md", 10, "readme")]);
+    let library = library_over(hub, &root);
+
+    let missing = within(library.download(REPO.to_owned(), QUANT.to_owned()));
+
+    assert_eq!(missing.err(), Some(GglibError::NotFound));
+}
+
+/// A quantization two models of the repository both hold names no one
+/// variant: the phone reads it as not found, as it reads one none holds.
+#[test]
+fn a_quantization_two_models_hold_is_not_found() {
+    let root = TempDir::new().unwrap();
+    let model = |path: &str| HubFile {
+        repo: REPO.to_owned(),
+        path: path.to_owned(),
+        bytes: chat_model("llama", 40_960).bytes(),
+    };
+    let hub = holding(
+        FakeHub::default(),
+        vec![
+            model("tiny-chat-Q4_K_M.gguf"),
+            model("tiny-think-Q4_K_M.gguf"),
+        ],
+    );
+    let library = library_over(hub, &root);
+
+    let ambiguous = within(library.download(REPO.to_owned(), QUANT.to_owned()));
+
+    assert_eq!(ambiguous.err(), Some(GglibError::NotFound));
 }
 
 /// Starting a download, and fetching and registering it, asks the Hub for
