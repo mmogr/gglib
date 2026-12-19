@@ -296,7 +296,8 @@ impl ModelOps {
     ///
     /// The refusals and the check are `apply_upgrade`'s, and a model already
     /// current answers no ID: nothing is queued. The files are fetched at
-    /// the commit the check found, which the row then records.
+    /// the commit the repository is at when the download resolves them,
+    /// which the row then records; the commit answered is the check's.
     ///
     /// Each file on disk is kept until its new copy is in place, and is
     /// replaced then, one file at a time: an upgrade cancelled part-way
@@ -324,12 +325,7 @@ impl ModelOps {
             });
         }
 
-        let commit = check.latest_sha.clone();
-        let queued = self
-            .deps
-            .core
-            .downloads()
-            .queue_upgrade(repo, quant, id, commit);
+        let queued = self.deps.core.downloads().queue_upgrade(repo, quant, id);
         let download = queued.await.map_err(|e| match e {
             DownloadError::AlreadyQueued { id } => GuiError::Conflict(format!(
                 "A download of {id} is already waiting or running. Upgrade the model once it \

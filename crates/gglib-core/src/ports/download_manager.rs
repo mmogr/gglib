@@ -133,13 +133,14 @@ pub trait DownloadManagerPort: Send + Sync {
     ) -> Result<DownloadId, DownloadError>;
 
     /// Queue the upgrade of model `model_id`: its files from `repo_id` at
-    /// `quantization` fetched again at `commit`, and the model's row
-    /// rewritten to them once every file is in, rather than a model added.
+    /// `quantization`, at the commit the repository is at as it is resolved,
+    /// and the model's row rewritten to them once every file is in, rather
+    /// than a model added.
     ///
     /// It is a download like any other: its row is in the queue snapshot,
     /// and [`Self::cancel_download`] stops it. Each file on disk is kept
     /// until its new copy is in place, and replaced then, one file at a
-    /// time; the model's row names `commit` once the last is in.
+    /// time; the model's row names the commit once the last is in.
     ///
     /// Returns the download's ID. A download of the same files already
     /// waiting or running is an error, and nothing is queued.
@@ -148,7 +149,6 @@ pub trait DownloadManagerPort: Send + Sync {
         repo_id: String,
         quantization: String,
         model_id: i64,
-        commit: String,
     ) -> Result<DownloadId, DownloadError>;
 
     /// Get a snapshot of the current queue state.
@@ -179,9 +179,6 @@ pub trait DownloadManagerPort: Send + Sync {
     /// This is used during application shutdown or when the user
     /// wants to clear the queue.
     async fn cancel_all(&self) -> Result<(), DownloadError>;
-
-    /// Get the number of active downloads.
-    async fn active_count(&self) -> Result<u32, DownloadError>;
 
     // ─────────────────────────────────────────────────────────────────────────
     // Queue management operations

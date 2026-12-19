@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use gglib_core::domain::{ComponentRole, ImageFamily};
 use gglib_core::download::GgufFileRole;
-use gglib_core::ports::huggingface::fake_hub::stand_in_sha256;
+use gglib_core::ports::huggingface::fake_hub::{commit_of, stand_in_sha256};
 
 use super::*;
 use crate::quant_selector::QuantizationSelector;
@@ -76,7 +76,7 @@ async fn one_weights_file_and_a_projector_are_one_unsharded_model() {
     assert!(!resolution.is_sharded);
     assert_eq!(resolution.shard_count(), 1);
     assert_eq!(resolution.file_count(), 2);
-    assert_eq!(resolution.total_size(), Some(1_300));
+    assert_eq!(resolution.total_size(), 1_300);
 }
 
 #[tokio::test]
@@ -98,7 +98,7 @@ async fn three_shards_and_a_projector_are_three_shards() {
             "mmproj-F16.gguf"
         ]
     );
-    assert_eq!(resolution.total_size(), Some(2_800));
+    assert_eq!(resolution.total_size(), 2_800);
 }
 
 #[tokio::test]
@@ -115,7 +115,7 @@ async fn a_repository_without_projectors_resolves_to_its_weights() {
 }
 
 #[tokio::test]
-async fn each_file_keeps_its_size_and_oid() {
+async fn each_file_keeps_its_size_and_sha256() {
     let resolution = resolve(
         &[("mmproj-F16.gguf", 300), ("zeta.Q8_0.gguf", 1_000)],
         "Q8_0",
@@ -124,16 +124,10 @@ async fn each_file_keeps_its_size_and_oid() {
 
     let weights = &resolution.files[0];
     let projector = &resolution.files[1];
-    assert_eq!(weights.size, Some(1_000));
-    assert_eq!(
-        weights.oid.as_deref(),
-        Some(stand_in_sha256("zeta.Q8_0.gguf").as_str())
-    );
-    assert_eq!(projector.size, Some(300));
-    assert_eq!(
-        projector.oid.as_deref(),
-        Some(stand_in_sha256("mmproj-F16.gguf").as_str())
-    );
+    assert_eq!(weights.size, 1_000);
+    assert_eq!(weights.sha256, stand_in_sha256("zeta.Q8_0.gguf"));
+    assert_eq!(projector.size, 300);
+    assert_eq!(projector.sha256, stand_in_sha256("mmproj-F16.gguf"));
 }
 
 /// The pre-split shape: the projector of the same quantization was the
@@ -235,11 +229,10 @@ async fn an_image_models_companions_follow_its_weights_from_their_own_repositori
 
     let resolution = resolver.resolve(FLUX_REPO, "Q8_0").await.unwrap();
 
-    assert_eq!(resolution.image_family, Some(ImageFamily::Flux1));
     let files: Vec<_> = resolution
         .files
         .iter()
-        .map(|f| (f.path.as_str(), f.repo_or(FLUX_REPO), f.component))
+        .map(|f| (f.path.as_str(), f.repo.as_str(), f.component))
         .collect();
     assert_eq!(
         files,
@@ -263,10 +256,10 @@ async fn an_image_models_companions_follow_its_weights_from_their_own_repositori
         ]
     );
     assert_eq!(
-        resolution.files[1].oid.as_deref(),
-        Some(stand_in_sha256("ae.safetensors").as_str())
+        resolution.files[1].sha256,
+        stand_in_sha256("ae.safetensors")
     );
-    assert_eq!(resolution.total_size(), Some(1_030));
+    assert_eq!(resolution.total_size(), 1_030);
     assert_eq!(resolution.shard_count(), 1);
     assert!(!resolution.is_sharded);
     assert_eq!(resolution.components().count(), 3);
@@ -318,11 +311,10 @@ async fn a_z_image_download_brings_the_flux_vae_and_qwen3_4b() {
 
     let resolution = resolver.resolve(REPO, "Q8_0").await.unwrap();
 
-    assert_eq!(resolution.image_family, Some(ImageFamily::ZImage));
     let files: Vec<_> = resolution
         .files
         .iter()
-        .map(|f| (f.path.as_str(), f.repo_or(REPO), f.component))
+        .map(|f| (f.path.as_str(), f.repo.as_str(), f.component))
         .collect();
     assert_eq!(
         files,
@@ -340,7 +332,7 @@ async fn a_z_image_download_brings_the_flux_vae_and_qwen3_4b() {
             ),
         ]
     );
-    assert_eq!(resolution.total_size(), Some(1_020));
+    assert_eq!(resolution.total_size(), 1_020);
     assert_eq!(resolution.components().count(), 2);
 }
 
@@ -362,11 +354,10 @@ async fn a_flux3_klein_download_brings_the_flux2_vae_and_qwen3_vl_4b() {
 
     let resolution = resolver.resolve(REPO, "Q8_0").await.unwrap();
 
-    assert_eq!(resolution.image_family, Some(ImageFamily::Flux3Klein));
     let files: Vec<_> = resolution
         .files
         .iter()
-        .map(|f| (f.path.as_str(), f.repo_or(REPO), f.component))
+        .map(|f| (f.path.as_str(), f.repo.as_str(), f.component))
         .collect();
     assert_eq!(
         files,
@@ -384,7 +375,7 @@ async fn a_flux3_klein_download_brings_the_flux2_vae_and_qwen3_vl_4b() {
             ),
         ]
     );
-    assert_eq!(resolution.total_size(), Some(1_020));
+    assert_eq!(resolution.total_size(), 1_020);
     assert_eq!(resolution.components().count(), 2);
 }
 
@@ -406,11 +397,10 @@ async fn a_flux2_klein_download_brings_the_flux2_vae_and_qwen3_4b() {
 
     let resolution = resolver.resolve(REPO, "Q8_0").await.unwrap();
 
-    assert_eq!(resolution.image_family, Some(ImageFamily::Flux2Klein));
     let files: Vec<_> = resolution
         .files
         .iter()
-        .map(|f| (f.path.as_str(), f.repo_or(REPO), f.component))
+        .map(|f| (f.path.as_str(), f.repo.as_str(), f.component))
         .collect();
     assert_eq!(
         files,
@@ -428,8 +418,46 @@ async fn a_flux2_klein_download_brings_the_flux2_vae_and_qwen3_4b() {
             ),
         ]
     );
-    assert_eq!(resolution.total_size(), Some(1_020));
+    assert_eq!(resolution.total_size(), 1_020);
     assert_eq!(resolution.components().count(), 2);
+}
+
+/// Each file is at the commit of the repository it is fetched from: an
+/// image model's weights at their own repository's, each companion at its
+/// own repository's, as the snapshot each came from gave it. The tags are
+/// the download's own repository's, from the same answer.
+#[tokio::test]
+async fn each_file_is_at_its_own_repositorys_commit_and_the_tags_come_along() {
+    let mut info = gglib_core::ports::huggingface::fake_hub::repo_info(FLUX_REPO);
+    info.tags = vec!["text-to-image".to_owned(), "gguf".to_owned()];
+    let hub = image_hub(
+        FLUX_REPO,
+        ImageFamily::Flux1,
+        &[("flux1-schnell-q8_0.gguf", 1_000)],
+        10,
+    )
+    .with_info(info);
+    let resolver = HfQuantizationResolver::new(Arc::new(hub), Arc::new(ImageHeadParser));
+
+    let resolution = resolver.resolve(FLUX_REPO, "Q8_0").await.unwrap();
+
+    let commits: Vec<_> = resolution
+        .files
+        .iter()
+        .map(|f| (f.repo.as_str(), f.commit.clone()))
+        .collect();
+    let expected: Vec<_> = [
+        FLUX_REPO,
+        "unsloth/FLUX.1-schnell",
+        "comfyanonymous/flux_text_encoders",
+        "comfyanonymous/flux_text_encoders",
+    ]
+    .into_iter()
+    .map(|repo| (repo, commit_of(repo)))
+    .collect();
+    assert_eq!(commits, expected);
+    assert_eq!(resolution.commit(), commit_of(FLUX_REPO));
+    assert_eq!(resolution.tags, ["text-to-image", "gguf"]);
 }
 
 /// A chat model's head names no family: its download is what it always
@@ -442,7 +470,6 @@ async fn a_chat_models_download_has_no_family_and_no_companion() {
 
     let resolution = resolver.resolve(REPO, "Q8_0").await.unwrap();
 
-    assert_eq!(resolution.image_family, None);
     assert_eq!(resolution.components().count(), 0);
     assert_eq!(resolution.files.len(), 3);
     let first = (
@@ -478,7 +505,6 @@ async fn an_own_files_resolver_brings_the_projector_and_no_companion() {
         paths(&resolution),
         ["flux1-schnell-q8_0.gguf", "mmproj-F16.gguf"]
     );
-    assert_eq!(resolution.image_family, None);
     assert_eq!(resolution.components().count(), 0);
 }
 

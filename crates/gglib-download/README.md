@@ -74,9 +74,9 @@ This crate is in the **Infrastructure Layer** — it orchestrates downloads usin
 - **One Row per Download** — The queue is served as one `QueueSnapshot`, on
   the REST route and the event stream alike: the running download, the waiting
   ones, and how the latest ended. A download is one row however many files it
-  has, with its bytes over all of them, its phase (`Finalizing` and
-  `Registering` between the last byte hitting disk and the model row being
-  written), and its text ready to print. A snapshot is sent when the queue
+  has, with its bytes over all of them, its phase (`Registering` between the
+  last byte hitting disk and the model row being written), and its text
+  ready to print. A snapshot is sent when the queue
   changes and four times a second while a file is fetched, each with the next
   `revision`.
 - **Speed and ETA** — Computed once, by the download's meter, using

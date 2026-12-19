@@ -13,13 +13,12 @@ use gglib_core::ports::{CompletedDownload, ModelRegistrarPort, RegisteredDownloa
 use super::test_support::{Started, start_next};
 use super::*;
 use crate::test_hub::repo_hub;
+use gglib_core::ports::huggingface::fake_hub::commit_of;
 
 const REPO: &str = "owner/zeta-GGUF";
 const FILES: [(&str, u64); 2] = [("mmproj-F16.gguf", 300), ("zeta.Q8_0.gguf", 1_000)];
 /// The model in the library the upgrade is of.
 const MODEL: i64 = 42;
-/// The repository's latest commit, which the upgrade fetches.
-const COMMIT: &str = "2222222222222222222222222222222222222222";
 
 /// Keeps each download it is handed, with the method it came through and
 /// the model an upgrade named.
@@ -115,11 +114,11 @@ fn manager() -> Fixture {
     }
 }
 
-/// [`manager`], with the upgrade of [`MODEL`] to [`COMMIT`] queued.
+/// [`manager`], with the upgrade of [`MODEL`] queued.
 async fn upgrade_queued() -> Fixture {
     let f = manager();
     f.manager
-        .queue_upgrade_download(REPO, "Q8_0", MODEL, COMMIT.to_string())
+        .queue_upgrade_download(REPO, "Q8_0", MODEL)
         .await
         .expect("the upgrade is queued");
     f
@@ -174,13 +173,14 @@ impl Fixture {
     }
 }
 
-/// Every file of an upgrade, the projector's too, is fetched at its commit,
-/// and fetched again over the copy on disk. A download that adds a model
-/// fetches `main`, and keeps a file already there.
+/// Every file of an upgrade, the projector's too, is fetched at the commit
+/// the repository was resolved at, and fetched again over the copy on
+/// disk. A download that adds a model fetches at that commit too, and keeps
+/// a file already there.
 #[tokio::test]
 async fn an_upgrades_files_are_fetched_again_at_its_commit() {
     let at_the_commit = Fetched {
-        revision: COMMIT.to_string(),
+        revision: commit_of(REPO),
         force: true,
     };
     let f = upgrade_queued().await;
@@ -192,17 +192,17 @@ async fn an_upgrades_files_are_fetched_again_at_its_commit() {
         .queue_download_smart(REPO, Some("Q8_0".to_string()), None)
         .await
         .unwrap();
-    let on_main = Fetched {
-        revision: "main".to_string(),
+    let kept = Fetched {
+        revision: commit_of(REPO),
         force: false,
     };
-    assert_eq!(f.finish_next().await, on_main);
+    assert_eq!(f.finish_next().await, kept);
 }
 
 /// Once its last file is in, an upgrade rewrites its model's row, and adds
 /// none: the registrar is asked to upgrade that model, once, with the
-/// commit as the revision to record, bare. The model is announced as
-/// updated.
+/// commit the files were fetched at as the revision to record. The model is
+/// announced as updated.
 #[tokio::test]
 async fn an_upgrade_rewrites_its_models_row_at_the_commit() {
     let f = upgrade_queued().await;
@@ -218,14 +218,14 @@ async fn an_upgrade_rewrites_its_models_row_at_the_commit() {
         .collect();
     assert_eq!(methods, [("upgrade_model", Some(MODEL))]);
     let download = &calls[0].2;
-    assert_eq!(download.commit_sha, COMMIT);
+    assert_eq!(download.commit_sha, commit_of(REPO));
     assert!(download.primary_path.ends_with("zeta.Q8_0.gguf"));
     assert!(download.projector_path.is_some());
     assert_eq!(*f.updated.0.lock().unwrap(), [MODEL]);
 }
 
-/// A download that adds a model is registered as one, under the revision a
-/// download that names none records, and announces no model as updated.
+/// A download that adds a model is registered as one, under the commit its
+/// files were fetched at, and announces no model as updated.
 #[tokio::test]
 async fn a_download_that_adds_a_model_registers_it() {
     let f = manager();
@@ -243,7 +243,7 @@ async fn a_download_that_adds_a_model_registers_it() {
         .map(|(method, model, _)| (*method, *model))
         .collect();
     assert_eq!(methods, [("register_model", None)]);
-    assert_eq!(calls[0].2.commit_sha, "rev:main");
+    assert_eq!(calls[0].2.commit_sha, commit_of(REPO));
     assert!(f.updated.0.lock().unwrap().is_empty());
 }
 
@@ -277,10 +277,7 @@ async fn an_upgrade_of_files_already_queued_is_refused() {
         .await
         .unwrap();
 
-    let refused = f
-        .manager
-        .queue_upgrade_download(REPO, "Q8_0", MODEL, COMMIT.to_string())
-        .await;
+    let refused = f.manager.queue_upgrade_download(REPO, "Q8_0", MODEL).await;
 
     assert!(
         matches!(refused, Err(DownloadError::AlreadyQueued { .. })),

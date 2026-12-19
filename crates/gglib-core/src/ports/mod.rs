@@ -70,6 +70,8 @@ pub use tool_executor_filter::{
 pub use attachment_store::{AttachmentError, AttachmentStore};
 pub use benchmark::BenchmarkRepositoryPort;
 pub use chat_history::{ChatHistoryError, ChatHistoryRepository};
+#[cfg(any(test, feature = "test-utils"))]
+pub use download::STAND_IN_REPO;
 pub use download::{QuantizationResolver, Resolution, ResolvedFile};
 pub use download_manager::{
     DESKTOP_DOWNLOAD_CONNECTIONS, DownloadManagerConfig, DownloadManagerPort,

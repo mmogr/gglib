@@ -1,5 +1,7 @@
 //! Putting a resolved download group on the queue.
 
+use std::sync::Arc;
+
 use gglib_core::download::{CompletionKey, DownloadError, DownloadId};
 use gglib_core::ports::{QuantizationResolver, Resolution};
 use gglib_core::utils::shard_filename::base_shard_filename;
@@ -9,7 +11,8 @@ use crate::queue::Upgrade;
 
 impl DownloadManagerImpl {
     /// Queue the upgrade of model `model_id`, its files from `repo_id` at
-    /// `label` fetched again at `commit`, and answer its ID.
+    /// `label` fetched again at the commit they are resolved at, and answer
+    /// its ID.
     ///
     /// The files are the download's own repository's: the weights and the
     /// projector fetched with them. An image model's companions are in
@@ -24,11 +27,10 @@ impl DownloadManagerImpl {
         repo_id: &str,
         label: &str,
         model_id: i64,
-        commit: String,
     ) -> Result<DownloadId, DownloadError> {
         let resolution = self.resolver.own_files().resolve(repo_id, label).await?;
         let id = DownloadId::new(repo_id, Some(&resolution.label));
-        let upgrade = Upgrade { model_id, commit };
+        let upgrade = Upgrade { model_id };
 
         let Some(position) = self.enqueue_group(&id, &resolution, Some(&upgrade)).await? else {
             return Err(DownloadError::already_queued(id.to_string()));
@@ -37,7 +39,7 @@ impl DownloadManagerImpl {
             id = %id,
             position,
             model_id,
-            commit = %upgrade.commit,
+            commit = %resolution.commit(),
             files = resolution.files.len(),
             "Upgrade queued"
         );
@@ -47,8 +49,8 @@ impl DownloadManagerImpl {
     }
 
     /// Queue every file of `resolution` as one group under `id`, as
-    /// `upgrade` when it is one, and keep the group's files for
-    /// registration.
+    /// `upgrade` when it is one. Each file carries the whole resolution,
+    /// which the model is registered from once the last is in.
     ///
     /// Returns the group's 1-based position among the downloads, or `None`
     /// when `id` is already in flight and nothing was queued.
@@ -93,16 +95,9 @@ impl DownloadManagerImpl {
                 return Ok(None);
             }
 
-            let files = &resolution.files;
-            queue.queue_group(id, &completion_key, files, running.as_ref(), upgrade)?
+            let download = Arc::new(resolution.clone());
+            queue.queue_group(id, &completion_key, &download, running.as_ref(), upgrade)?
         };
-
-        // The files with their OIDs and roles, for registration and for
-        // telling when the whole group is on disk
-        self.file_entries_map
-            .lock()
-            .await
-            .insert(id.to_string(), resolution.files.clone());
 
         Ok(Some(position))
     }
@@ -144,7 +139,7 @@ mod tests {
             label: "Q8_0".to_owned(),
             files,
             is_sharded: false,
-            image_family: None,
+            tags: Vec::new(),
         }
     }
 
@@ -154,8 +149,8 @@ mod tests {
     fn the_completion_key_names_the_weights() {
         let id = DownloadId::new("owner/zeta-GGUF", Some("Q8_0"));
         let group = resolution(vec![
-            ResolvedFile::with_size("zeta.Q8_0.gguf", 1_000),
-            ResolvedFile::projector("mmproj-F16.gguf", 300, None),
+            ResolvedFile::stand_in("zeta.Q8_0.gguf", 1_000),
+            ResolvedFile::stand_in_projector("mmproj-F16.gguf", 300),
         ]);
 
         let key = completion_key(&id, &group).unwrap();
@@ -174,7 +169,7 @@ mod tests {
     #[test]
     fn the_completion_key_carries_the_file_name_alone() {
         let id = DownloadId::new("owner/zeta-GGUF", Some("Q8_0"));
-        let group = resolution(vec![ResolvedFile::new("Q8_0/zeta.Q8_0.gguf")]);
+        let group = resolution(vec![ResolvedFile::stand_in("Q8_0/zeta.Q8_0.gguf", 1)]);
 
         let key = completion_key(&id, &group).unwrap();
 

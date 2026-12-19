@@ -94,9 +94,8 @@ This module handles all download-related commands that interact with `HuggingFac
    inserted above it via `MultiProgress::insert_before`, so it stays pinned
    to the bottom without ever being removed and re-added.
 6. What a row says it is doing:
-   `Downloading` → `Finalizing…` (gathering HF metadata) →
-   `Registering…` (writing model row). The last two keep the line from
-   looking frozen at 100 %. A note from the transfer (e.g. a reconnect
+   `Downloading` → `Registering…` (writing model row). The last keeps the
+   line from looking frozen at 100 %. A note from the transfer (e.g. a reconnect
    after a quiet connection) stands in for the status until bytes arrive
    again.
 7. Each file is counted once: the bytes on disk fill the bar. See

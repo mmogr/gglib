@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gglib_core::domain::{InferenceConfig, NewModel, NewModelFile};
+use gglib_core::ports::huggingface::fake_hub::stand_in_sha256;
 use gglib_core::ports::{ModelFilesRepositoryPort, NoopEmitter, NoopModelRuntime, ResolvedFile};
 use gglib_core::services::AppCore;
 use tempfile::TempDir;
@@ -94,8 +95,8 @@ fn fetched(dir: &Path, request: &CliUpdateRequest) -> CliDownloadResult {
         repo_id: request.repo_id.clone(),
         commit_sha: NEWER.to_string(),
         files: vec![
-            ResolvedFile::with_size_and_oid(WEIGHTS, 7, Some("new-oid".to_string())),
-            ResolvedFile::projector(PROJECTOR, 9, Some("p-oid".to_string())),
+            ResolvedFile::stand_in(WEIGHTS, 7),
+            ResolvedFile::stand_in_projector(PROJECTOR, 9),
         ],
     }
 }
@@ -143,7 +144,7 @@ async fn a_linked_model_keeps_its_link() {
 }
 
 #[tokio::test]
-async fn the_rows_hold_the_new_oids() {
+async fn the_rows_hold_the_new_sha256s() {
     let library = library(None).await;
 
     library.upgrade().await;
@@ -158,9 +159,13 @@ async fn the_rows_hold_the_new_oids() {
         .iter()
         .map(|row| (row.file_path.as_str(), row.hf_oid.as_deref()))
         .collect();
+    let (weights, projector) = (stand_in_sha256(WEIGHTS), stand_in_sha256(PROJECTOR));
     assert_eq!(
         rows,
-        [(WEIGHTS, Some("new-oid")), (PROJECTOR, Some("p-oid"))]
+        [
+            (WEIGHTS, Some(weights.as_str())),
+            (PROJECTOR, Some(projector.as_str()))
+        ]
     );
 }
 

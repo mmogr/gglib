@@ -310,7 +310,7 @@ async fn each_files_job_is_fetched_from_its_own_repository() {
             let (progress, _) = watch::channel(ProgressUpdate::default());
             let job =
                 DownloadManagerImpl::job_for(item, destination, CancellationToken::new(), progress);
-            (job.id, job.repo)
+            (job.id, job.file.repo)
         })
         .collect();
 

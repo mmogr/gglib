@@ -244,7 +244,7 @@ becomes a live monitor:
 
 - **[a]** queues another model while one is in flight; **[q]**, `Esc` or
   `Ctrl-C` drains the queue once, and a second press force-quits. The bar
-  shows the phase: `Downloading` → `Finalizing` → `Registering` →
+  shows the phase: `Downloading` → `Registering` →
   `Completed`, `Failed` or `Cancelled`. Without a terminal the monitor is
   plain lines.
 - Transfers are native HTTP, resumable and checksum-verified, with a large

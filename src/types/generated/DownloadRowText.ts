@@ -17,8 +17,8 @@ title: string,
  */
 file?: string, 
 /**
- * What it is doing: `Queued`, `Downloading`, `Finalizing…`,
- * `Registering…`, or a note standing in for progress.
+ * What it is doing: `Queued`, `Downloading`, `Registering…`, or a note
+ * standing in for progress.
  */
 status: string, 
 /**

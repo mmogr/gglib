@@ -25,7 +25,7 @@ between the worker (core download logic) and publishing (the queue snapshot).
   `revision` under the publish mutex, which is held until the snapshot is
   sent, so they leave in order. A snapshot is published when the queue
   changes, on every meter tick, and at each change of phase: `Downloading`,
-  then `Finalizing` and `Registering` once the last file is in
+  then `Registering` once the last file is in
 - **Destination** (`paths.rs`): A download goes under the models directory
   current as its first file starts: the one `resolve_models_dir` answers then,
   unless the manager's config names one. The files after it go under the same

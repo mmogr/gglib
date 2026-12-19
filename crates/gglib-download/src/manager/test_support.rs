@@ -121,7 +121,6 @@ pub(super) async fn end_started(
                 primary_path: path.clone(),
                 all_paths: vec![path],
                 repo_id: item.id.model_id().to_string(),
-                commit_sha: "abc123".to_string(),
                 variant_label: Some("Q8_0".to_owned()),
                 files: vec![name.clone()],
             })

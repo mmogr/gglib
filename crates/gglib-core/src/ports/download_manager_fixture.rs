@@ -62,7 +62,6 @@ impl DownloadManagerPort for AskedDownloads {
         repo_id: String,
         quantization: String,
         _model_id: i64,
-        _commit: String,
     ) -> Result<DownloadId, DownloadError> {
         self.queue_smart(repo_id, Some(quantization), None).await
     }
@@ -74,9 +73,6 @@ impl DownloadManagerPort for AskedDownloads {
         unimplemented!("a queue request is all this manager answers")
     }
     async fn cancel_all(&self) -> Result<(), DownloadError> {
-        unimplemented!("a queue request is all this manager answers")
-    }
-    async fn active_count(&self) -> Result<u32, DownloadError> {
         unimplemented!("a queue request is all this manager answers")
     }
     async fn remove_from_queue(&self, _id: &DownloadId) -> Result<(), DownloadError> {

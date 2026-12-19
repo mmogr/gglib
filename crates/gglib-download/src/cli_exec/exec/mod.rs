@@ -170,7 +170,7 @@ where
             force: transfer.force,
             progress: Some(progress),
             notice: shown.then_some(notice),
-            expected_size: file.size,
+            expected_size: Some(file.size),
             cancel: None,
             gate: transfer.gate,
             connections: transfer.connections,

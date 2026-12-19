@@ -3,14 +3,15 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
+use gglib_core::domain::ComponentRole;
 use gglib_core::download::{DownloadError, GgufFileRole};
 use gglib_core::ports::huggingface::{
     LabelMismatch, download_group, image_companions, label_refusal, match_variant,
     no_sha256_refusal, variant_role,
 };
 use gglib_core::ports::{
-    GgufParserPort, HfClientPort, HfQuantInfo, QuantizationResolver, RepoSnapshot, Resolution,
-    ResolvedFile,
+    GgufParserPort, HfClientPort, HfFileInfo, HfQuantInfo, QuantizationResolver, RepoSnapshot,
+    Resolution, ResolvedFile,
 };
 
 /// Resolver that uses the `HuggingFace` client port.
@@ -85,10 +86,34 @@ pub(crate) async fn requested_variant<'a>(
     })
 }
 
+/// `file` of `repo` at `commit`, as a download fetches it, in `role` or
+/// as an image model's companion in `component`.
+///
+/// # Errors
+///
 /// The sentence a file chosen for a download is refused with when the Hub
 /// gives no SHA-256 for it: its bytes could not be checked.
-fn no_digest(path: &str, repo: &str) -> DownloadError {
-    DownloadError::resolution_failed(no_sha256_refusal(path, repo))
+fn resolved(
+    file: HfFileInfo,
+    role: GgufFileRole,
+    component: Option<ComponentRole>,
+    repo: &str,
+    commit: &str,
+) -> Result<ResolvedFile, DownloadError> {
+    let Some(sha256) = file.sha256 else {
+        return Err(DownloadError::resolution_failed(no_sha256_refusal(
+            &file.path, repo,
+        )));
+    };
+    Ok(ResolvedFile {
+        path: file.path,
+        role,
+        component,
+        size: file.size,
+        sha256,
+        repo: repo.to_owned(),
+        commit: commit.to_owned(),
+    })
 }
 
 impl HfQuantizationResolver {
@@ -172,42 +197,37 @@ impl QuantizationResolver for HfQuantizationResolver {
         } else {
             None
         };
-        let (image_family, companions) = image
-            .map_or((None, Vec::new()), |(family, companions)| {
-                (Some(family), companions)
-            });
-
-        if let Some(file) = group.files().find(|file| file.sha256.is_none()) {
-            return Err(no_digest(&file.path, repo_id));
-        }
-        if let Some(companion) = companions.iter().find(|c| c.file.sha256.is_none()) {
-            return Err(no_digest(&companion.file.path, &companion.repo));
-        }
+        let companions = image.map_or_else(Vec::new, |(_, companions)| companions);
 
         // Weights first, so the group's first file is always a weights file;
-        // then the projector, then the companions.
+        // then the projector, then the companions. Each is at the commit of
+        // the repository it is fetched from.
+        let own = |file: HfFileInfo, role| resolved(file, role, None, repo_id, &snapshot.commit);
         let weights = group
             .weights
             .into_iter()
-            .map(|file| ResolvedFile::with_size_and_oid(file.path, file.size, file.sha256));
+            .map(|file| own(file, GgufFileRole::Weights));
         let projector = group
             .projector
-            .map(|file| ResolvedFile::projector(file.path, file.size, file.sha256));
+            .map(|file| own(file, GgufFileRole::Projector));
         let companions = companions.into_iter().map(|companion| {
-            ResolvedFile::companion(
-                companion.role,
-                companion.repo,
-                companion.file.path,
-                companion.file.size,
-                companion.file.sha256,
+            resolved(
+                companion.file,
+                GgufFileRole::Weights,
+                Some(companion.role),
+                &companion.repo,
+                &companion.commit,
             )
         });
 
         Ok(Resolution {
             label: label.to_owned(),
-            files: weights.chain(projector).chain(companions).collect(),
+            files: weights
+                .chain(projector)
+                .chain(companions)
+                .collect::<Result<_, _>>()?,
             is_sharded,
-            image_family,
+            tags: snapshot.info.tags.clone(),
         })
     }
 

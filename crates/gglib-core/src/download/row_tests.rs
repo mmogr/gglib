@@ -59,25 +59,20 @@ fn a_downloading_row_reads_its_bytes_speed_and_time() {
 /// Once the bytes are in, the phase is the status, and the last speed and
 /// time remaining are dropped: nothing is transferring.
 #[test]
-fn a_finalizing_download_says_so_and_has_no_rate() {
+fn a_registering_download_says_so_and_has_no_rate() {
     let id = id();
-    for (phase, status) in [
-        (DownloadPhase::Finalizing, "Finalizing…"),
-        (DownloadPhase::Registering, "Registering…"),
-    ] {
-        let facts = RowFacts {
-            phase,
-            ..downloading(&id, 28 * GIB, Some(28 * GIB))
-        };
+    let facts = RowFacts {
+        phase: DownloadPhase::Registering,
+        ..downloading(&id, 28 * GIB, Some(28 * GIB))
+    };
 
-        let row = row(&facts);
+    let row = row(&facts);
 
-        assert_eq!(row.phase, phase);
-        assert_eq!(row.text.status, status);
-        assert_eq!((row.speed_bps, row.eta_seconds), (None, None));
-        assert_eq!((row.text.speed.as_str(), row.text.eta.as_str()), ("", ""));
-        assert_eq!(row.text.percent, "100.0%");
-    }
+    assert_eq!(row.phase, DownloadPhase::Registering);
+    assert_eq!(row.text.status, "Registering…");
+    assert_eq!((row.speed_bps, row.eta_seconds), (None, None));
+    assert_eq!((row.text.speed.as_str(), row.text.eta.as_str()), ("", ""));
+    assert_eq!(row.text.percent, "100.0%");
 }
 
 /// With no size there is no total, no percentage and no bar to fill: the
@@ -190,7 +185,7 @@ fn a_notice_stands_in_for_the_status_the_speed_and_the_time_remaining() {
 fn a_note_is_not_carried_once_the_bytes_are_in() {
     let id = id();
     let facts = RowFacts {
-        phase: DownloadPhase::Finalizing,
+        phase: DownloadPhase::Registering,
         notice: Some("no data for 30s, reconnecting (1 of 3)…"),
         ..downloading(&id, 6 * GIB, Some(6 * GIB))
     };

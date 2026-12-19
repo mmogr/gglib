@@ -4,9 +4,8 @@
 //! that abstract away infrastructure concerns.
 
 use async_trait::async_trait;
-use serde::{Deserialize, Serialize};
 
-use crate::domain::{ComponentRole, ImageFamily};
+use crate::domain::ComponentRole;
 use crate::download::{DownloadError, GgufFileRole};
 use crate::ports::huggingface::HfQuantInfo;
 
@@ -14,8 +13,9 @@ use crate::ports::huggingface::HfQuantInfo;
 // Resolution Types
 // ============================================================================
 
-/// Result of resolving the files of one variant: the download group.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Result of resolving the files of one variant: the download group, as the
+/// repositories held it when they were asked.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Resolution {
     /// The label of the variant resolved, as the repository's listing has it.
     pub label: String,
@@ -26,17 +26,16 @@ pub struct Resolution {
     /// Whether the weights are sharded (multi-part). A projector or a
     /// companion is not a shard.
     pub is_sharded: bool,
-    /// The image family the weights' head names, when they are an image
-    /// model's; `None` for a chat model and whenever the head was not read.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub image_family: Option<ImageFamily>,
+    /// The tags of the download's own repository, from the same answer as
+    /// its files.
+    pub tags: Vec<String>,
 }
 
 impl Resolution {
-    /// Get total size of every file, if all file sizes are known.
-    pub fn total_size(&self) -> Option<u64> {
-        let sizes: Option<Vec<u64>> = self.files.iter().map(|f| f.size).collect();
-        sizes.map(|s| s.iter().sum())
+    /// The size of every file together, the projector's and the
+    /// companions' included.
+    pub fn total_size(&self) -> u64 {
+        self.files.iter().map(|f| f.size).sum()
     }
 
     /// Get the number of files, the projector and companions included.
@@ -64,96 +63,105 @@ impl Resolution {
     pub fn projector(&self) -> Option<&ResolvedFile> {
         self.files.iter().find(|f| f.role.is_projector())
     }
+
+    /// The commit of the download's own repository the files were resolved
+    /// at: its first file's, which is a weights file. Empty for a resolution
+    /// of no files.
+    pub fn commit(&self) -> &str {
+        self.files.first().map_or("", |file| file.commit.as_str())
+    }
 }
 
-/// A single resolved file.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+/// A single resolved file: where it is on the Hub, at which commit, and the
+/// bytes it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedFile {
-    /// Path within the repository.
+    /// Path within its repository.
     pub path: String,
-    /// Size in bytes (if available from API).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub size: Option<u64>,
-    /// Git LFS OID (SHA256 hash from `HuggingFace` tree API).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub oid: Option<String>,
     /// What the file is: weights, or the projector fetched with them. A
     /// companion keeps the default and is told apart by `component`.
     pub role: GgufFileRole,
-    /// The repository the file is fetched from, when it is not the group's
-    /// own: an image model's companion. `None` for the group's own files.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub repo: Option<String>,
     /// The role the file plays for an image model, when it is one of its
     /// companions. A companion is neither weights nor a projector.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub component: Option<ComponentRole>,
+    /// Its size in bytes, as the Hub lists it.
+    pub size: u64,
+    /// Its SHA-256, as the Hub lists it: 64 lowercase hex characters.
+    pub sha256: String,
+    /// The repository it is fetched from: the download's own, or an image
+    /// model's companion's.
+    pub repo: String,
+    /// The commit of `repo` it is fetched at.
+    pub commit: String,
 }
 
 impl ResolvedFile {
-    /// Create a new resolved weights file.
-    pub fn new(path: impl Into<String>) -> Self {
-        Self {
-            path: path.into(),
-            size: None,
-            oid: None,
-            role: GgufFileRole::Weights,
-            repo: None,
-            component: None,
-        }
-    }
-
-    /// Create a new resolved weights file with size.
-    pub fn with_size(path: impl Into<String>, size: u64) -> Self {
-        Self {
-            size: Some(size),
-            ..Self::new(path)
-        }
-    }
-
-    /// Create a new resolved weights file with size and OID.
-    pub fn with_size_and_oid(path: impl Into<String>, size: u64, oid: Option<String>) -> Self {
-        Self {
-            oid,
-            ..Self::with_size(path, size)
-        }
-    }
-
-    /// Create a resolved projector file with size and OID.
-    pub fn projector(path: impl Into<String>, size: u64, oid: Option<String>) -> Self {
-        Self {
-            role: GgufFileRole::Projector,
-            ..Self::with_size_and_oid(path, size, oid)
-        }
-    }
-
-    /// Create a resolved companion: the file at `path` in `repo` that an
-    /// image model draws with in `component`.
-    pub fn companion(
-        component: ComponentRole,
-        repo: impl Into<String>,
-        path: impl Into<String>,
-        size: u64,
-        oid: Option<String>,
-    ) -> Self {
-        Self {
-            repo: Some(repo.into()),
-            component: Some(component),
-            ..Self::with_size_and_oid(path, size, oid)
-        }
-    }
-
     /// Whether this is one of the model's weights files: neither its
     /// projector, a sidecar, nor a companion.
     pub const fn is_weights(&self) -> bool {
         self.role.is_weights() && self.component.is_none()
     }
+}
 
-    /// The repository the file is fetched from: its own, or `group_repo`.
-    pub fn repo_or<'a>(&'a self, group_repo: &'a str) -> &'a str {
-        self.repo.as_deref().unwrap_or(group_repo)
+/// Files resolved without a Hub, for tests: each in [`STAND_IN_REPO`] at its
+/// commit, with a SHA-256 of its path.
+#[cfg(any(test, feature = "test-utils"))]
+impl ResolvedFile {
+    /// A weights file at `path` of `size` bytes.
+    #[must_use]
+    pub fn stand_in(path: impl Into<String>, size: u64) -> Self {
+        let path = path.into();
+        Self {
+            sha256: crate::ports::huggingface::fake_hub::stand_in_sha256(&path),
+            path,
+            role: GgufFileRole::Weights,
+            component: None,
+            size,
+            repo: STAND_IN_REPO.to_owned(),
+            commit: crate::ports::huggingface::fake_hub::commit_of(STAND_IN_REPO),
+        }
+    }
+
+    /// A projector at `path` of `size` bytes.
+    #[must_use]
+    pub fn stand_in_projector(path: impl Into<String>, size: u64) -> Self {
+        Self {
+            role: GgufFileRole::Projector,
+            ..Self::stand_in(path, size)
+        }
+    }
+
+    /// An image model's companion in `component`, at `path` of `size` bytes
+    /// in `repo`, at that repository's commit.
+    #[must_use]
+    pub fn stand_in_companion(
+        component: ComponentRole,
+        repo: &str,
+        path: impl Into<String>,
+        size: u64,
+    ) -> Self {
+        Self {
+            component: Some(component),
+            repo: repo.to_owned(),
+            commit: crate::ports::huggingface::fake_hub::commit_of(repo),
+            ..Self::stand_in(path, size)
+        }
+    }
+
+    /// This file in `repo`, at that repository's commit.
+    #[must_use]
+    pub fn in_repo(self, repo: &str) -> Self {
+        Self {
+            repo: repo.to_owned(),
+            commit: crate::ports::huggingface::fake_hub::commit_of(repo),
+            ..self
+        }
     }
 }
+
+/// The repository a stand-in file is in.
+#[cfg(any(test, feature = "test-utils"))]
+pub const STAND_IN_REPO: &str = "owner/stand-in-GGUF";
 
 // ============================================================================
 // Resolver Trait
@@ -197,50 +205,56 @@ pub trait QuantizationResolver: Send + Sync {
 mod tests {
     use super::*;
 
-    #[test]
-    fn test_resolution_methods() {
-        let resolution = Resolution {
-            label: "Q4_K_M".to_owned(),
-            files: vec![
-                ResolvedFile::with_size("model.gguf", 1000),
-                ResolvedFile::with_size("model-00001-of-00002.gguf", 500),
-            ],
-            is_sharded: true,
-            image_family: None,
-        };
-
-        assert_eq!(resolution.file_count(), 2);
-        assert_eq!(resolution.total_size(), Some(1500));
+    fn resolution(files: Vec<ResolvedFile>) -> Resolution {
+        Resolution {
+            label: "Q8_0".to_owned(),
+            files,
+            is_sharded: false,
+            tags: Vec::new(),
+        }
     }
 
     #[test]
-    fn test_resolved_file_creation() {
-        let file = ResolvedFile::new("test.gguf");
-        assert_eq!(file.path, "test.gguf");
-        assert_eq!(file.size, None);
+    fn test_resolution_methods() {
+        let resolution = resolution(vec![
+            ResolvedFile::stand_in("model-00001-of-00002.gguf", 1000),
+            ResolvedFile::stand_in("model-00002-of-00002.gguf", 500),
+        ]);
 
-        let file_with_size = ResolvedFile::with_size("test.gguf", 1024);
-        assert_eq!(file_with_size.size, Some(1024));
-        assert_eq!(file_with_size.role, GgufFileRole::Weights);
+        assert_eq!(resolution.file_count(), 2);
+        assert_eq!(resolution.total_size(), 1500);
+    }
+
+    /// The commit a resolution names is its own repository's, which its
+    /// first file is in, though a companion's is another.
+    #[test]
+    fn a_resolution_is_at_its_first_files_commit() {
+        let resolution = resolution(vec![
+            ResolvedFile::stand_in("flux1-schnell-q8_0.gguf", 1000),
+            ResolvedFile::stand_in_companion(
+                ComponentRole::Vae,
+                "unsloth/FLUX.1-schnell",
+                "ae.safetensors",
+                300,
+            ),
+        ]);
+
+        assert_eq!(resolution.commit(), resolution.files[0].commit);
+        assert_ne!(resolution.commit(), resolution.files[1].commit);
     }
 
     /// Shards are counted among the weights; sizes and the file count cover
     /// the projector too.
     #[test]
     fn a_projector_is_a_file_of_the_group_and_not_a_shard() {
-        let resolution = Resolution {
-            label: "Q8_0".to_owned(),
-            files: vec![
-                ResolvedFile::with_size("model-Q8_0.gguf", 1000),
-                ResolvedFile::projector("mmproj-F16.gguf", 300, None),
-            ],
-            is_sharded: false,
-            image_family: None,
-        };
+        let resolution = resolution(vec![
+            ResolvedFile::stand_in("model-Q8_0.gguf", 1000),
+            ResolvedFile::stand_in_projector("mmproj-F16.gguf", 300),
+        ]);
 
         assert_eq!(resolution.shard_count(), 1);
         assert_eq!(resolution.file_count(), 2);
-        assert_eq!(resolution.total_size(), Some(1300));
+        assert_eq!(resolution.total_size(), 1300);
         assert_eq!(
             resolution
                 .weights()
@@ -258,48 +272,30 @@ mod tests {
     /// neither a shard of the weights nor the projector.
     #[test]
     fn a_companion_is_a_file_of_the_group_and_not_a_shard() {
-        let resolution = Resolution {
-            label: "Q8_0".to_owned(),
-            files: vec![
-                ResolvedFile::with_size("flux1-schnell-q8_0.gguf", 1000),
-                ResolvedFile::companion(
-                    ComponentRole::Vae,
-                    "unsloth/FLUX.1-schnell",
-                    "ae.safetensors",
-                    300,
-                    None,
-                ),
-            ],
-            is_sharded: false,
-            image_family: Some(ImageFamily::Flux1),
-        };
+        let resolution = resolution(vec![
+            ResolvedFile::stand_in("flux1-schnell-q8_0.gguf", 1000),
+            ResolvedFile::stand_in_companion(
+                ComponentRole::Vae,
+                "unsloth/FLUX.1-schnell",
+                "ae.safetensors",
+                300,
+            ),
+        ]);
 
         assert_eq!(resolution.shard_count(), 1);
         assert_eq!(resolution.file_count(), 2);
-        assert_eq!(resolution.total_size(), Some(1300));
+        assert_eq!(resolution.total_size(), 1300);
         assert_eq!(resolution.projector(), None);
         let companions: Vec<_> = resolution.components().collect();
         assert_eq!(companions.len(), 1);
         assert_eq!(companions[0].component, Some(ComponentRole::Vae));
-        assert_eq!(
-            companions[0].repo_or("leejet/FLUX.1-schnell-gguf"),
-            "unsloth/FLUX.1-schnell"
-        );
+        assert_eq!(companions[0].repo, "unsloth/FLUX.1-schnell");
         assert!(!companions[0].is_weights());
-        assert_eq!(
-            resolution.files[0].repo_or("leejet/FLUX.1-schnell-gguf"),
-            "leejet/FLUX.1-schnell-gguf"
-        );
     }
 
     #[test]
     fn a_group_without_a_projector_has_none() {
-        let resolution = Resolution {
-            label: "Q8_0".to_owned(),
-            files: vec![ResolvedFile::with_size("model-Q8_0.gguf", 1000)],
-            is_sharded: false,
-            image_family: None,
-        };
+        let resolution = resolution(vec![ResolvedFile::stand_in("model-Q8_0.gguf", 1000)]);
 
         assert_eq!(resolution.projector(), None);
         assert_eq!(resolution.shard_count(), 1);

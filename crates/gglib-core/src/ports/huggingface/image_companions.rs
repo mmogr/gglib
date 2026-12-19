@@ -24,6 +24,8 @@ pub struct Companion {
     pub role: ComponentRole,
     /// The repository it is fetched from.
     pub repo: String,
+    /// The commit of that repository it was found at.
+    pub commit: String,
     /// The file there, with its size and SHA-256.
     pub file: HfFileInfo,
 }
@@ -90,8 +92,10 @@ pub async fn image_family_of(
 }
 
 /// The companions `family`'s recipe draws with, each found in its
-/// repository's snapshot so its size and SHA-256 are known. Each repository
-/// is asked for once, however many companions it holds.
+/// repository's snapshot.
+///
+/// So each one's size, SHA-256 and commit are known. Each repository is
+/// asked for once, however many companions it holds.
 ///
 /// # Errors
 ///
@@ -124,6 +128,7 @@ pub async fn companions_of(
         companions.push(Companion {
             role: spec.role,
             repo: spec.repo.to_owned(),
+            commit: snapshots[at].1.commit.clone(),
             file,
         });
     }

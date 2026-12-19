@@ -12,6 +12,7 @@ use super::*;
 use crate::domain::image_family_goldens::Golden;
 use crate::domain::{ComponentRole, ImageFamily, Model, ModelComponent, ModelFile, NewModel};
 use crate::paths::canonical_model_path;
+use crate::ports::huggingface::fake_hub::stand_in_sha256;
 use crate::ports::{
     GgufCapabilities, GgufMetadata, GgufParseError, HeadMetadata, ResolvedFile, TensorTable,
 };
@@ -149,9 +150,8 @@ fn flux_download(models: &Path, vae: Golden) -> CompletedDownload {
             ),
         ),
     ];
-    let entry = |role, repo: &str, path: &str| {
-        ResolvedFile::companion(role, repo, path, 10, Some(format!("oid-{path}")))
-    };
+    let entry =
+        |role, repo: &str, path: &str| ResolvedFile::stand_in_companion(role, repo, path, 10);
     CompletedDownload {
         all_paths: std::iter::once(weights.clone())
             .chain(components.iter().map(|(_, path)| path.clone()))
@@ -166,7 +166,7 @@ fn flux_download(models: &Path, vae: Golden) -> CompletedDownload {
         file_paths: None,
         hf_tags: vec![],
         hf_file_entries: vec![
-            ResolvedFile::with_size_and_oid("flux1-schnell-q8_0.gguf", 7, Some("w".to_owned())),
+            ResolvedFile::stand_in("flux1-schnell-q8_0.gguf", 7),
             entry(
                 ComponentRole::Vae,
                 "unsloth/FLUX.1-schnell",
@@ -234,7 +234,7 @@ async fn a_downloads_companions_are_linked_and_recorded_by_their_absolute_paths(
     let mut rows = vec![(
         "flux1-schnell-q8_0.gguf".to_owned(),
         0,
-        Some("w".to_owned()),
+        Some(stand_in_sha256("flux1-schnell-q8_0.gguf")),
     )];
     for (index, (link, name)) in expected
         .iter()
@@ -250,7 +250,7 @@ async fn a_downloads_companions_are_linked_and_recorded_by_their_absolute_paths(
         rows.push((
             path,
             i32::try_from(index + 1).unwrap(),
-            Some(format!("oid-{name}")),
+            Some(stand_in_sha256(name)),
         ));
     }
     assert_eq!(registered.rows, rows);

@@ -231,7 +231,7 @@ impl ModelRegistrarPort for ModelRegistrar {
 }
 
 impl ModelRegistrar {
-    /// One `model_files` record, with its OID, per file of `download`, for
+    /// One `model_files` record, with its SHA-256, per file of `download`, for
     /// `registered`, when the registrar keeps them. A record that cannot be
     /// written is logged and passed over.
     async fn record_files(&self, download: &CompletedDownload, registered: &Model) {
@@ -242,16 +242,13 @@ impl ModelRegistrar {
             let Some(file_path) = model_file_path(download, registered, file_entry) else {
                 continue;
             };
-            let Some(size) = file_entry.size else {
-                continue;
-            };
             #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
             let model_file = NewModelFile::new(
                 registered.id,
                 file_path,
                 file_index as i32,
-                size as i64,
-                file_entry.oid.clone(),
+                file_entry.size as i64,
+                Some(file_entry.sha256.clone()),
             );
             if let Err(e) = repo.insert(&model_file).await {
                 // Soft fail - log but don't propagate error

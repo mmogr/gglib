@@ -27,7 +27,7 @@ pub(super) fn add(
 ) -> u32 {
     let id = id(model);
     let files: Vec<_> = (0..files)
-        .map(|n| ResolvedFile::with_size(format!("{model}-{n}.gguf"), 100))
+        .map(|n| ResolvedFile::stand_in(format!("{model}-{n}.gguf"), 100))
         .collect();
     queue
         .queue_sharded(&id, &key(&id), &files, running)
@@ -62,9 +62,9 @@ fn start(queue: &mut DownloadQueue) -> Running {
 fn add_with_projector(queue: &mut DownloadQueue, model: &str, shards: usize) {
     let id = id(model);
     let mut files: Vec<_> = (0..shards)
-        .map(|n| ResolvedFile::with_size(format!("{model}-{n}.gguf"), 100))
+        .map(|n| ResolvedFile::stand_in(format!("{model}-{n}.gguf"), 100))
         .collect();
-    files.push(ResolvedFile::projector("mmproj-F16.gguf", 50, None));
+    files.push(ResolvedFile::stand_in_projector("mmproj-F16.gguf", 50));
     queue.queue_sharded(&id, &key(&id), &files, None).unwrap();
 }
 

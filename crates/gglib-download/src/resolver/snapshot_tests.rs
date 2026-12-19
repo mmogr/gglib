@@ -36,7 +36,7 @@ async fn a_resolve_asks_for_the_repository_once() {
 
     assert_eq!(resolution.label, "Q4_K_M");
     assert_eq!(
-        resolution.projector().and_then(|p| p.oid.as_deref()),
+        resolution.projector().map(|p| p.sha256.as_str()),
         Some(stand_in_sha256("mmproj-F16.gguf").as_str()),
         "the projector comes with its SHA-256"
     );

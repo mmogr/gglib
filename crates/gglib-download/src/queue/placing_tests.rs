@@ -36,7 +36,7 @@ fn capacity_counts_waiting_downloads() {
     let refused = queue.queue_sharded(
         &eleventh,
         &key(&eleventh),
-        &[ResolvedFile::new("f.gguf")],
+        &[ResolvedFile::stand_in("f.gguf", 1)],
         None,
     );
 
@@ -61,7 +61,7 @@ fn the_running_downloads_files_take_no_place() {
     let refused = queue.queue_sharded(
         &full,
         &key(&full),
-        &[ResolvedFile::new("f.gguf")],
+        &[ResolvedFile::stand_in("f.gguf", 1)],
         Some(&running),
     );
     assert!(matches!(refused, Err(DownloadError::QueueFull { .. })));

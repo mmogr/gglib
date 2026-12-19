@@ -121,6 +121,11 @@ impl TestServer {
         self.resolve_url_at("main")
     }
 
+    /// `http://127.0.0.1:<port>`: the root a Hub's addresses are under.
+    pub(crate) fn root(&self) -> &str {
+        &self.base_url
+    }
+
     /// The file's address as the Hub gives it at `revision`.
     pub(crate) fn resolve_url_at(&self, revision: &str) -> String {
         format!("{}/owner/repo/resolve/{revision}/model.gguf", self.base_url)

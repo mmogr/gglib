@@ -22,8 +22,8 @@ fn id() -> DownloadId {
 /// Weights of 1000 bytes and a projector of 300.
 fn weights_and_projector() -> Vec<ResolvedFile> {
     vec![
-        ResolvedFile::with_size("zeta.Q8_0.gguf", 1_000),
-        ResolvedFile::projector("mmproj-F16.gguf", 300, None),
+        ResolvedFile::stand_in("zeta.Q8_0.gguf", 1_000),
+        ResolvedFile::stand_in_projector("mmproj-F16.gguf", 300),
     ]
 }
 
