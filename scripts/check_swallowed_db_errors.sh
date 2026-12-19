@@ -23,9 +23,8 @@
 # evidence.
 #
 # The database is the one v1 surface that lives on the user's disk. Tolerating
-# a specific error is fine, and this repo already has the pattern for it:
-# `setup.rs::is_unique_violation` absorbs exactly one code and propagates the
-# rest. What is banned is tolerating all of them by writing none of them down.
+# a specific error is fine: match the one code and propagate the rest. What
+# is banned is tolerating all of them by writing none of them down.
 #
 # ── What counts as a discard ─────────────────────────────────────────────────
 #
@@ -43,8 +42,8 @@
 # Form A is cleared by `?`, `.unwrap()` or `.expect(` in the same statement,
 # because then the binding is discarding the *row* and not the error. That is
 # what `let _: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM models") … .await
-# .unwrap();` does in setup.rs's own tests: the query is run for its failure
-# mode, and a failure panics.
+# .unwrap();` does in a test: the query is run for its failure mode, and a
+# failure panics.
 #
 # ── Known limits, stated rather than implied ─────────────────────────────────
 #
@@ -285,10 +284,9 @@ tolerate a locked database, a full disk and a missing table on the same terms.
 #796 shipped that way: an ALTER failed with `no such table`, said nothing, and
 left every fresh install without the column.
 
-Propagate it with `?`, or absorb exactly one error by name the way
-`setup.rs::is_unique_violation` does. If the point was "do this only if it is
-not already done", ask the database its shape first — `add_column_if_missing`
-in setup.rs reads `PRAGMA table_info` and then runs the ALTER with `?`.
+Propagate it with `?`, or absorb exactly one error by name, matching its
+code. If the point was "do this only if it is not already done", ask the
+database first, then run the statement with `?`.
 MSG
   exit 1
 fi

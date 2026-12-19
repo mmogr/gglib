@@ -72,9 +72,9 @@ pub fn leaves_nothing_behind(command: Option<&Commands>) -> bool {
 /// `config path-entry`, and `daemon stop` without `--remote`. Each other
 /// command is handed back for [`dispatch`].
 ///
-/// Opening the library creates it on a fresh data folder, upgrades an older
-/// one and refuses a newer one, and none of these reads it, so they answer
-/// with no library and with one this build refuses. `config paths` is what
+/// Opening the library creates it on a fresh data folder and refuses one of
+/// any other generation, and none of these reads it, so they answer with no
+/// library and with one this build refuses. `config paths` is what
 /// `docs/compatibility.md` tells the owner of such a library to run, and
 /// `config path-entry` and `daemon stop` are run by the Windows installer,
 /// which must leave nothing behind (see [`leaves_nothing_behind`]).

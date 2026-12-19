@@ -75,7 +75,7 @@ async fn storing_an_image_again_moves_when_it_was_last_stored_to_now() {
 
     store.put(&info, b"one image").await.unwrap();
 
-    let swept = crate::setup::sweep_unlinked_attachments(&store.pool).await;
+    let swept = crate::daemon_startup::sweep_unlinked_attachments(&store.pool).await;
     assert_eq!(swept.unwrap(), 0);
     assert_eq!(store.info(&info.id).await.unwrap(), Some(info));
 }

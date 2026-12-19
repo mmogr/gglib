@@ -1,11 +1,14 @@
-//! The newest library another gglib opens, as a schema generation, for
-//! [`hand_over`](crate::hand_over).
+//! The library generation another gglib opens, for
+//! [`hand_over`](crate::hand_over), which hands a command only to a copy
+//! that opens exactly the library's generation. Nothing is upgraded: a copy
+//! opens one generation.
 //!
 //! `config paths` says it, on its `schema_generation` line, and has
 //! answered without opening the library since 0.36.0. A copy older than
-//! 0.38.0 is not asked: it opens nothing past generation 10, and the line is
-//! only needed from 11 on. A copy from 0.38.0 on that prints no such line
-//! was built before the line was added, when the generation was 11.
+//! 0.38.0 is not asked, since its `config paths` opens the library: it opens
+//! nothing past generation 10, which is taken as its answer. A copy from
+//! 0.38.0 on that prints no such line was built before the line was added,
+//! when the generation was 11.
 
 use gglib_core::utils::process::bounded::run_bounded;
 use gglib_core::utils::process::cmd;
@@ -17,15 +20,16 @@ use std::time::Duration;
 /// so one copy that hangs must not use this wait up.
 pub(crate) const GENERATION_WAIT: Duration = Duration::from_secs(6);
 
-/// The newest generation a copy older than 0.38.0 can open.
+/// What a copy older than 0.38.0 is taken to open: no library newer than
+/// this, so never a library this build refuses as newer.
 const BEFORE_0_38: i64 = 10;
 
 /// The generation of every copy from 0.38.0 until `config paths` said it.
 const BEFORE_THE_LINE: i64 = 11;
 
-/// The newest generation the copy at `bin`, of `version`, opens: for one
-/// older than 0.38.0, [`BEFORE_0_38`], which is the most it can open;
-/// for any other, what its `config paths` says within `wait`. A version
+/// The generation the copy at `bin`, of `version`, opens: for one older
+/// than 0.38.0, [`BEFORE_0_38`], the most it can open; for any other, what
+/// its `config paths` says within `wait`. A version
 /// that does not read as one, and a copy that fails, hangs or says
 /// something else, has none.
 pub(crate) fn read_generation(bin: &Path, version: &str, wait: Duration) -> Option<i64> {

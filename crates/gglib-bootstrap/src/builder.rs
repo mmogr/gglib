@@ -11,7 +11,7 @@ use gglib_core::ports::{
 };
 use gglib_core::services::AppCore;
 use gglib_core::{ModelRegistrar, hf_token};
-use gglib_db::{CoreFactory, setup_database_upgrading};
+use gglib_db::{CoreFactory, setup_database};
 use gglib_download::{DownloadManagerDeps, build_download_manager};
 // GGUF_BOOTSTRAP_EXCEPTION: Parser injected at composition root only
 use gglib_gguf::GgufParser;
@@ -106,8 +106,9 @@ impl CoreBootstrap {
     ///
     /// # Errors
     ///
-    /// Returns an error if the database cannot be opened, the schema
-    /// migration fails, or any infrastructure component cannot be
+    /// Returns an error if the database cannot be opened, as when another
+    /// generation of gglib wrote it (`gglib_db::NewerLibrary`,
+    /// `gglib_db::OlderLibrary`), or any infrastructure component cannot be
     /// initialized.
     pub async fn build(
         config: BootstrapConfig,
@@ -158,13 +159,12 @@ impl CoreBootstrap {
         hf_client: Arc<dyn HfClientPort>,
         emitter: Arc<dyn AppEventEmitter>,
     ) -> Result<BuiltCore> {
-        // The GGUF parser, shared: the database's own setup reads headers
-        // with it, as do the model registrar, the download manager's head
-        // read of an image model's weights, capability detection, and what
-        // verification reads each of a model's files to be.
+        let pool = setup_database(&config.db_path).await?;
+        // The GGUF parser, shared: the model registrar reads headers with it,
+        // as do the download manager's head read of an image model's
+        // weights, capability detection, and what verification reads each of
+        // a model's files to be.
         let gguf_parser: Arc<dyn GgufParserPort> = Arc::new(GgufParser::new());
-        let (pool, upgraded_from) =
-            setup_database_upgrading(&config.db_path, gguf_parser.as_ref()).await?;
 
         let Holders {
             client_config: _,
@@ -186,7 +186,7 @@ impl CoreBootstrap {
                 download_config.max_queue_size
             ),
         }
-        let mut built = wire(
+        let built = wire(
             pool,
             repos,
             hf_client,
@@ -195,8 +195,6 @@ impl CoreBootstrap {
             core,
             emitter,
         );
-        built.upgraded_from = upgraded_from;
-
         tracing::debug!(
             db_path = %config.db_path.display(),
             "CoreBootstrap: infrastructure wired successfully"
@@ -262,7 +260,6 @@ fn wire(
         gguf_parser,
         repos,
         pool,
-        upgraded_from: None,
     }
 }
 

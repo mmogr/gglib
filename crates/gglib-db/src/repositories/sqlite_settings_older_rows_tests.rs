@@ -9,9 +9,8 @@ use super::*;
 /// is why no migration is needed for the new columns.
 #[tokio::test]
 async fn test_load_tolerates_rows_written_before_new_fields_existed() {
-    let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+    let pool = crate::setup_test_database().await.unwrap();
     let repo = SqliteSettingsRepository::new(pool.clone());
-    repo.ensure_table().await.unwrap();
 
     // Simulate a pre-existing DB: only an old key is present.
     sqlx::query(
@@ -32,9 +31,8 @@ async fn test_load_tolerates_rows_written_before_new_fields_existed() {
 /// still loads every other setting: the old rows are ignored.
 #[tokio::test]
 async fn the_rows_of_the_deleted_temperature_cap_are_ignored() {
-    let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+    let pool = crate::setup_test_database().await.unwrap();
     let repo = SqliteSettingsRepository::new(pool.clone());
-    repo.ensure_table().await.unwrap();
     for (key, value) in [
         ("agentic_sampling", "false"),
         ("tool_call_floor", "true"),
@@ -70,9 +68,8 @@ async fn a_serve_row_an_older_build_wrote_still_reads() {
         r#"{"allowMcp":true,"relay":null,"discovery":true}"#,
         r#"{"mcpServers":["tavily"],"relay":null,"discovery":true}"#,
     ] {
-        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        let pool = crate::setup_test_database().await.unwrap();
         let repo = SqliteSettingsRepository::new(pool.clone());
-        repo.ensure_table().await.unwrap();
         sqlx::query(
             "INSERT INTO settings_kv (key, value, updated_at) VALUES ('remote_serve', ?, '')",
         )

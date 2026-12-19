@@ -194,9 +194,10 @@ pub(crate) fn row_to_model(row: &sqlx::sqlite::SqliteRow) -> Result<Model, Repos
 ///
 /// `stored` is whatever is actually in the `defaults_origin` column,
 /// unparsed. When it names a known origin, that's the answer. Otherwise the
-/// defaults are a person's: gglib labels everything it writes itself, and the
-/// one recipe it once wrote unlabelled was cleared from every row by
-/// `setup_recipes.rs` (ADR 0022).
+/// defaults are a person's, as `ModelSamplingContext::model_rungs` ranks
+/// defaults with no origin: gglib labels everything it writes itself, but a
+/// `Model` may carry defaults with no origin, and the repository stores what
+/// it carries.
 ///
 /// Always `None` when there is no `inference_defaults` to have an origin at
 /// all, regardless of what the column says — a stale/orphaned value there

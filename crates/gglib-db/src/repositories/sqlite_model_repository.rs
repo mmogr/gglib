@@ -36,19 +36,11 @@ use super::row_mappers::{
 /// identical. Hashing the string would move the key of *every* local row
 /// already in a user's library.
 ///
-/// A row registered under a non-canonical spelling before [#850] does move:
-/// `setup::backfill_local_model_keys` re-keys it from its resolved
-/// `file_path` on open. A library a Windows build wrote before generation 11
-/// is refused before that, since it stored every path in the verbatim form
-/// (`setup_generation.rs`).
-///
 /// `canonical_path` is the already-resolved string the caller is about to bind
 /// to `file_path`, passed in rather than recomputed. Resolving is a blocking
 /// syscall and this runs inside an async `insert`; taking it as an argument
 /// also makes it impossible for the key and the column to be derived from two
 /// different resolutions of the same path.
-///
-/// [#850]: https://github.com/mmogr/gglib/pull/850
 fn compute_model_key(model: &NewModel, canonical_path: &str) -> String {
     match (&model.hf_repo_id, &model.hf_commit_sha, &model.hf_filename) {
         (Some(repo), Some(sha), Some(filename)) => {
@@ -60,11 +52,7 @@ fn compute_model_key(model: &NewModel, canonical_path: &str) -> String {
 }
 
 /// The `local:` key for an already-canonical path string.
-///
-/// Split out so the startup backfill in `setup.rs` can recompute a stored
-/// row's key from its `file_path` column using exactly this function, rather
-/// than a second copy of the rule that could drift from it.
-pub(crate) fn local_model_key_for(canonical_path: &str) -> String {
+fn local_model_key_for(canonical_path: &str) -> String {
     use std::collections::hash_map::DefaultHasher;
     use std::hash::{Hash, Hasher};
     let mut hasher = DefaultHasher::new();
@@ -606,13 +594,11 @@ mod tests {
         assert_eq!(found.id, inserted.id);
     }
 
-    /// **Upgrade safety.** The key a previous build computed for an
-    /// already-canonical path must not move.
-    ///
-    /// Nothing re-keys a library whose `user_version` is stamped. If this
-    /// value shifts, every local row in such a library becomes unreachable by
-    /// `ON CONFLICT(model_key)` and the next registration of that file
-    /// silently appends a second row.
+    /// The key a previous build computed for an already-canonical path must
+    /// not move: a library outlives the build that made it, and nothing
+    /// re-keys its rows. If this value shifts, every local row in such a
+    /// library becomes unreachable by `ON CONFLICT(model_key)` and the next
+    /// registration of that file silently appends a second row.
     ///
     /// The expectation is recomputed by hashing the `PathBuf` rather than
     /// hardcoded, because `DefaultHasher`'s output is explicitly not

@@ -14,7 +14,7 @@ use super::*;
 async fn the_wired_core_keeps_the_download_managers_gate() {
     let dir = tempfile::tempdir().unwrap();
     let gguf_parser: Arc<dyn GgufParserPort> = Arc::new(RoleParser);
-    let pool = gglib_db::setup_database(&dir.path().join("gglib.db"), gguf_parser.as_ref())
+    let pool = gglib_db::setup_database(&dir.path().join("gglib.db"))
         .await
         .unwrap();
     let config = BootstrapConfig::for_db(dir.path().join("gglib.db"));
@@ -45,7 +45,7 @@ async fn the_wired_core_keeps_the_download_managers_gate() {
 async fn a_queue_the_hubs_limit_refuses_is_the_limit_and_queues_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let gguf_parser: Arc<dyn GgufParserPort> = Arc::new(RoleParser);
-    let pool = gglib_db::setup_database(&dir.path().join("gglib.db"), gguf_parser.as_ref())
+    let pool = gglib_db::setup_database(&dir.path().join("gglib.db"))
         .await
         .unwrap();
     let hub = FakeHub {
