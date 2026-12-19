@@ -61,8 +61,10 @@ async fn example() {
     };
     let response = client.search(&options).await.unwrap();
 
-    // List available quantizations
-    let quantizations = client.list_quantizations("TheBloke/Llama-2-7B-GGUF").await.unwrap();
+    // What a repository holds, in one request: its commit and every file
+    // with its size and SHA-256, and its variants grouped from them
+    let snapshot = client.snapshot("TheBloke/Llama-2-7B-GGUF").await.unwrap();
+    let variants = snapshot.variants();
 }
 ```
 

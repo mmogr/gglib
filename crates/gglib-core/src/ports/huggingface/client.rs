@@ -2,7 +2,7 @@
 
 use super::error::HfPortResult;
 use super::snapshot::RepoSnapshot;
-use super::types::{HfFileInfo, HfQuantInfo, HfRepoInfo, HfSearchOptions, HfSearchResult};
+use super::types::{HfSearchOptions, HfSearchResult};
 use async_trait::async_trait;
 
 /// How much of a weights file's head is read to learn what it is before it
@@ -53,47 +53,6 @@ pub trait HfClientPort: Send + Sync {
     /// commit as [`super::HfPortError::InvalidResponse`].
     async fn snapshot(&self, model_id: &str) -> HfPortResult<RepoSnapshot>;
 
-    /// List available quantizations for a model.
-    ///
-    /// A quantization is made of weights files alone: a projector in the
-    /// repository is neither a quantization nor a shard of one.
-    ///
-    /// # Arguments
-    ///
-    /// * `model_id` - Full model ID (e.g., `TheBloke/Llama-2-7B-GGUF`)
-    async fn list_quantizations(&self, model_id: &str) -> HfPortResult<Vec<HfQuantInfo>>;
-
-    /// List all GGUF files in a model repository.
-    ///
-    /// # Arguments
-    ///
-    /// * `model_id` - Full model ID
-    async fn list_gguf_files(&self, model_id: &str) -> HfPortResult<Vec<HfFileInfo>>;
-
-    /// Get the weights files for a specific quantization.
-    ///
-    /// Returns file information including OIDs for all files in the quantization,
-    /// sorted for correct shard ordering.
-    ///
-    /// # Arguments
-    ///
-    /// * `model_id` - Full model ID
-    /// * `quantization` - Quantization name (e.g., `Q4_K_M`)
-    async fn get_quantization_files(
-        &self,
-        model_id: &str,
-        quantization: &str,
-    ) -> HfPortResult<Vec<HfFileInfo>>;
-
-    /// Get the current commit SHA for a model.
-    ///
-    /// Used for version tracking and update detection. Fails when the Hub
-    /// names no commit.
-    async fn get_commit_sha(&self, model_id: &str) -> HfPortResult<String>;
-
-    /// Get detailed information about a model.
-    async fn get_model_info(&self, model_id: &str) -> HfPortResult<HfRepoInfo>;
-
     /// Read the first bytes of the file at `path` in repository `model_id`,
     /// at most `max_bytes` of them.
     ///
@@ -128,13 +87,6 @@ pub trait HfClientPort: Send + Sync {
     fn file_url(&self, model_id: &str, path: &str, revision: &str) -> String {
         hub_file_url(model_id, path, revision)
     }
-
-    /// The file at `path` in repository `model_id`, with its size and LFS
-    /// OID, or `None` when the repository holds no file there.
-    ///
-    /// One file looked up by its path, for a file that is not a quantization
-    /// of the repository, such as an image model's VAE or text encoder.
-    async fn file_at(&self, model_id: &str, path: &str) -> HfPortResult<Option<HfFileInfo>>;
 
     /// Fetch a repository's `generation_config.json`, if it has one.
     ///

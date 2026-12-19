@@ -16,7 +16,7 @@ impl<B: HttpBackend> HfClient<B> {
     pub(crate) async fn snapshot(&self, repo: &HfRepoRef) -> HfResult<RepoSnapshot> {
         let url = build_snapshot_url(&self.config, repo);
         let json: serde_json::Value = self.backend.get_json(&url).await?;
-        snapshot_from_json(&json)
+        snapshot_from_json(&json, &repo.id())
     }
 }
 

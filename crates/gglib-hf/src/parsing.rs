@@ -5,9 +5,8 @@
 
 use crate::error::{HfError, HfResult};
 use crate::kind::keeps;
-use crate::models::{HfEntryType, HfFileEntry};
 use gglib_core::ports::huggingface::{
-    HfFileInfo, HfModelKind, HfQuantInfo, HfRepoInfo, RepoSnapshot, largest_weights, match_variant,
+    HfFileInfo, HfModelKind, HfQuantInfo, HfRepoInfo, RepoSnapshot, largest_weights,
     names_contradict, sized_parameters_b, variants_of,
 };
 use gglib_core::repo_short_name;
@@ -39,19 +38,19 @@ pub(crate) fn repo_info_from_json(json: &Value) -> Option<HfRepoInfo> {
 ///
 /// # Errors
 ///
-/// [`HfError::InvalidResponse`] when the answer names no ID, or no commit
-/// as a non-empty string: no branch name stands in for the commit.
-pub(crate) fn snapshot_from_json(json: &Value) -> HfResult<RepoSnapshot> {
-    let info = repo_info_from_json(json).ok_or_else(|| HfError::InvalidResponse {
-        message: "the model info names no id".to_owned(),
-    })?;
+/// [`HfError::InvalidResponse`], naming `asked` (the repository the answer
+/// was asked for), when the answer names no ID, or no commit as a non-empty
+/// string: no branch name stands in for the commit.
+pub(crate) fn snapshot_from_json(json: &Value, asked: &str) -> HfResult<RepoSnapshot> {
+    let invalid = |what: &str| HfError::InvalidResponse {
+        message: format!("the model info for {asked} names no {what}"),
+    };
+    let info = repo_info_from_json(json).ok_or_else(|| invalid("id"))?;
     let commit = json
         .get("sha")
         .and_then(Value::as_str)
         .filter(|sha| !sha.is_empty())
-        .ok_or_else(|| HfError::InvalidResponse {
-            message: format!("the model info for {} names no commit sha", info.model_id),
-        })?
+        .ok_or_else(|| invalid("commit sha"))?
         .to_owned();
     let files = json
         .get("siblings")
@@ -221,79 +220,6 @@ fn holds_a_gguf_file(hit: &Value) -> bool {
         })
 }
 
-// ============================================================================
-// Tree Entry Parsing
-// ============================================================================
-
-/// Parse a tree/file listing response into `HfFileEntry` items.
-pub(crate) fn parse_tree_entries(json: &Value) -> HfResult<Vec<HfFileEntry>> {
-    let array = json.as_array().ok_or_else(|| HfError::InvalidResponse {
-        message: "Expected array for tree response".to_string(),
-    })?;
-
-    let entries = array
-        .iter()
-        .filter_map(|item| {
-            let path = item.get("path").and_then(|v| v.as_str())?.to_string();
-            let entry_type = match item.get("type").and_then(|v| v.as_str()) {
-                Some("directory") => HfEntryType::Directory,
-                _ => HfEntryType::File,
-            };
-            let size = item
-                .get("size")
-                .and_then(serde_json::Value::as_u64)
-                .unwrap_or(0);
-            // Prefer lfs.oid (SHA256 of file content) over top-level oid (Git SHA-1).
-            // The top-level oid is a Git object hash and cannot be used for file verification.
-            let oid = item
-                .get("lfs")
-                .and_then(|lfs| lfs.get("oid"))
-                .and_then(|v| v.as_str())
-                .or_else(|| item.get("oid").and_then(|v| v.as_str()))
-                .map(ToString::to_string);
-
-            Some(HfFileEntry {
-                path,
-                entry_type,
-                size,
-                oid,
-            })
-        })
-        .collect();
-
-    Ok(entries)
-}
-
-// ============================================================================
-// Variants
-// ============================================================================
-
-/// The repository's variants among `files`: its GGUF files grouped into
-/// shard sets and labelled as [`variants_of`] does. No header is read.
-pub(crate) fn variants(files: &[HfFileEntry]) -> Vec<HfQuantInfo> {
-    variants_of(
-        files
-            .iter()
-            .filter(|file| file.is_gguf())
-            .map(|file| (file.path.as_str(), file.size)),
-    )
-}
-
-/// The files, in shard order, of the variant among `files` that `label`
-/// names as [`match_variant`] reads a request; `None` when it names no single
-/// one.
-pub(crate) fn variant_files(files: &[HfFileEntry], label: &str) -> Option<Vec<HfFileEntry>> {
-    let variants = variants(files);
-    let variant = match_variant(&variants, label).ok()?;
-    Some(
-        variant
-            .file_paths
-            .iter()
-            .filter_map(|path| files.iter().find(|file| &file.path == path).cloned())
-            .collect(),
-    )
-}
-
 #[cfg(test)]
 #[path = "summary_tests.rs"]
 pub(crate) mod summary_tests;
@@ -305,37 +231,3 @@ mod variants_tests;
 #[cfg(test)]
 #[path = "snapshot_tests.rs"]
 mod snapshot_tests;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn test_parse_tree_entries_mixed() {
-        let json = json!([
-            {"path": "README.md", "type": "file", "size": 1000},
-            {"path": "model.Q4_K_M.gguf", "type": "file", "size": 4_000_000_000_u64},
-            {"path": "subdir", "type": "directory", "size": 0}
-        ]);
-
-        let entries = parse_tree_entries(&json).unwrap();
-        assert_eq!(entries.len(), 3);
-
-        assert_eq!(entries[0].path, "README.md");
-        assert!(!entries[0].is_gguf());
-
-        assert_eq!(entries[1].path, "model.Q4_K_M.gguf");
-        assert!(entries[1].is_gguf());
-        assert_eq!(entries[1].size, 4_000_000_000);
-
-        assert_eq!(entries[2].path, "subdir");
-        assert!(entries[2].is_directory());
-    }
-
-    #[test]
-    fn test_parse_tree_entries_invalid_json() {
-        let json = json!({"not": "an array"});
-        assert!(parse_tree_entries(&json).is_err());
-    }
-}

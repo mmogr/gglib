@@ -2,11 +2,14 @@
 
 <!-- module-docs:start -->
 
-Fixtures `variants_tests.rs` reads with `include_str!`: eleven repositories'
-trees as `https://huggingface.co/api/models/<repo>/tree/main?recursive=true`
-answered on 2026-11-02 (the two named below as 2026-11-12 on that day, and
-`unsloth/Qwen4-35B-A3B-GGUF` on 2026-12-13), each named `<owner>_<repo>.json`
-and kept to each entry's type, path and size.
+Fixtures `variants_tests.rs` reads with `include_str!`, each through the
+snapshot a model-info answer naming its files would give: twelve
+repositories' trees as
+`https://huggingface.co/api/models/<repo>/tree/main?recursive=true` answered
+on 2026-11-02 (the two named below as 2026-11-12 on that day,
+`unsloth/Qwen4-35B-A3B-GGUF` on 2026-12-13, and `unsloth/Qwen3.8-27B-GGUF`'s
+GGUF files on 2026-10-04), each named `<owner>_<repo>.json` and kept to each
+entry's type, path and size.
 Together they hold a quant line per file (bartowski, mradermacher), Unsloth
 Dynamic labels beside plain ones, a folder of shards per variant
 (`unsloth/DeepSeek-V3.1-GGUF`), drafts and MTP heads beside their models

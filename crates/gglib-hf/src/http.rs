@@ -47,14 +47,6 @@ pub trait HttpBackend: Send + Sync {
     /// body instead has the bytes before `start` skipped, and the read
     /// stops at `max_bytes` all the same.
     async fn get_range(&self, url: &Url, start: u64, max_bytes: u64) -> HfResult<Vec<u8>>;
-
-    /// Post `form` to a URL as `application/x-www-form-urlencoded` and
-    /// deserialize the JSON answer.
-    async fn post_form_json<T: DeserializeOwned + Send>(
-        &self,
-        url: &Url,
-        form: &[(&str, &str)],
-    ) -> HfResult<T>;
 }
 
 /// The cursor of the next page a `Link` header names, as the Hub pages: its
@@ -73,20 +65,6 @@ pub(crate) fn next_cursor(link: &str) -> Option<String> {
                 .find_map(|(key, value)| (key == "cursor").then(|| value.into_owned()))
         })
         .filter(|cursor| !cursor.is_empty())
-}
-
-/// `form` encoded as a URL-encoded form body, in its order.
-pub(crate) fn form_body(form: &[(&str, &str)]) -> String {
-    form.iter()
-        .map(|(key, value)| {
-            format!(
-                "{}={}",
-                urlencoding::encode(key),
-                urlencoding::encode(value)
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("&")
 }
 
 // ============================================================================
@@ -273,23 +251,6 @@ impl HttpBackend for ReqwestBackend {
         }
         Ok(read)
     }
-
-    async fn post_form_json<T: DeserializeOwned + Send>(
-        &self,
-        url: &Url,
-        form: &[(&str, &str)],
-    ) -> HfResult<T> {
-        let body = form_body(form);
-        let response = self
-            .send_with_retry(url, || {
-                self.authorized(self.client.post(url.as_str()))
-                    .header("Content-Type", "application/x-www-form-urlencoded")
-                    .body(body.clone())
-            })
-            .await?;
-        let data: T = response.json().await?;
-        Ok(data)
-    }
 }
 
 // ============================================================================
@@ -329,8 +290,6 @@ pub(crate) mod testing {
         /// A ranged read of a URL from a byte past its start, for at most
         /// this many bytes.
         Range(String, u64, u64),
-        /// A form posted to a URL, as its encoded body.
-        Form(String, String),
     }
 
     /// A fake HTTP backend that returns canned responses.
@@ -473,18 +432,6 @@ pub(crate) mod testing {
             let from = usize::try_from(start).unwrap_or(usize::MAX).min(body.len());
             let cap = usize::try_from(max_bytes).unwrap_or(usize::MAX);
             Ok(body[from..body.len().min(from.saturating_add(cap))].to_vec())
-        }
-
-        async fn post_form_json<T: DeserializeOwned + Send>(
-            &self,
-            url: &Url,
-            form: &[(&str, &str)],
-        ) -> HfResult<T> {
-            self.asked
-                .lock()
-                .unwrap()
-                .push(Asked::Form(url.to_string(), form_body(form)));
-            self.get_json(url).await
         }
     }
 }

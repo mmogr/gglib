@@ -5,16 +5,13 @@
 
 use async_trait::async_trait;
 use gglib_core::ports::huggingface::{
-    HfClientPort, HfFileInfo, HfPortError, HfPortResult, HfQuantInfo, HfRepoInfo, HfSearchOptions,
-    HfSearchResult, RepoSnapshot,
+    HfClientPort, HfPortError, HfPortResult, HfSearchOptions, HfSearchResult, RepoSnapshot,
 };
 
 use crate::client::HfClient;
 use crate::error::HfError;
-use crate::file_roles::to_file_info;
 use crate::http::HttpBackend;
 use crate::models::HfRepoRef;
-use crate::parsing::repo_info_from_json;
 use crate::url::repo_named_by;
 
 // ============================================================================
@@ -89,47 +86,6 @@ impl<B: HttpBackend + Send + Sync> HfClientPort for HfClient<B> {
         self.snapshot(&repo).await.map_err(map_error)
     }
 
-    async fn list_quantizations(&self, model_id: &str) -> HfPortResult<Vec<HfQuantInfo>> {
-        let repo = parse_repo(model_id)?;
-
-        self.list_variants(&repo).await.map_err(map_error)
-    }
-
-    async fn list_gguf_files(&self, model_id: &str) -> HfPortResult<Vec<HfFileInfo>> {
-        let repo = parse_repo(model_id)?;
-
-        let files = self.list_all_gguf_files(&repo).await.map_err(map_error)?;
-
-        Ok(files
-            .iter()
-            .map(|f| HfFileInfo {
-                path: f.path.clone(),
-                size: f.size,
-                sha256: None,
-            })
-            .collect())
-    }
-
-    async fn get_quantization_files(
-        &self,
-        model_id: &str,
-        quantization: &str,
-    ) -> HfPortResult<Vec<HfFileInfo>> {
-        let repo = parse_repo(model_id)?;
-
-        let files = self
-            .find_variant_files(&repo, quantization)
-            .await
-            .map_err(map_error)?;
-        Ok(files.into_iter().map(to_file_info).collect())
-    }
-
-    async fn get_commit_sha(&self, model_id: &str) -> HfPortResult<String> {
-        let repo = parse_repo(model_id)?;
-
-        self.get_commit_sha(&repo).await.map_err(map_error)
-    }
-
     /// Fetch `generation_config.json` from the `resolve` endpoint.
     ///
     /// A repo without one answers 404, which is the ordinary case for a GGUF
@@ -156,16 +112,6 @@ impl<B: HttpBackend + Send + Sync> HfClientPort for HfClient<B> {
         }
     }
 
-    async fn get_model_info(&self, model_id: &str) -> HfPortResult<HfRepoInfo> {
-        let repo = parse_repo(model_id)?;
-
-        let info = self.get_model_info(&repo).await.map_err(map_error)?;
-
-        repo_info_from_json(&info).ok_or_else(|| HfPortError::InvalidResponse {
-            message: format!("the model info for {model_id} names no id"),
-        })
-    }
-
     async fn read_head(&self, model_id: &str, path: &str, max_bytes: u64) -> HfPortResult<Vec<u8>> {
         let repo = parse_repo(model_id)?;
 
@@ -186,13 +132,6 @@ impl<B: HttpBackend + Send + Sync> HfClientPort for HfClient<B> {
         self.read_range(&repo, path, start, max_bytes)
             .await
             .map_err(map_error)
-    }
-
-    async fn file_at(&self, model_id: &str, path: &str) -> HfPortResult<Option<HfFileInfo>> {
-        let repo = parse_repo(model_id)?;
-
-        let file = self.file_at(&repo, path).await.map_err(map_error)?;
-        Ok(file.map(to_file_info))
     }
 }
 

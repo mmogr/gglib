@@ -9,9 +9,7 @@ use crate::hub_limit::HubBucket;
 use crate::ports::huggingface::client::{HfClientPort, hub_file_url};
 use crate::ports::huggingface::error::{HfPortError, HfPortResult};
 use crate::ports::huggingface::snapshot::RepoSnapshot;
-use crate::ports::huggingface::types::{
-    HfFileInfo, HfQuantInfo, HfRepoInfo, HfSearchOptions, HfSearchResult,
-};
+use crate::ports::huggingface::types::{HfSearchOptions, HfSearchResult};
 
 /// The rate limit's refusal, `bucket` spent for two minutes.
 const fn limited(bucket: HubBucket) -> HfPortError {
@@ -89,45 +87,6 @@ impl HfClientPort for FakeHub {
         self.asked(model_id).cloned()
     }
 
-    async fn list_quantizations(&self, model_id: &str) -> HfPortResult<Vec<HfQuantInfo>> {
-        Ok(self.asked(model_id)?.variants())
-    }
-
-    /// The repository's GGUF files, each with its digest.
-    async fn list_gguf_files(&self, model_id: &str) -> HfPortResult<Vec<HfFileInfo>> {
-        Ok(self
-            .asked(model_id)?
-            .files
-            .iter()
-            .filter(|file| {
-                std::path::Path::new(&file.path)
-                    .extension()
-                    .is_some_and(|ext| ext.eq_ignore_ascii_case("gguf"))
-            })
-            .cloned()
-            .collect())
-    }
-
-    async fn get_quantization_files(
-        &self,
-        model_id: &str,
-        quantization: &str,
-    ) -> HfPortResult<Vec<HfFileInfo>> {
-        self.quantizations_asked
-            .lock()
-            .unwrap()
-            .push(quantization.to_owned());
-        self.asked(model_id)?.variant_files(quantization)
-    }
-
-    async fn get_commit_sha(&self, model_id: &str) -> HfPortResult<String> {
-        Ok(self.asked(model_id)?.commit.clone())
-    }
-
-    async fn get_model_info(&self, model_id: &str) -> HfPortResult<HfRepoInfo> {
-        Ok(self.asked(model_id)?.info.clone())
-    }
-
     /// The head held for `path`, cut at `max_bytes`. With
     /// [`FakeHub::heads_limited`] every read is refused for the rate limit.
     async fn read_head(&self, model_id: &str, path: &str, max_bytes: u64) -> HfPortResult<Vec<u8>> {
@@ -160,9 +119,5 @@ impl HfClientPort for FakeHub {
         self.served_at
             .clone()
             .unwrap_or_else(|| hub_file_url(model_id, path, revision))
-    }
-
-    async fn file_at(&self, model_id: &str, path: &str) -> HfPortResult<Option<HfFileInfo>> {
-        Ok(self.asked(model_id)?.file(path).cloned())
     }
 }

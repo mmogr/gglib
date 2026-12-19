@@ -38,8 +38,8 @@ fn reads(hub: &FakeHub) -> (Vec<u64>, Vec<(u64, u64)>) {
     )
 }
 
-/// A repository's snapshot is asked of the Hub once, whatever asks for
-/// it, and one the Hub refused is asked again.
+/// A repository's snapshot is asked of the Hub once, and one the Hub
+/// refused is asked again.
 #[tokio::test]
 async fn each_repository_reaches_the_hub_once() {
     let hub = hub(0);
@@ -47,8 +47,6 @@ async fn each_repository_reaches_the_hub_once() {
 
     for _ in 0..3 {
         cached.snapshot("o/r").await.unwrap();
-        cached.list_quantizations("o/r").await.unwrap();
-        cached.list_gguf_files("o/r").await.unwrap();
     }
     for _ in 0..2 {
         cached.snapshot("o/missing").await.unwrap_err();

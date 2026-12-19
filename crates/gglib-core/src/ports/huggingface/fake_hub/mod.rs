@@ -57,8 +57,6 @@ pub struct FakeHub {
     /// Each read on from past a file's start asked of it, as repository,
     /// path, first byte and length, oldest first.
     pub ranges_asked: Mutex<Vec<(String, String, u64, u64)>>,
-    /// The quantization each request for weights named, oldest first.
-    pub quantizations_asked: Mutex<Vec<String>>,
 }
 
 /// A file of a repository with `sha256` as its digest.

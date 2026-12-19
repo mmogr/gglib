@@ -15,8 +15,7 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use gglib_core::ports::huggingface::{
-    HfClientPort, HfFileInfo, HfPortResult, HfQuantInfo, HfRepoInfo, HfSearchOptions,
-    HfSearchResult, RepoSnapshot,
+    HfClientPort, HfPortResult, HfSearchOptions, HfSearchResult, RepoSnapshot,
 };
 
 /// What has been read of one file: its first bytes, and whether they are
@@ -69,30 +68,6 @@ impl HfClientPort for CachedHub {
         Ok(fetched)
     }
 
-    async fn list_quantizations(&self, model_id: &str) -> HfPortResult<Vec<HfQuantInfo>> {
-        Ok(self.snapshot(model_id).await?.variants())
-    }
-
-    async fn list_gguf_files(&self, model_id: &str) -> HfPortResult<Vec<HfFileInfo>> {
-        Ok(self.snapshot(model_id).await?.files)
-    }
-
-    async fn get_quantization_files(
-        &self,
-        model_id: &str,
-        quantization: &str,
-    ) -> HfPortResult<Vec<HfFileInfo>> {
-        self.snapshot(model_id).await?.variant_files(quantization)
-    }
-
-    async fn get_commit_sha(&self, model_id: &str) -> HfPortResult<String> {
-        Ok(self.snapshot(model_id).await?.commit)
-    }
-
-    async fn get_model_info(&self, model_id: &str) -> HfPortResult<HfRepoInfo> {
-        Ok(self.snapshot(model_id).await?.info)
-    }
-
     /// The first `max_bytes` of the file, from what is held when it covers
     /// them, else read on from where the last read of the file ended.
     async fn read_head(&self, model_id: &str, path: &str, max_bytes: u64) -> HfPortResult<Vec<u8>> {
@@ -124,10 +99,6 @@ impl HfClientPort for CachedHub {
 
     fn file_url(&self, model_id: &str, path: &str, revision: &str) -> String {
         self.inner.file_url(model_id, path, revision)
-    }
-
-    async fn file_at(&self, model_id: &str, path: &str) -> HfPortResult<Option<HfFileInfo>> {
-        Ok(self.snapshot(model_id).await?.file(path).cloned())
     }
 
     async fn fetch_generation_config(&self, model_id: &str) -> HfPortResult<Option<String>> {

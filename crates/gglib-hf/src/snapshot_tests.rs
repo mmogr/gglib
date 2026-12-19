@@ -18,7 +18,7 @@ fn recorded(answer: &str) -> Value {
 
 /// The digest of each of `paths` in `answer`'s snapshot.
 fn digests<'a>(answer: &Value, paths: &[&'a str]) -> Vec<(&'a str, Option<String>)> {
-    let snapshot = snapshot_from_json(answer).unwrap();
+    let snapshot = snapshot_from_json(answer, "o/r").unwrap();
     paths
         .iter()
         .map(|path| {
@@ -35,7 +35,7 @@ fn digests<'a>(answer: &Value, paths: &[&'a str]) -> Vec<(&'a str, Option<String
 fn a_recorded_answer_is_its_commit_and_every_file_with_its_digest() {
     let answer = recorded(fixture!("ggml-org_tinygemma3-GGUF"));
 
-    let snapshot = snapshot_from_json(&answer).unwrap();
+    let snapshot = snapshot_from_json(&answer, "o/r").unwrap();
 
     assert_eq!(snapshot.commit, "c287502cd9e278dac8eed805c112cce5d0081e0b");
     assert_eq!(snapshot.model_id(), "ggml-org/tinygemma3-GGUF");
@@ -116,7 +116,7 @@ fn only_64_hex_characters_are_a_digest() {
         })
     };
     let digest_of = |lfs: Value| {
-        snapshot_from_json(&answer(lfs)).unwrap().files[0]
+        snapshot_from_json(&answer(lfs), "o/r").unwrap().files[0]
             .sha256
             .clone()
     };
@@ -148,7 +148,7 @@ fn a_file_two_folders_down_is_a_variant() {
         ],
     });
 
-    let variants = snapshot_from_json(&answer).unwrap().variants();
+    let variants = snapshot_from_json(&answer, "o/r").unwrap().variants();
 
     let shapes: Vec<(&str, usize)> = variants
         .iter()
@@ -170,7 +170,7 @@ fn an_answer_that_names_no_commit_is_an_invalid_response() {
     ];
 
     for answer in answers {
-        let read = snapshot_from_json(&answer);
+        let read = snapshot_from_json(&answer, "o/r");
 
         assert!(
             matches!(read, Err(HfError::InvalidResponse { .. })),

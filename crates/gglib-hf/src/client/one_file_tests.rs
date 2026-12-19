@@ -1,30 +1,25 @@
-//! One file by its path: a head read with a `Range`, and a file looked up at
-//! `paths-info`, through the port and on the wire.
+//! One file by its path: a head read with a `Range`, through the port and on
+//! the wire.
 
 use std::io::Write;
 use std::net::TcpListener;
 use std::thread::JoinHandle;
 
 use gglib_core::ports::huggingface::HfClientPort;
-use serde_json::json;
 
 use crate::client::DefaultHfClient;
 use crate::client::tests::test_config;
 use crate::config::HfClientConfig;
-use crate::http::testing::{Asked, CannedResponse, FakeBackend};
+use crate::http::testing::{Asked, FakeBackend};
 
 use super::*;
 
 /// Not a token of any account.
 const FAKE_TOKEN: &str = "hf_fake_token_for_a_head";
 
-/// The Qwen-Image 2.1 VAE's place in its repository, a file in a folder.
-const VAE_PATH: &str = "vae/qwen_image_2.1_vae_bf16.safetensors";
-
-/// A request as a Hub on the loopback read it: its head and its body.
+/// A request as a Hub on the loopback read it: its head.
 struct Served {
     head: String,
-    body: String,
 }
 
 /// A Hub that answers its one request with `status` and `body`, and hands
@@ -44,10 +39,7 @@ fn hub(status: &'static str, body: Vec<u8>) -> (String, JoinHandle<Served>) {
         stream.write_all(answer.as_bytes()).expect("the answer");
         // The client may stop reading once it holds what it asked for.
         let _ = stream.write_all(&body);
-        Served {
-            head: request.head,
-            body: String::from_utf8(request.body).expect("a form is text"),
-        }
+        Served { head: request.head }
     });
     (base_url, served)
 }
@@ -195,81 +187,6 @@ async fn a_server_that_sends_the_whole_file_is_read_from_the_range() {
 
     assert_eq!(more, whole[100..110]);
     served.join().unwrap();
-}
-
-/// A file looked up by its path is posted to `paths-info` as a form naming
-/// that path, and answered with its size and LFS OID.
-#[tokio::test]
-async fn a_file_is_looked_up_by_posting_its_path() {
-    let answer = json!([{
-        "type": "file",
-        "path": VAE_PATH,
-        "size": 675_509_688_u64,
-        "oid": "a git object id",
-        "lfs": {"oid": "the lfs sha256", "size": 675_509_688_u64, "pointerSize": 135}
-    }]);
-    let (base_url, served) = hub("200 OK", answer.to_string().into_bytes());
-
-    let file = HfClientPort::file_at(&client(base_url), "Comfy-Org/Qwen-Image-2.1", VAE_PATH)
-        .await
-        .expect("an answer")
-        .expect("the file");
-
-    assert_eq!(file.path, VAE_PATH);
-    assert_eq!(file.size, 675_509_688);
-    assert_eq!(file.sha256.as_deref(), Some("the lfs sha256"));
-    let request = served.join().unwrap();
-    assert!(
-        request
-            .head
-            .starts_with("POST /api/models/Comfy-Org/Qwen-Image-2.1/paths-info/main "),
-        "{}",
-        request.head
-    );
-    assert_eq!(
-        header(&request.head, "content-type"),
-        Some("application/x-www-form-urlencoded")
-    );
-    assert_eq!(
-        request.body,
-        "paths=vae%2Fqwen_image_2.1_vae_bf16.safetensors"
-    );
-}
-
-/// A path the repository does not hold is answered with an empty list, which
-/// is no file and no error.
-#[tokio::test]
-async fn a_path_the_repository_does_not_hold_is_no_file() {
-    let backend = FakeBackend::new().with_response("paths-info", CannedResponse::of(json!([])));
-    let client = HfClient::with_backend(test_config(), backend);
-    let repo = HfRepoRef::new("Comfy-Org", "Qwen-Image-2.1");
-
-    assert!(client.file_at(&repo, VAE_PATH).await.unwrap().is_none());
-    assert_eq!(
-        client.backend.asked(),
-        [Asked::Form(
-            "https://huggingface.co/api/models/Comfy-Org/Qwen-Image-2.1/paths-info/main".to_owned(),
-            "paths=vae%2Fqwen_image_2.1_vae_bf16.safetensors".to_owned()
-        )]
-    );
-}
-
-/// A folder at the path is not a file, and nor is another path the answer
-/// happens to carry.
-#[tokio::test]
-async fn a_folder_or_another_path_is_not_the_file() {
-    let backend = FakeBackend::new().with_response(
-        "paths-info",
-        CannedResponse::of(json!([
-            {"type": "directory", "path": "vae", "size": 0},
-            {"type": "file", "path": "vae/other.safetensors", "size": 3}
-        ])),
-    );
-    let client = HfClient::with_backend(test_config(), backend);
-    let repo = HfRepoRef::new("Comfy-Org", "Qwen-Image-2.1");
-
-    assert!(client.file_at(&repo, "vae").await.unwrap().is_none());
-    assert!(client.file_at(&repo, VAE_PATH).await.unwrap().is_none());
 }
 
 /// A head is read from the resolve address for the length asked, and a file

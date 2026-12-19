@@ -86,21 +86,6 @@ pub(crate) fn build_search_url(config: &HfConfig, query: &HfSearchOptions) -> Ur
     url
 }
 
-/// Build a URL for the model tree endpoint.
-pub(crate) fn build_tree_url(config: &HfConfig, repo: &HfRepoRef, path: Option<&str>) -> Url {
-    let mut url = config.base_url.clone();
-
-    let tree_path = path.map_or_else(
-        || format!("{}/tree/main", repo.id()),
-        |p| format!("{}/tree/main/{p}", repo.id()),
-    );
-
-    let base_path = url.path().trim_end_matches('/');
-    url.set_path(&format!("{base_path}/{tree_path}"));
-
-    url
-}
-
 /// The URL a repository's snapshot is asked at: the model info endpoint
 /// with `blobs=true`, which gives each file's size and LFS SHA-256.
 pub(crate) fn build_snapshot_url(config: &HfConfig, repo: &HfRepoRef) -> Url {
@@ -128,16 +113,6 @@ pub(crate) fn build_model_info_url(config: &HfConfig, repo: &HfRepoRef) -> Url {
 
     let base_path = url.path().trim_end_matches('/');
     url.set_path(&format!("{base_path}/{}", repo.id()));
-
-    url
-}
-
-/// Build the URL of the endpoint that looks files up by path, on `main`.
-pub(crate) fn build_paths_info_url(config: &HfConfig, repo: &HfRepoRef) -> Url {
-    let mut url = config.base_url.clone();
-
-    let base_path = url.path().trim_end_matches('/');
-    url.set_path(&format!("{base_path}/{}/paths-info/main", repo.id()));
 
     url
 }
@@ -369,32 +344,6 @@ mod tests {
         assert!(url.as_str().contains("limit=1"));
     }
 
-    #[test]
-    fn test_build_tree_url_root() {
-        let config = default_config();
-        let repo = HfRepoRef::new("TheBloke", "Llama-2-7B-GGUF");
-
-        let url = build_tree_url(&config, &repo, None);
-
-        assert_eq!(
-            url.as_str(),
-            "https://huggingface.co/api/models/TheBloke/Llama-2-7B-GGUF/tree/main"
-        );
-    }
-
-    #[test]
-    fn test_build_tree_url_subdir() {
-        let config = default_config();
-        let repo = HfRepoRef::new("TheBloke", "Llama-2-7B-GGUF");
-
-        let url = build_tree_url(&config, &repo, Some("Q4_K_M"));
-
-        assert_eq!(
-            url.as_str(),
-            "https://huggingface.co/api/models/TheBloke/Llama-2-7B-GGUF/tree/main/Q4_K_M"
-        );
-    }
-
     /// A snapshot is the model info asked with `blobs=true`.
     #[test]
     fn a_snapshot_is_the_model_info_with_blobs() {
@@ -449,19 +398,6 @@ mod tests {
         assert_eq!(
             url.as_str(),
             "https://huggingface.co/api/models/TheBloke/Llama-2-7B-GGUF"
-        );
-    }
-
-    /// A file is looked up by path at the repository's `paths-info` on main.
-    #[test]
-    fn the_paths_info_url_is_the_repositorys_on_main() {
-        let repo = HfRepoRef::new("Comfy-Org", "Qwen-Image-2.1");
-
-        let url = build_paths_info_url(&default_config(), &repo);
-
-        assert_eq!(
-            url.as_str(),
-            "https://huggingface.co/api/models/Comfy-Org/Qwen-Image-2.1/paths-info/main"
         );
     }
 
