@@ -11,7 +11,7 @@ use chrono::Utc;
 use super::*;
 use crate::domain::image_family_goldens::Golden;
 use crate::domain::{
-    ComponentRole, ImageFamily, Model, ModelComponent, ModelFile, NewModel, SameFile,
+    ComponentRole, ImageFamily, Model, ModelComponent, ModelFile, ModelFileRole, NewModel, SameFile,
 };
 use crate::paths::canonical_model_path;
 use crate::ports::huggingface::fake_hub::stand_in_sha256;
@@ -90,9 +90,13 @@ impl ModelRepository for OneSlotRepo {
     }
 }
 
-/// Records each row inserted, as `(file_path, file_index, hf_oid)`.
+/// Records each row written, as `(file_path, file_index, sha256)`, and its
+/// role apart, in the same order.
 #[derive(Default)]
-struct RecordedRows(Mutex<Vec<(String, i32, Option<String>)>>);
+struct RecordedRows(
+    Mutex<Vec<(String, i32, Option<String>)>>,
+    Mutex<Vec<ModelFileRole>>,
+);
 
 #[async_trait]
 impl ModelFilesRepositoryPort for RecordedRows {
@@ -108,6 +112,7 @@ impl ModelFilesRepositoryPort for RecordedRows {
                 file.file_index,
                 Some(file.sha256.clone()),
             ));
+            self.1.lock().unwrap().push(file.role);
         }
         Ok(())
     }
@@ -193,6 +198,7 @@ struct Registered {
     answer: RegisteredDownload,
     stored: Model,
     rows: Vec<(String, i32, Option<String>)>,
+    roles: Vec<ModelFileRole>,
 }
 
 async fn register_into(repo: Arc<OneSlotRepo>, download: &CompletedDownload) -> Registered {
@@ -200,11 +206,15 @@ async fn register_into(repo: Arc<OneSlotRepo>, download: &CompletedDownload) -> 
     let registrar = ModelRegistrar::new(repo.clone(), Arc::new(FluxParser), rows.clone());
     let answer = registrar.register_model(download).await.unwrap();
     let stored = repo.0.lock().unwrap().clone().expect("a model is stored");
-    let rows = rows.0.lock().unwrap().clone();
+    let (roles, rows) = (
+        rows.1.lock().unwrap().clone(),
+        rows.0.lock().unwrap().clone(),
+    );
     Registered {
         answer,
         stored,
         rows,
+        roles,
     }
 }
 
@@ -257,6 +267,14 @@ async fn a_downloads_companions_are_linked_and_recorded_by_their_absolute_paths(
         ));
     }
     assert_eq!(registered.rows, rows);
+    let roles: Vec<_> = std::iter::once(ModelFileRole::Weights)
+        .chain(
+            expected
+                .iter()
+                .map(|link| ModelFileRole::Component(link.role)),
+        )
+        .collect();
+    assert_eq!(registered.roles, roles);
 }
 
 /// A file in the VAE's place that is not a Flux.1 VAE is refused for that

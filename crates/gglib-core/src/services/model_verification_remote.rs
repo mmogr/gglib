@@ -5,9 +5,8 @@
 //! A model's files are its weights and, when it was downloaded with one, a
 //! projector. Both operations cover both: the update check compares the
 //! projector's stored digest with the SHA-256 the repository's snapshot
-//! gives it, and a repair deletes an unhealthy
-//! projector, or a file whose role cannot be told, only when the download
-//! it queues brings that file back. An
+//! gives it, and a repair deletes an unhealthy projector, as its record
+//! says, only when the download it queues brings that file back. An
 //! image model's components are its files too, and a repair never deletes
 //! one: the file lives in its own repository's folder, and other models may
 //! draw with it.
@@ -235,10 +234,9 @@ impl ModelVerificationService {
     /// again, at the variant the model was stored from, which fetches
     /// what is missing. An unhealthy projector is deleted only when that
     /// download fetches it; one it would not bring back stays on disk and
-    /// stays linked. So does a file whose role cannot be told (its header
-    /// is unreadable and the model links it as nothing): it is deleted, and
-    /// named among the files coming back, only when the download fetches
-    /// that very file.
+    /// stays linked. Any file whose record says it is not weights is judged
+    /// so: it is deleted, and named among the files coming back, only when
+    /// the download fetches that very file.
     ///
     /// What the download fetches is read from the repository before any file
     /// is deleted, so a repository that cannot be read, or that does not hold
@@ -314,8 +312,8 @@ impl ModelVerificationService {
         // still in place.
         let fetched = self.fetched_files(&snapshot, &label).await?;
 
-        // A projector, and a file whose role cannot be told, is deleted only
-        // when that download fetches that same file. Each one is judged on
+        // A file recorded as anything but weights is deleted only when that
+        // download fetches that same file. Each one is judged on
         // its own.
         if to_repair.iter().any(|file| kept_unless_fetched(file)) {
             let (repaired, left): (Vec<&ModelFile>, Vec<&ModelFile>) = to_repair

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 
 use super::*;
-use crate::domain::{Model, ModelFile, NewModel, SameFile};
+use crate::domain::{Model, ModelFile, ModelFileRole, NewModel, SameFile};
 use crate::paths::canonical_model_path;
 use crate::ports::FirstBytesParser;
 use crate::ports::ResolvedFile;
@@ -51,9 +51,13 @@ impl ModelRepository for OneSlotRepo {
     }
 }
 
-/// Records each row inserted, as `(file_path, file_index, hf_oid)`.
+/// Records each row written, as `(file_path, file_index, sha256)`, and its
+/// role apart, in the same order.
 #[derive(Default)]
-struct RecordedRows(Mutex<Vec<(String, i32, Option<String>)>>);
+struct RecordedRows(
+    Mutex<Vec<(String, i32, Option<String>)>>,
+    Mutex<Vec<ModelFileRole>>,
+);
 
 #[async_trait]
 impl ModelFilesRepositoryPort for RecordedRows {
@@ -69,6 +73,7 @@ impl ModelFilesRepositoryPort for RecordedRows {
                 file.file_index,
                 Some(file.sha256.clone()),
             ));
+            self.1.lock().unwrap().push(file.role);
         }
         Ok(())
     }
@@ -106,6 +111,7 @@ pub(super) struct Registered {
     pub(super) answer: RegisteredDownload,
     pub(super) stored: Model,
     rows: Vec<(String, i32, Option<String>)>,
+    roles: Vec<ModelFileRole>,
 }
 
 pub(super) async fn register(download: &CompletedDownload) -> Registered {
@@ -117,11 +123,15 @@ async fn register_into(repo: Arc<OneSlotRepo>, download: &CompletedDownload) -> 
     let registrar = ModelRegistrar::new(repo.clone(), Arc::new(FirstBytesParser), rows.clone());
     let answer = registrar.register_model(download).await.unwrap();
     let stored = repo.0.lock().unwrap().clone().expect("a model is stored");
-    let rows = rows.0.lock().unwrap().clone();
+    let (roles, rows) = (
+        rows.1.lock().unwrap().clone(),
+        rows.0.lock().unwrap().clone(),
+    );
     Registered {
         answer,
         stored,
         rows,
+        roles,
     }
 }
 
@@ -193,6 +203,10 @@ async fn every_file_of_the_group_gets_a_row_and_the_projector_is_last() {
     let registered = register(&downloaded(dir.path(), "projector")).await;
 
     assert_eq!(registered.rows, both_rows());
+    assert_eq!(
+        registered.roles,
+        [ModelFileRole::Weights, ModelFileRole::Projector]
+    );
 }
 
 /// The file named as a projector holds weights: the model is in the library,
@@ -298,8 +312,9 @@ impl ModelFilesRepositoryPort for RefusedRows {
 
 /// A registration whose file records cannot be written fails: the
 /// download's records are part of the model, and nothing is passed over.
+/// The model's row, stored before them, stays.
 #[tokio::test]
-async fn a_model_whose_file_rows_are_refused_is_not_registered() {
+async fn a_registration_whose_file_rows_are_refused_fails() {
     let dir = tempfile::tempdir().unwrap();
     let repo = Arc::new(OneSlotRepo::default());
     let registrar = ModelRegistrar::new(

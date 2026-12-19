@@ -77,6 +77,14 @@ impl ModelRegistrar {
 
 #[async_trait]
 impl ModelRegistrarPort for ModelRegistrar {
+    /// Store `download` as a model, link its projector and companions, and
+    /// record each of its files.
+    ///
+    /// # Errors
+    ///
+    /// When the model or its file records cannot be written. A failure to
+    /// write the records leaves the model's row, stored just before, with no
+    /// file records; the next download of it writes them.
     async fn register_model(
         &self,
         download: &CompletedDownload,
@@ -178,7 +186,8 @@ impl ModelRegistrarPort for ModelRegistrar {
     /// # Errors
     ///
     /// When model `model_id` cannot be read or written, or its records
-    /// cannot be, as at registration.
+    /// cannot be. The records are written before the row: when they cannot
+    /// be, the row keeps the commit it had.
     async fn upgrade_model(
         &self,
         model_id: i64,
@@ -224,8 +233,11 @@ impl ModelRegistrarPort for ModelRegistrar {
             parser,
         );
 
-        self.model_repo.update(&model).await?;
+        // The records first: a write of them that fails leaves the row and
+        // its commit as they were, and a row write that fails after them
+        // leaves records true of the files on disk.
         self.record_files(download, &model).await?;
+        self.model_repo.update(&model).await?;
 
         Ok(RegisteredDownload {
             model,
@@ -240,7 +252,9 @@ impl ModelRegistrar {
     /// Record each file of `download` for `registered`, with its role, size
     /// and SHA-256, in place of the records it had; and give every other
     /// model's record of the same file on disk the size and SHA-256 just
-    /// verified, so a file two models share reads right on both.
+    /// verified, so a file two models share reads right on both. A companion
+    /// the model was not linked to gets no record of its own, and still
+    /// counts for the others: its file was just verified too.
     ///
     /// # Errors
     ///
@@ -254,6 +268,9 @@ impl ModelRegistrar {
         let mut files = Vec::new();
         let mut on_disk = Vec::new();
         for (file_index, entry) in download.hf_file_entries.iter().enumerate() {
+            if let Some(path) = download.all_paths.get(file_index) {
+                on_disk.push((path.clone(), entry.size, entry.sha256.clone()));
+            }
             let Some(file_path) = model_file_path(download, registered, entry) else {
                 continue;
             };
@@ -270,27 +287,21 @@ impl ModelRegistrar {
                 size: entry.size,
                 sha256: entry.sha256.clone(),
             });
-            if let Some(path) = download.all_paths.get(file_index) {
-                on_disk.push((path.clone(), files.len() - 1));
-            }
         }
-        let same = self
-            .same_file_elsewhere(registered.id, &files, on_disk)
-            .await?;
+        let same = self.same_file_elsewhere(registered.id, on_disk).await?;
         self.model_files_repo
             .record(registered.id, &files, &same)
             .await
     }
 
-    /// Every other model's record of a file on disk among `files`, whose
-    /// places are `on_disk` (a path and the file's place in `files`), with
-    /// the size and SHA-256 `files` holds for it. Which files each model
-    /// uses is [`files_on_disk`]'s answer, read off the async threads.
+    /// Every other model's record of a file among `on_disk`, each a path
+    /// with the size and SHA-256 it was just verified at, with that size and
+    /// SHA-256. Which files each model uses is [`files_on_disk`]'s answer,
+    /// read off the async threads.
     async fn same_file_elsewhere(
         &self,
         model_id: i64,
-        files: &[NewModelFile],
-        on_disk: Vec<(std::path::PathBuf, usize)>,
+        on_disk: Vec<(std::path::PathBuf, u64, String)>,
     ) -> Result<Vec<SameFile>, RepositoryError> {
         let mut others = Vec::new();
         for other in self.model_repo.list().await? {
@@ -305,14 +316,23 @@ impl ModelRegistrar {
         let matched = tokio::task::spawn_blocking(move || {
             let mine: Vec<_> = on_disk
                 .into_iter()
-                .map(|(path, at)| (resolved_or_literal(&path), at))
+                .map(|(path, size, sha256)| (resolved_or_literal(&path), size, sha256))
                 .collect();
             let mut matched = Vec::new();
             for (other, records) in &others {
                 for file in files_on_disk(other, records) {
-                    let Some(record) = file.record else { continue };
-                    if let Some((_, at)) = mine.iter().find(|(path, _)| *path == file.resolved) {
-                        matched.push((other.id, record, *at));
+                    let Some(file_path) = file.record else {
+                        continue;
+                    };
+                    if let Some((_, size, sha256)) =
+                        mine.iter().find(|(path, _, _)| *path == file.resolved)
+                    {
+                        matched.push(SameFile {
+                            model_id: other.id,
+                            file_path,
+                            size: *size,
+                            sha256: sha256.clone(),
+                        });
                     }
                 }
             }
@@ -320,15 +340,7 @@ impl ModelRegistrar {
         })
         .await
         .map_err(|e| RepositoryError::Storage(format!("the files could not be compared: {e}")))?;
-        Ok(matched
-            .into_iter()
-            .map(|(other, file_path, at)| SameFile {
-                model_id: other,
-                file_path,
-                size: files[at].size,
-                sha256: files[at].sha256.clone(),
-            })
-            .collect())
+        Ok(matched)
     }
 }
 
@@ -495,6 +507,27 @@ mod tests {
         }
     }
 
+    /// Refuses every record write.
+    pub(super) struct RefusingRecords;
+
+    #[async_trait]
+    impl ModelFilesRepositoryPort for RefusingRecords {
+        async fn record(
+            &self,
+            _model_id: i64,
+            _files: &[NewModelFile],
+            _same_file_elsewhere: &[SameFile],
+        ) -> Result<(), RepositoryError> {
+            Err(RepositoryError::Storage("the table is gone".to_owned()))
+        }
+        async fn get_by_model_id(
+            &self,
+            _model_id: i64,
+        ) -> Result<Vec<crate::domain::ModelFile>, RepositoryError> {
+            Ok(Vec::new())
+        }
+    }
+
     /// One `record` call: the model, its files, and the other models'
     /// records given their size and SHA-256.
     type Recorded = (i64, Vec<NewModelFile>, Vec<SameFile>);
@@ -606,6 +639,95 @@ mod tests {
             &[SameFile {
                 model_id: first.id,
                 file_path: "mmproj.gguf".to_owned(),
+                size: 300,
+                sha256: "e".repeat(64),
+            }]
+        );
+    }
+
+    /// A companion the new model is not linked to gets no record of its
+    /// own, and another model's record of that file on disk still takes the
+    /// size and SHA-256 the download just verified.
+    #[tokio::test]
+    async fn an_unlinked_companion_still_updates_another_models_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let vae = dir.path().join("ae.safetensors");
+        for path in [
+            dir.path().join("a.gguf"),
+            dir.path().join("b.gguf"),
+            vae.clone(),
+        ] {
+            std::fs::write(&path, b"x").unwrap();
+        }
+        let vae_record = resolved_or_literal(&vae).to_string_lossy().into_owned();
+        let repo = Arc::new(MockModelRepo::new());
+        let first = repo
+            .insert(&NewModel::new(
+                "a".to_owned(),
+                dir.path().join("a.gguf"),
+                None,
+                Utc::now(),
+            ))
+            .await
+            .unwrap();
+        let held = |index, path: &str, role| crate::domain::ModelFile {
+            model_id: first.id,
+            file_index: index,
+            file_path: path.to_owned(),
+            role,
+            size: 1,
+            sha256: "0".repeat(64),
+        };
+        let records = Arc::new(SharedRecords {
+            held: vec![
+                held(0, "a.gguf", ModelFileRole::Weights),
+                held(
+                    1,
+                    &vae_record,
+                    ModelFileRole::Component(crate::domain::ComponentRole::Vae),
+                ),
+            ],
+            ..SharedRecords::default()
+        });
+        let registrar =
+            ModelRegistrar::new(repo.clone(), Arc::new(NoopGgufParser), records.clone());
+        let companion = crate::ports::ResolvedFile {
+            sha256: "e".repeat(64),
+            ..crate::ports::ResolvedFile::stand_in_companion(
+                crate::domain::ComponentRole::Vae,
+                "owner/vae",
+                "ae.safetensors",
+                300,
+            )
+        };
+        let weights = dir.path().join("b.gguf");
+        let download = CompletedDownload {
+            primary_path: weights.clone(),
+            all_paths: vec![weights, vae],
+            projector_path: None,
+            components: vec![],
+            variant_label: Some("Q8_0".to_owned()),
+            repo_id: "owner/b-GGUF".to_string(),
+            commit_sha: "1".repeat(40),
+            is_sharded: false,
+            file_paths: None,
+            hf_tags: vec![],
+            hf_file_entries: vec![crate::ports::ResolvedFile::stand_in("b.gguf", 7), companion],
+        };
+
+        registrar.register_model(&download).await.unwrap();
+
+        let recorded = records.recorded.lock().unwrap().clone();
+        let [(_, files, same)] = recorded.as_slice() else {
+            panic!("one write: {recorded:?}");
+        };
+        let own: Vec<_> = files.iter().map(|f| f.file_path.as_str()).collect();
+        assert_eq!(own, ["b.gguf"], "the unlinked companion is not its file");
+        assert_eq!(
+            same,
+            &[SameFile {
+                model_id: first.id,
+                file_path: vae_record,
                 size: 300,
                 sha256: "e".repeat(64),
             }]
