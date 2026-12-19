@@ -268,14 +268,22 @@ The transfer engine is described in the
 
 ## `check-updates`, `upgrade`
 
-`check-updates <model>`, or `--all`, asks each downloaded
-model's repository for its latest commit and reports an update when that
-differs from the commit recorded at download (any commit counts, a README
-edit among them); `upgrade <model>` replaces the file with that revision.
+`check-updates <model>`, or `--all`, compares each file recorded for a
+downloaded model with what its repository holds now, in one request to the
+Hub, and prints the same line the app shows: `Up to date`, or how many files
+changed, were added or are gone (`2 files changed, 1 added`), then each of
+those files and the `upgrade` command. A commit that touches none of the
+model's files, a README edit say, is no update. `upgrade <model>` makes the
+same check, and when the model is not up to date, lists the files, asks, and
+downloads them; a file on disk is replaced once its new copy is in.
 
+- A model whose label its repository no longer has is told so by both, and
+  by `repair`: download it again to check or update it.
 - Like `remove`, `upgrade` refuses a model that is being served under the
   same data root, before it asks the Hub anything; `-y` skips the
   confirmation and stops nothing.
+- `update --quantization` is refused for a model that came from the Hub:
+  there its label names its variant.
 
 ## `verify`, `repair`
 

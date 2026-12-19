@@ -60,7 +60,7 @@ This crate is in the **Infrastructure Layer** — it orchestrates downloads usin
 - **`executor/`** — The download transport: `native.rs` (`reqwest`) and the
   ranges it fetches a large file as
 - **`cli_exec/`** — What `gglib model` runs off the queue: the quantization
-  listing, the update check and the upgrade's download
+  listing and the upgrade's download
 - **`manager/`** — High-level download manager facade
 - **`solo.rs`** — One download fetched without the queue (`model upgrade`),
   as the row the queue would show for it

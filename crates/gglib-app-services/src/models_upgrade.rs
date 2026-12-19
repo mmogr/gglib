@@ -168,7 +168,7 @@ impl ModelOps {
         // beside the old one and moves it into place once complete, so if
         // this ran inline in an Axum request future a client disconnect could
         // drop it after a move and before the row rewrite, leaving new bytes
-        // under a row that names the old revision. Spawning means the download
+        // under file records that hold the old SHA-256s. Spawning means the download
         // and the row rewrite always finish as a pair; only the reply is lost.
         let registrar = self.deps.core.registrar(Arc::clone(&self.deps.gguf_parser));
         let emitter = Arc::clone(&self.deps.emitter);
