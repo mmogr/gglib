@@ -119,3 +119,16 @@ async fn a_rate_limited_role_read_is_the_limit_not_an_ambiguity() {
         "got {refused:?}"
     );
 }
+
+/// An upgrade asks for the label the model was stored with: when a sibling
+/// holds it as a token (`UD-Q4_K_M`), the model's own variant is resolved.
+#[tokio::test]
+async fn a_stored_label_resolves_its_own_variant_beside_a_sibling_holding_its_token() {
+    let hub = hub(&[("zeta.Q4_K_M.gguf", 4_000), ("zeta.UD-Q4_K_M.gguf", 4_100)]);
+
+    let resolution = resolver(&hub).resolve(REPO, "Q4_K_M").await.unwrap();
+
+    assert_eq!(resolution.label, "Q4_K_M");
+    let paths: Vec<&str> = resolution.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(paths, ["zeta.Q4_K_M.gguf"]);
+}

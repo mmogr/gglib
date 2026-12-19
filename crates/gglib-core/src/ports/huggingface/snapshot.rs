@@ -49,7 +49,9 @@ impl RepoSnapshot {
     }
 
     /// The files, in shard order, of the variant `label` names as
-    /// [`match_variant`] reads a request.
+    /// [`match_variant`] reads a request: by label, token or file name. For
+    /// text a person typed; a model's stored label is looked up with
+    /// [`Self::stored_variant_files`].
     ///
     /// # Errors
     ///
@@ -57,16 +59,44 @@ impl RepoSnapshot {
     /// `label` names no single variant.
     pub fn variant_files(&self, label: &str) -> HfPortResult<Vec<HfFileInfo>> {
         let variants = self.variants();
-        let variant =
-            match_variant(&variants, label).map_err(|_| HfPortError::QuantizationNotFound {
-                model_id: self.model_id().to_owned(),
-                quantization: label.to_owned(),
-            })?;
-        Ok(variant
+        let variant = match_variant(&variants, label).map_err(|_| self.no_variant(label))?;
+        Ok(self.files_of(variant))
+    }
+
+    /// The files, in shard order, of the variant whose label is `label`,
+    /// ASCII case ignored (a repository's labels are unique so): how a
+    /// model's stored label, which is always a label the repository gave,
+    /// is found again. No token or file name is read, so a label the
+    /// repository does not have never names another variant.
+    ///
+    /// # Errors
+    ///
+    /// [`HfPortError::QuantizationNotFound`] naming this repository when no
+    /// variant has `label`.
+    pub fn stored_variant_files(&self, label: &str) -> HfPortResult<Vec<HfFileInfo>> {
+        let variants = self.variants();
+        let variant = variants
+            .iter()
+            .find(|variant| variant.label.eq_ignore_ascii_case(label))
+            .ok_or_else(|| self.no_variant(label))?;
+        Ok(self.files_of(variant))
+    }
+
+    /// The not-found for `label` in this repository.
+    fn no_variant(&self, label: &str) -> HfPortError {
+        HfPortError::QuantizationNotFound {
+            model_id: self.model_id().to_owned(),
+            quantization: label.to_owned(),
+        }
+    }
+
+    /// The files of `variant` this snapshot holds, in shard order.
+    fn files_of(&self, variant: &HfQuantInfo) -> Vec<HfFileInfo> {
+        variant
             .file_paths
             .iter()
             .filter_map(|path| self.file(path).cloned())
-            .collect())
+            .collect()
     }
 
     /// The file at `path`, or `None` when the repository holds none there.

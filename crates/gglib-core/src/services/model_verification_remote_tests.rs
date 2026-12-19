@@ -86,7 +86,22 @@ pub(super) fn fixture_over(
     store: Arc<dyn ModelFilesRepositoryPort>,
     hub: FakeHub,
 ) -> Fixture {
-    fixture_queueing_on(dir, "Q8_0", store, hub, AskedDownloads::default())
+    let label = weights_label(&hub);
+    fixture_queueing_on(dir, &label, store, hub, AskedDownloads::default())
+}
+
+/// The label `hub`'s repository gives the model's weights, as a download
+/// stores it: the label of its variant whose files are `Q8_0`'s.
+pub(super) fn weights_label(hub: &FakeHub) -> String {
+    hub.repos
+        .first()
+        .and_then(|repo| {
+            repo.variants().into_iter().find(|variant| {
+                let first = &variant.file_paths[0];
+                first.contains("Q8_0") && !first.contains("mmproj")
+            })
+        })
+        .map_or_else(|| "Q8_0".to_owned(), |variant| variant.label)
 }
 
 /// [`fixture_over`], for a model stored as `quantization` whose repair
@@ -248,8 +263,14 @@ fn corrupt_projector_on_disk(dir: &Path) -> Vec<ModelFile> {
 async fn a_corrupt_projector_is_deleted_and_its_group_is_queued_again() {
     let dir = tempfile::tempdir().unwrap();
     let rows = corrupt_projector_on_disk(dir.path());
-    let hub = FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 7, "w-oid")])
-        .with_projector(REPO, hub_file(PROJECTOR, 9, "p-oid"));
+    let hub = FakeHub::repo(
+        REPO,
+        vec![
+            hub_file(WEIGHTS, 7, "w-oid"),
+            hub_file("zeta.Q4_K_M.gguf", 7, "q4"),
+        ],
+    )
+    .with_projector(REPO, hub_file(PROJECTOR, 9, "p-oid"));
     let f = fixture(dir.path(), rows, hub);
 
     let started = f.service.repair_model(1, None).await.unwrap();

@@ -12,7 +12,7 @@ use crate::ports::huggingface::fake_hub::{FakeHub, hub_file, sha256_hex};
 /// The repository the model came from.
 pub const REPO: &str = "owner/zeta-GGUF";
 /// The label the model was stored with.
-pub const LABEL: &str = "Q8_0";
+pub const LABEL: &str = "zeta.Q8_0";
 /// The shard the Hub still gives the recorded SHA-256.
 pub const KEPT: &str = "zeta.Q8_0-00001-of-00002.gguf";
 /// The shard the Hub gives another SHA-256.

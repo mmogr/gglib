@@ -192,6 +192,40 @@ async fn the_download_hands_its_row_to_the_callers_sink() {
     assert_eq!(model.file_path, landed);
 }
 
+/// A sibling that holds the model's label as a token (`UD-Q8_0`) is not the
+/// model: the check reads the model's own file as changed, and the upgrade
+/// asks for the model's own label.
+#[tokio::test]
+async fn a_sibling_holding_the_labels_token_is_not_the_model() {
+    let hub = Arc::new(FakeHub::repo(
+        UPGRADE_REPO,
+        vec![
+            hub_file(UPGRADE_WEIGHTS, 1, "newer"),
+            hub_file("zeta.UD-Q8_0.gguf", 1, RECORDED),
+        ],
+    ));
+    let (_core, ops, id) = library_over(&hub, None).await;
+    let asked = Arc::new(Mutex::new(Vec::new()));
+
+    let check = ops.check_update(id).await.expect("a check");
+    let seen = Arc::clone(&asked);
+    let download = move |request: CliUpdateRequest, _| {
+        seen.lock().unwrap().push(request.quantization.clone());
+        let landed = request.model_path.clone();
+        std::future::ready(Ok(fetched(request, landed)))
+    };
+    ops.apply_upgrade_with(id, None, download)
+        .await
+        .expect("an upgrade");
+
+    assert_eq!(
+        (check.changes[0].change, check.changes[0].path.as_str()),
+        (FileChangeKind::Changed, UPGRADE_WEIGHTS)
+    );
+    assert_eq!(check.changes.len(), 1);
+    assert_eq!(*asked.lock().unwrap(), ["Q8_0"]);
+}
+
 /// A model the check finds up to date is not downloaded.
 #[tokio::test]
 async fn an_up_to_date_model_is_not_downloaded() {

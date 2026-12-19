@@ -31,9 +31,16 @@ const HUB_OID: &str = "newer";
 /// The id the queue gives a `Q8_0` download of [`REPO`].
 const QUEUED: &str = "owner/zeta-GGUF:Q8_0";
 
-/// A Hub holding [`REPO`], whose one variant is [`WEIGHTS`] under [`HUB_OID`].
+/// A Hub holding [`REPO`], whose `Q8_0` variant is [`WEIGHTS`] under
+/// [`HUB_OID`], beside a `Q4_K_M` one.
 fn hub() -> FakeHub {
-    FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 7, HUB_OID)])
+    FakeHub::repo(
+        REPO,
+        vec![
+            hub_file(WEIGHTS, 7, HUB_OID),
+            hub_file("zeta.Q4_K_M.gguf", 7, "q4"),
+        ],
+    )
 }
 
 /// A daemon whose library is in `dir`, with [`hub`] and `queue` behind its

@@ -162,7 +162,9 @@ fn listed_sha256<'a>(file: &'a HfFileInfo, repo: &str) -> Result<&'a str, Update
 /// # Errors
 ///
 /// - [`UpdateCheckError::Hub`] with [`HfPortError::QuantizationNotFound`]
-///   when `label` names no single variant of the repository
+///   when no variant of the repository has `label`
+///   ([`RepoSnapshot::stored_variant_files`]: compared exactly, case
+///   ignored)
 /// - [`UpdateCheckError::NoSha256`] when a file of the variant, or the
 ///   projector a record names, has no SHA-256 on the Hub
 pub fn update_check(
@@ -173,7 +175,7 @@ pub fn update_check(
 ) -> Result<UpdateCheck, UpdateCheckError> {
     let repo = snapshot.model_id();
     let variant = snapshot
-        .variant_files(label)
+        .stored_variant_files(label)
         .map_err(UpdateCheckError::Hub)?;
     let weights: Vec<&ModelFile> = records
         .iter()

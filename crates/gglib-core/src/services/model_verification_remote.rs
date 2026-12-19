@@ -335,8 +335,9 @@ impl ModelVerificationService {
     /// with, which names one of its variants.
     ///
     /// Refused before the Hub is asked when the model has no label, and
-    /// after, by the label, when the repository has no variant of it: no
-    /// other variant stands in for it.
+    /// after, by the label, when no variant of the repository has it
+    /// ([`RepoSnapshot::stored_variant_files`]: compared exactly, case
+    /// ignored): no other variant stands in for it.
     async fn snapshot_and_label(
         &self,
         repo_id: &str,
@@ -351,7 +352,7 @@ impl ModelVerificationService {
             .await
             .map_err(|e| format!("Failed to list {repo_id}'s variants: {e}"))?;
         snapshot
-            .variant_files(&label)
+            .stored_variant_files(&label)
             .map_err(|gone| UpdateCheckError::Hub(gone).to_string())?;
         Ok((snapshot, label))
     }

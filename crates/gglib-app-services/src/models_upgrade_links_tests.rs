@@ -46,7 +46,13 @@ async fn library(linked: Option<&str>) -> Library {
     let pool = gglib_db::setup_test_database().await.expect("a database");
     let repos = gglib_db::CoreFactory::build_repos(pool);
     let rows: Arc<dyn ModelFilesRepositoryPort> = Arc::clone(&repos.model_files);
-    let hub = FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 7, "newer")]);
+    let hub = FakeHub::repo(
+        REPO,
+        vec![
+            hub_file(WEIGHTS, 7, "newer"),
+            hub_file("zeta.Q4_K_M.gguf", 7, "q4"),
+        ],
+    );
     let core = Arc::new(AppCore::new(
         repos,
         Arc::new(hub),

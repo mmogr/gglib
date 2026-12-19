@@ -28,9 +28,17 @@ pub(crate) const RECORDED: &str =
     "5f2c9b0e7c6a3d1f8e4b2a9c7d5e3f1a0b8c6d4e2f0a9b7c5d3e1f0a2b4c6d8e";
 
 /// [`UPGRADE_REPO`] on a Hub, its weights at `sha256`: [`RECORDED`] for a
-/// model up to date, anything else for one with a changed file.
+/// model up to date, anything else for one with a changed file. A second
+/// variant, `Q4_K_M`, makes the weights' label the `Q8_0` a download
+/// stores.
 pub(crate) fn upgrade_hub(sha256: &str) -> FakeHub {
-    FakeHub::repo(UPGRADE_REPO, vec![hub_file(UPGRADE_WEIGHTS, 1, sha256)])
+    FakeHub::repo(
+        UPGRADE_REPO,
+        vec![
+            hub_file(UPGRADE_WEIGHTS, 1, sha256),
+            hub_file("zeta.Q4_K_M.gguf", 1, RECORDED),
+        ],
+    )
 }
 
 /// A library over `hub`, whose downloads queue on `downloads`, asking the

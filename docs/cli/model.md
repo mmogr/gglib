@@ -277,8 +277,11 @@ model's files, a README edit say, is no update. `upgrade <model>` makes the
 same check, and when the model is not up to date, lists the files, asks, and
 downloads them; a file on disk is replaced once its new copy is in.
 
-- A model whose label its repository does not have is told so by both, and
-  by `repair`: download it again to check or update it.
+- The model's stored label is compared with the repository's labels as it
+  is, case ignored: a variant that only holds it as a token (`UD-Q4_K_M` for
+  `Q4_K_M`) is not the model. A model whose label its repository does not
+  have is told so by both, and by `repair`: download it again to check or
+  update it.
 - Like `remove`, `upgrade` refuses a model that is being served under the
   same data root, before it asks the Hub anything; `-y` skips the
   confirmation and stops nothing.
