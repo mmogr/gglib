@@ -326,16 +326,36 @@ async fn a_plans_connections_reach_the_native_transport() {
     assert_eq!(pair.cdn_ranges(), [None]);
 }
 
-/// A guard that answers `refusals` in turn, `Some` refusing with its words,
-/// and then allows every replacement; it counts what it was asked.
-fn guard(refusals: Vec<Option<&'static str>>) -> (ReplaceGuard, Arc<Mutex<usize>>) {
-    let asked = Arc::new(Mutex::new(0));
-    let counted = Arc::clone(&asked);
+/// The paths a guard was asked about, in order.
+type Asked = Arc<Mutex<Vec<PathBuf>>>;
+
+/// A guard that, asked about `dest`, answers `refusals` in turn, `Some`
+/// refusing with its words, and then allows; it allows any other path. It
+/// keeps every path it is asked about.
+fn guard(dest: &Path, refusals: Vec<Option<&'static str>>) -> (ReplaceGuard, Asked) {
+    let asked = Asked::default();
+    let kept = Arc::clone(&asked);
+    let dest = dest.to_path_buf();
     let refusals = Arc::new(Mutex::new(refusals.into_iter()));
-    let guard: ReplaceGuard = Arc::new(move |_path| {
-        *counted.lock().unwrap() += 1;
-        let answer = refusals.lock().unwrap().next().flatten();
+    let guard: ReplaceGuard = Arc::new(move |path: PathBuf| {
+        kept.lock().unwrap().push(path.clone());
+        let answer = if path == dest {
+            refusals.lock().unwrap().next().flatten()
+        } else {
+            None
+        };
         Box::pin(async move { answer.map_or(Ok(()), |why| Err(why.to_owned())) })
+    });
+    (guard, asked)
+}
+
+/// A guard that refuses every replacement, and keeps what it is asked.
+fn refusing_all() -> (ReplaceGuard, Asked) {
+    let asked = Asked::default();
+    let kept = Arc::clone(&asked);
+    let guard: ReplaceGuard = Arc::new(move |path: PathBuf| {
+        kept.lock().unwrap().push(path);
+        Box::pin(async { Err("refused".to_owned()) })
     });
     (guard, asked)
 }
@@ -359,7 +379,7 @@ async fn a_replacement_the_guard_refuses_is_not_fetched() {
     let (mut plan, _) = plan(dir.path(), 4096, &sha256);
     let in_use = "model.gguf is used by model 'Zeta', which is being served on port 9000. Stop \
                   its server first.";
-    let (refusing, asked) = guard(vec![Some(in_use)]);
+    let (refusing, asked) = guard(&dest, vec![Some(in_use)]);
     plan.replace_guard = Some(refusing);
 
     let refused = download_file(&plan, &server.url()).await;
@@ -369,7 +389,7 @@ async fn a_replacement_the_guard_refuses_is_not_fetched() {
         "{refused:?}"
     );
     assert_eq!(server.request_count(), 0, "nothing is fetched");
-    assert_eq!(*asked.lock().unwrap(), 1);
+    assert_eq!(*asked.lock().unwrap(), std::slice::from_ref(&dest));
     assert_eq!(std::fs::read(&dest).unwrap(), old);
 }
 
@@ -390,7 +410,7 @@ async fn a_replacement_refused_at_the_rename_keeps_its_verified_part() {
     let old = other_bytes(4096);
     std::fs::write(&dest, &old).unwrap();
     let (mut plan, _) = plan(dir.path(), 4096, &sha256);
-    let (refusing, asked) = guard(vec![None, Some("served now")]);
+    let (refusing, asked) = guard(&dest, vec![None, Some("served now")]);
     plan.replace_guard = Some(refusing);
 
     let refused = download_file(&plan, &server.url()).await;
@@ -401,8 +421,8 @@ async fn a_replacement_refused_at_the_rename_keeps_its_verified_part() {
     );
     assert_eq!(
         *asked.lock().unwrap(),
-        2,
-        "before the fetch and at the rename"
+        [dest.clone(), dest.clone()],
+        "the destination, before the fetch and at the rename"
     );
     assert_eq!(std::fs::read(&dest).unwrap(), old, "the old file stays");
     let part = dir
@@ -423,4 +443,50 @@ async fn a_replacement_refused_at_the_rename_keeps_its_verified_part() {
     assert_eq!(std::fs::read(&dest).unwrap(), body);
     assert_eq!(server.request_count(), 1, "nothing more is asked");
     assert_eq!(left(dir.path()), ["model.gguf"]);
+}
+
+/// With nothing at the destination there is nothing to replace: the file is
+/// fetched and put in place, and the guard, which refuses everything, is
+/// never asked.
+#[tokio::test]
+async fn a_new_file_is_fetched_without_asking_the_guard() {
+    let body = body_of(4096);
+    let sha256 = sha256_of(&body);
+    let server = TestServer::start(vec![Reply::File {
+        body: body.clone(),
+        etag: None,
+    }])
+    .await;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (mut plan, _) = plan(dir.path(), 4096, &sha256);
+    let (refusing, asked) = refusing_all();
+    plan.replace_guard = Some(refusing);
+
+    let landed = download_file(&plan, &server.url())
+        .await
+        .expect("the file is fetched");
+
+    assert_eq!(landed, Landed::Fetched);
+    assert_eq!(std::fs::read(dir.path().join("model.gguf")).unwrap(), body);
+    assert!(asked.lock().unwrap().is_empty(), "the guard is never asked");
+}
+
+/// A file of the plan's bytes is kept as it is, and the guard, which
+/// refuses everything, is never asked: nothing is replaced.
+#[tokio::test]
+async fn a_file_of_the_plans_bytes_is_adopted_without_asking_the_guard() {
+    let body = body_of(4096);
+    let sha256 = sha256_of(&body);
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join("model.gguf"), &body).unwrap();
+    let (mut plan, _) = plan(dir.path(), 4096, &sha256);
+    let (refusing, asked) = refusing_all();
+    plan.replace_guard = Some(refusing);
+
+    let landed = download_file(&plan, NO_URL)
+        .await
+        .expect("the file is kept");
+
+    assert_eq!(landed, Landed::Adopted);
+    assert!(asked.lock().unwrap().is_empty(), "the guard is never asked");
 }

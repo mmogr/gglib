@@ -199,13 +199,13 @@ async fn a_download_onto_matching_files_fetches_nothing_and_registers_them() {
     assert!(download.projector_path.is_some());
 }
 
-/// Says every file is used by the model it names.
-struct Serving(ServedModel);
+/// Says the file at its path is used by the model it names, and no other.
+struct Serving(std::path::PathBuf, ServedModel);
 
 #[async_trait]
 impl ServedFilesPort for Serving {
-    async fn served_model_using(&self, _path: &std::path::Path) -> Option<ServedModel> {
-        Some(self.0.clone())
+    async fn served_model_using(&self, path: &std::path::Path) -> Option<ServedModel> {
+        (path == self.0).then(|| self.1.clone())
     }
 }
 
@@ -232,10 +232,13 @@ async fn a_file_a_served_model_uses_is_not_replaced() {
         },
         Arc::new(crate::test_hub::ImageHeadParser),
     );
-    manager.bind_served_files(Arc::new(Serving(ServedModel {
-        name: "Zeta".to_owned(),
-        port: 9000,
-    })));
+    manager.bind_served_files(Arc::new(Serving(
+        folder.join("zeta.Q8_0.gguf"),
+        ServedModel {
+            name: "Zeta".to_owned(),
+            port: 9000,
+        },
+    )));
     manager
         .queue_download_smart(REPO, Some("Q8_0".to_string()), None)
         .await
