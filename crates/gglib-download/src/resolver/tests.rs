@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use gglib_core::domain::{ComponentRole, ImageFamily};
 use gglib_core::download::GgufFileRole;
+use gglib_core::ports::huggingface::fake_hub::stand_in_sha256;
 
 use super::*;
 use crate::quant_selector::QuantizationSelector;
@@ -124,9 +125,15 @@ async fn each_file_keeps_its_size_and_oid() {
     let weights = &resolution.files[0];
     let projector = &resolution.files[1];
     assert_eq!(weights.size, Some(1_000));
-    assert_eq!(weights.oid.as_deref(), Some("oid-zeta.Q8_0.gguf"));
+    assert_eq!(
+        weights.oid.as_deref(),
+        Some(stand_in_sha256("zeta.Q8_0.gguf").as_str())
+    );
     assert_eq!(projector.size, Some(300));
-    assert_eq!(projector.oid.as_deref(), Some("oid-mmproj-F16.gguf"));
+    assert_eq!(
+        projector.oid.as_deref(),
+        Some(stand_in_sha256("mmproj-F16.gguf").as_str())
+    );
 }
 
 /// The pre-split shape: the projector of the same quantization was the
@@ -257,7 +264,7 @@ async fn an_image_models_companions_follow_its_weights_from_their_own_repositori
     );
     assert_eq!(
         resolution.files[1].oid.as_deref(),
-        Some("oid-ae.safetensors")
+        Some(stand_in_sha256("ae.safetensors").as_str())
     );
     assert_eq!(resolution.total_size(), Some(1_030));
     assert_eq!(resolution.shard_count(), 1);

@@ -5,7 +5,7 @@ use std::path::Path;
 
 use super::*;
 use crate::domain::image_family_goldens::{Golden, StandIn};
-use crate::ports::huggingface::fake_hub::{FakeHub, hub_file};
+use crate::ports::huggingface::fake_hub::{FakeHub, hub_file, stand_in_sha256};
 use crate::ports::{GgufCapabilities, GgufMetadata, GgufParseError, HeadMetadata, TensorTable};
 
 /// Reads a head that is a measured file's name as that file's tensor table,
@@ -70,7 +70,7 @@ fn listed(family: ImageFamily) -> Vec<(String, HfFileInfo)> {
         .components
         .iter()
         .map(|spec| {
-            let file = hub_file(spec.path, spec.size, &format!("oid-{}", spec.path));
+            let file = hub_file(spec.path, spec.size, &stand_in_sha256(spec.path));
             (spec.repo.to_owned(), file)
         })
         .collect()
@@ -129,7 +129,7 @@ async fn a_flux_head_brings_its_three_companions_from_their_own_repositories() {
     );
     assert_eq!(
         companions[0].file.sha256.as_deref(),
-        Some("oid-ae.safetensors")
+        Some(stand_in_sha256("ae.safetensors").as_str())
     );
 }
 

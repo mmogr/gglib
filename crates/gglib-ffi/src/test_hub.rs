@@ -8,7 +8,7 @@
 use std::fmt::Write as _;
 
 use gglib_core::ports::HfRepoInfo;
-use gglib_core::ports::huggingface::fake_hub::{FakeHub, hub_file};
+use gglib_core::ports::huggingface::fake_hub::{FakeHub, hub_file, stand_in_sha256};
 use gglib_core::ports::huggingface::variants_of;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -85,7 +85,7 @@ pub(crate) fn recorded_hub() -> FakeHub {
     let head = chat_model("phi3", RECORDED_TRAINED_CTX).bytes();
     for variant in variants_of(paths.iter().map(|path| (*path, 0))) {
         for path in &variant.file_paths {
-            let file = hub_file(path, size_of(&variant.label), &format!("oid-{path}"));
+            let file = hub_file(path, size_of(&variant.label), &stand_in_sha256(path));
             hub = hub
                 .with_repo(RECORDED_REPO, vec![file])
                 .with_head(path, &head);

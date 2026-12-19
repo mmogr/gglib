@@ -3,7 +3,10 @@
 //! It serves each file it holds at `/{repo}/resolve/{revision}/{path}`, as
 //! the Hub's resolve endpoint does once its redirect is followed: the whole
 //! file, or from a `Range: bytes=<n>-` request's `n` on, with the file's
-//! SHA-256 in `X-Linked-Etag`. Armed with [`FileServer::stall_once`], it
+//! SHA-256 in `X-Linked-Etag`. A file is held at its repository's commit
+//! as the fake Hub gives it ([`commit_of`]) and at `main`, where a
+//! repository that gained a commit since can hold other bytes
+//! ([`FileServer::start_moved`]); at any other revision it is not found. Armed with [`FileServer::stall_once`], it
 //! sends the next whole-file answer only so far and holds the connection
 //! open there, so a download can be stopped part-way.
 
@@ -13,6 +16,8 @@ use tokio::io::AsyncWriteExt;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Notify;
 
+use gglib_core::ports::huggingface::fake_hub::commit_of;
+
 use crate::runtime::runtime;
 use crate::test_hub::HubFile;
 
@@ -20,6 +25,8 @@ use crate::test_hub::HubFile;
 pub(crate) type Asked = Vec<(String, Option<String>)>;
 
 struct Served {
+    /// Each file held, as `{repo}/{revision}/{path}`, its bytes and their
+    /// SHA-256.
     files: Vec<(String, Vec<u8>, String)>,
     asked: Mutex<Asked>,
     /// Bytes to send of the next whole-file answer before holding it.
@@ -40,16 +47,33 @@ impl FileServer {
     /// A server of `files`, listening on a port of its own on the library's
     /// runtime.
     pub(crate) fn start(files: &[HubFile]) -> Self {
+        Self::start_moved(files, &[])
+    }
+
+    /// A server of `files`, each held at its repository's commit, and at
+    /// `main` unless `main` holds other bytes for it: the files of a
+    /// repository that gained a commit since.
+    pub(crate) fn start_moved(files: &[HubFile], main: &[HubFile]) -> Self {
+        let held = |file: &HubFile, revision: &str| {
+            (
+                format!("{}/{revision}/{}", file.repo, file.path),
+                file.bytes.clone(),
+                file.digest(),
+            )
+        };
+        let at_main = files
+            .iter()
+            .filter(|file| {
+                !main
+                    .iter()
+                    .any(|moved| moved.repo == file.repo && moved.path == file.path)
+            })
+            .chain(main);
         let served = Arc::new(Served {
             files: files
                 .iter()
-                .map(|file| {
-                    (
-                        format!("{}/{}", file.repo, file.path),
-                        file.bytes.clone(),
-                        file.digest(),
-                    )
-                })
+                .map(|file| held(file, &commit_of(&file.repo)))
+                .chain(at_main.map(|file| held(file, "main")))
                 .collect(),
             asked: Mutex::new(Vec::new()),
             stall: Mutex::new(None),
@@ -115,7 +139,7 @@ async fn answer(served: Arc<Served>, request: gglib_test_http::Request, mut stre
             .path
             .strip_prefix('/')
             .and_then(|path| path.split_once("/resolve/"))
-            .and_then(|(repo, rest)| Some(format!("{repo}/{}", rest.split_once('/')?.1)))
+            .map(|(repo, rest)| format!("{repo}/{rest}"))
             .is_some_and(|wanted| &wanted == key)
     });
     let Some((_, bytes, digest)) = held else {
@@ -183,4 +207,51 @@ async fn answer(served: Arc<Served>, request: gglib_test_http::Request, mut stre
         }
     }
     let _ = stream.shutdown().await;
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::io::AsyncReadExt;
+
+    use super::*;
+
+    /// The body of the server's answer to `path`, and its status line.
+    fn get(server: &FileServer, path: &str) -> (String, Vec<u8>) {
+        let address = server.url.strip_prefix("http://").unwrap().to_owned();
+        let request = format!("GET {path} HTTP/1.1\r\nHost: {address}\r\n\r\n");
+        runtime().block_on(async move {
+            let mut stream = TcpStream::connect(address).await.unwrap();
+            stream.write_all(request.as_bytes()).await.unwrap();
+            let mut answer = Vec::new();
+            stream.read_to_end(&mut answer).await.unwrap();
+            let end = answer.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+            let head = String::from_utf8_lossy(&answer[..end]).into_owned();
+            let status = head.lines().next().unwrap().to_owned();
+            (status, answer[end + 4..].to_vec())
+        })
+    }
+
+    /// A file is held at its repository's commit and at `main`, where a
+    /// repository that moved holds other bytes; any other revision is not
+    /// found.
+    #[test]
+    fn each_revision_answers_with_its_own_bytes() {
+        let file = |bytes: &[u8]| HubFile {
+            repo: "o/r".to_owned(),
+            path: "m.gguf".to_owned(),
+            bytes: bytes.to_vec(),
+        };
+        let server = FileServer::start_moved(&[file(b"at the commit")], &[file(b"on main")]);
+        let commit = commit_of("o/r");
+
+        let (status, body) = get(&server, &format!("/o/r/resolve/{commit}/m.gguf"));
+        assert_eq!(
+            (status.as_str(), body.as_slice()),
+            ("HTTP/1.1 200 OK", &b"at the commit"[..])
+        );
+        let (_, body) = get(&server, "/o/r/resolve/main/m.gguf");
+        assert_eq!(body, b"on main");
+        let (status, _) = get(&server, "/o/r/resolve/v1.0/m.gguf");
+        assert_eq!(status, "HTTP/1.1 404 Not Found");
+    }
 }

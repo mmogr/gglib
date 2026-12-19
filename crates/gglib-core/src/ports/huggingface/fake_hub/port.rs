@@ -6,7 +6,7 @@ use async_trait::async_trait;
 
 use super::FakeHub;
 use crate::hub_limit::HubBucket;
-use crate::ports::huggingface::client::{HUB_ROOT, HfClientPort, hub_file_url};
+use crate::ports::huggingface::client::HfClientPort;
 use crate::ports::huggingface::error::{HfPortError, HfPortResult};
 use crate::ports::huggingface::snapshot::RepoSnapshot;
 use crate::ports::huggingface::types::{HfSearchOptions, HfSearchResult};
@@ -121,8 +121,6 @@ impl HfClientPort for FakeHub {
     }
 
     fn file_url(&self, model_id: &str, path: &str, revision: &str) -> String {
-        self.served_at
-            .clone()
-            .unwrap_or_else(|| hub_file_url(HUB_ROOT, model_id, path, revision))
+        self.address_of(model_id, path, revision)
     }
 }

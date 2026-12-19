@@ -67,6 +67,11 @@ pub(crate) enum Reply {
     /// Refuse the request for the rate limit, as Hugging Face did on
     /// 2026-11-23, its file allowance spent with `t` seconds to its reset.
     Limited { t: u64 },
+    /// Serve, as [`Reply::File`] with its digest, the bytes held for the
+    /// revision the request's `resolve/` address names
+    /// ([`TestServer::resolve_url_at`]); a revision none is held for is not
+    /// found.
+    Revisions(Vec<(String, Vec<u8>)>),
 }
 
 pub(crate) struct TestServer {
@@ -113,7 +118,12 @@ impl TestServer {
     /// The file's address as the Hub gives it, under `resolve/`: one that
     /// counts against the file allowance.
     pub(crate) fn resolve_url(&self) -> String {
-        format!("{}/owner/repo/resolve/main/model.gguf", self.base_url)
+        self.resolve_url_at("main")
+    }
+
+    /// The file's address as the Hub gives it at `revision`.
+    pub(crate) fn resolve_url_at(&self, revision: &str) -> String {
+        format!("{}/owner/repo/resolve/{revision}/model.gguf", self.base_url)
     }
 
     /// The count of requests the server has had, for a sink that reads it
@@ -215,27 +225,22 @@ async fn handle_one(
                 socket.write_all(&body).await?;
             }
         }
-        Reply::File { body, etag } => {
-            if start >= body.len() {
-                let head = format!(
-                    "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Length: 0\r\n{}Connection: close\r\n\r\n",
-                    etag_header(etag.as_deref())
-                );
-                socket.write_all(head.as_bytes()).await?;
-            } else if start > 0 {
-                let slice = &body[start..];
-                let head = format!(
-                    "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {}-{}/{}\r\n{}Connection: close\r\n\r\n",
-                    slice.len(),
-                    start,
-                    body.len() - 1,
-                    body.len(),
-                    etag_header(etag.as_deref())
-                );
-                socket.write_all(head.as_bytes()).await?;
-                socket.write_all(slice).await?;
+        Reply::File { body, etag } => file(socket, &body, etag.as_deref(), start).await?,
+        Reply::Revisions(held) => {
+            let asked = request
+                .path
+                .strip_prefix("/owner/repo/resolve/")
+                .and_then(|rest| rest.split_once('/'))
+                .map(|(revision, _)| revision);
+            let found = held
+                .iter()
+                .find(|(revision, _)| Some(revision.as_str()) == asked);
+            if let Some((_, body)) = found {
+                file(socket, body, Some(&sha256_of(body)), start).await?;
             } else {
-                write_full(socket, &body, etag.as_deref()).await?;
+                let refusal =
+                    "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                socket.write_all(refusal.as_bytes()).await?;
             }
         }
         Reply::Truncated { body, limit } => {
@@ -271,6 +276,37 @@ async fn handle_one(
 
     socket.flush().await?;
     Ok(())
+}
+
+/// `body` from byte `start`, with `etag` as its digest: the whole of it, the
+/// rest of it from `start`, or, from past its end, a `416`.
+async fn file(
+    socket: &mut tokio::net::TcpStream,
+    body: &[u8],
+    etag: Option<&str>,
+    start: usize,
+) -> std::io::Result<()> {
+    if start >= body.len() {
+        let head = format!(
+            "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Length: 0\r\n{}Connection: close\r\n\r\n",
+            etag_header(etag)
+        );
+        socket.write_all(head.as_bytes()).await
+    } else if start > 0 {
+        let slice = &body[start..];
+        let head = format!(
+            "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {}-{}/{}\r\n{}Connection: close\r\n\r\n",
+            slice.len(),
+            start,
+            body.len() - 1,
+            body.len(),
+            etag_header(etag)
+        );
+        socket.write_all(head.as_bytes()).await?;
+        socket.write_all(slice).await
+    } else {
+        write_full(socket, body, etag).await
+    }
 }
 
 /// The refusal Hugging Face answered a spent allowance with, on 2026-11-23,
@@ -460,6 +496,38 @@ pub(crate) fn request<'a>(
 // ============================================================================
 // Happy path and atomicity
 // ============================================================================
+
+/// The stand-in answers each revision with its own bytes: a commit's are
+/// fetched though `main` holds others, and a revision it does not hold is
+/// not found.
+#[tokio::test]
+async fn a_revision_is_answered_with_its_own_bytes() {
+    let (at_commit, at_main) = (body_of(3000), body_of(3100));
+    let commit = "89abcdef0123456789abcdef0123456789abcdef";
+    let server = TestServer::start(vec![Reply::Revisions(vec![
+        (commit.to_owned(), at_commit.clone()),
+        ("main".to_owned(), at_main),
+    ])])
+    .await;
+    let fx = Fixture::new();
+
+    let url = server.resolve_url_at(commit);
+    download_file(&build_client(), &request(&url, &fx.dest, None, None))
+        .await
+        .expect("the commit's file downloads");
+    assert_eq!(std::fs::read(&fx.dest).unwrap(), at_commit);
+
+    let elsewhere = server.resolve_url_at("v1.0");
+    let refused = download_file(
+        &build_client(),
+        &request(&elsewhere, &Fixture::new().dest, None, None),
+    )
+    .await;
+    assert!(
+        matches!(refused, Err(NativeError::NotFound(_))),
+        "{refused:?}"
+    );
+}
 
 #[tokio::test]
 async fn downloads_a_file_and_publishes_it_atomically() {

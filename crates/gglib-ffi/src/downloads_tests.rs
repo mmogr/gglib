@@ -47,8 +47,7 @@ fn rig() -> Rig {
         bytes: bytes.clone(),
     };
     let server = FileServer::start(std::slice::from_ref(&file));
-    let hub = holding(recorded_hub(), vec![file])
-        .served_at(&format!("{}/{REPO}/resolve/main/{FILE}", server.url));
+    let hub = holding(recorded_hub(), vec![file]).served_under(&server.url);
     let root = TempDir::new().unwrap();
     let library = library_over(hub, &root);
     Rig {
