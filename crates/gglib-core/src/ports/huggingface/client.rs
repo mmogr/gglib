@@ -15,14 +15,19 @@ use async_trait::async_trait;
 /// as an image model's.
 pub const SNIFF_HEAD_BYTES: u64 = 1 << 20;
 
-/// The address `huggingface.co` serves the bytes of the file at `path` in
-/// repository `model_id` from, at `revision` (a branch, tag or commit).
+/// The root of the Hub's own site, under which it serves every file.
+pub const HUB_ROOT: &str = "https://huggingface.co";
+
+/// The address the Hub at `root` ([`HUB_ROOT`] for Hugging Face's own)
+/// serves the bytes of the file at `path` in repository `model_id` from, at
+/// `revision` (a branch, tag or commit).
 ///
 /// The resolve endpoint: it answers with a redirect to the CDN for an LFS
 /// object, and the CDN honours `Range` requests.
 #[must_use]
-pub fn hub_file_url(model_id: &str, path: &str, revision: &str) -> String {
-    format!("https://huggingface.co/{model_id}/resolve/{revision}/{path}")
+pub fn hub_file_url(root: &str, model_id: &str, path: &str, revision: &str) -> String {
+    let root = root.trim_end_matches('/');
+    format!("{root}/{model_id}/resolve/{revision}/{path}")
 }
 
 /// Port trait for `HuggingFace` Hub operations.
@@ -82,10 +87,10 @@ pub trait HfClientPort: Send + Sync {
     }
 
     /// The address a download reads the whole of the file at `path` in
-    /// repository `model_id` from, at `revision`: by default the Hub's own,
-    /// [`hub_file_url`].
+    /// repository `model_id` from, at `revision`: by default Hugging Face's
+    /// own, [`hub_file_url`] at [`HUB_ROOT`].
     fn file_url(&self, model_id: &str, path: &str, revision: &str) -> String {
-        hub_file_url(model_id, path, revision)
+        hub_file_url(HUB_ROOT, model_id, path, revision)
     }
 
     /// Fetch a repository's `generation_config.json`, if it has one.

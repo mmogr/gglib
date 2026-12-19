@@ -188,29 +188,6 @@ impl HfSearchOptions {
         self
     }
 
-    /// Carry on from the page before's cursor.
-    #[must_use]
-    pub fn with_cursor(mut self, cursor: impl Into<String>) -> Self {
-        self.cursor = Some(cursor.into());
-        self
-    }
-
-    /// Set parameter size filters.
-    #[must_use]
-    pub const fn with_params_filter(mut self, min: Option<f64>, max: Option<f64>) -> Self {
-        self.min_params_b = min;
-        self.max_params_b = max;
-        self
-    }
-
-    /// Set sort options.
-    #[must_use]
-    pub const fn with_sort(mut self, field: HfSortField, ascending: bool) -> Self {
-        self.sort_by = field;
-        self.sort_ascending = ascending;
-        self
-    }
-
     /// Set what kind of model to look for.
     #[must_use]
     pub const fn with_kind(mut self, kind: HfModelKind) -> Self {
@@ -238,18 +215,12 @@ mod tests {
         let opts = HfSearchOptions::new()
             .with_query("llama")
             .with_limit(50)
-            .with_cursor("abc")
-            .with_params_filter(Some(7.0), Some(70.0))
-            .with_sort(HfSortField::Likes, true)
             .with_kind(HfModelKind::Image);
 
         assert_eq!(opts.query, Some("llama".to_string()));
         assert_eq!(opts.limit, 50);
-        assert_eq!(opts.cursor.as_deref(), Some("abc"));
-        assert_eq!(opts.min_params_b, Some(7.0));
-        assert_eq!(opts.max_params_b, Some(70.0));
-        assert_eq!(opts.sort_by, HfSortField::Likes);
-        assert!(opts.sort_ascending);
+        assert_eq!(opts.cursor, None);
+        assert_eq!(opts.sort_by, HfSortField::Downloads);
         assert_eq!(opts.kind, HfModelKind::Image);
         assert_eq!(HfSearchOptions::new().kind, HfModelKind::Chat);
     }

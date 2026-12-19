@@ -212,3 +212,24 @@ async fn a_short_file_answers_all_of_itself() {
         )]
     );
 }
+
+/// A client pointed at another Hub reads a file's head from the address it
+/// gives a download of that file: both at that Hub's own root.
+#[tokio::test]
+async fn a_head_and_a_download_are_asked_at_the_configured_hub() {
+    let backend = FakeBackend::new().with_body("resolve/main", b"GGUF");
+    let config = crate::models::HfConfig {
+        base_url: url::Url::parse("http://127.0.0.1:9/api/models").unwrap(),
+        ..test_config()
+    };
+    let client = HfClient::with_backend(config, backend);
+
+    HfClientPort::read_head(&client, "leejet/FLUX.1-schnell-gguf", "m.gguf", 4)
+        .await
+        .unwrap();
+    let download = HfClientPort::file_url(&client, "leejet/FLUX.1-schnell-gguf", "m.gguf", "main");
+
+    let at = "http://127.0.0.1:9/leejet/FLUX.1-schnell-gguf/resolve/main/m.gguf";
+    assert_eq!(download, at);
+    assert_eq!(client.backend.asked(), [Asked::Head(at.to_owned(), 4)]);
+}

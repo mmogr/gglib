@@ -50,7 +50,7 @@ use gglib_hf::{DefaultHfClient, HfClientConfig};
 
 async fn example() {
     // Create a client with optional authentication
-    let config = HfClientConfig::new().with_token("hf_...");
+    let config = HfClientConfig::new().with_optional_token(Some("hf_...".to_owned()));
     let client = DefaultHfClient::new(&config);
 
     // Search for models

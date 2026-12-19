@@ -12,7 +12,7 @@ use crate::client::HfClient;
 use crate::error::HfError;
 use crate::http::HttpBackend;
 use crate::models::HfRepoRef;
-use crate::url::repo_named_by;
+use crate::url::{file_address, repo_named_by};
 
 // ============================================================================
 // Error Mapping
@@ -96,7 +96,7 @@ impl<B: HttpBackend + Send + Sync> HfClientPort for HfClient<B> {
     async fn fetch_generation_config(&self, model_id: &str) -> HfPortResult<Option<String>> {
         parse_repo(model_id)?;
 
-        let raw = crate::url::build_file_url(model_id, "generation_config.json", None);
+        let raw = file_address(&self.config, model_id, "generation_config.json", "main");
         let url = url::Url::parse(&raw).map_err(|e| HfPortError::Configuration {
             message: e.to_string(),
         })?;
@@ -110,6 +110,12 @@ impl<B: HttpBackend + Send + Sync> HfClientPort for HfClient<B> {
             Err(HfError::ApiRequestFailed { status: 404, .. }) => Ok(None),
             Err(e) => Err(map_error(e)),
         }
+    }
+
+    /// The configured Hub's address of the file ([`file_address`]), where
+    /// its head is read too.
+    fn file_url(&self, model_id: &str, path: &str, revision: &str) -> String {
+        file_address(&self.config, model_id, path, revision)
     }
 
     async fn read_head(&self, model_id: &str, path: &str, max_bytes: u64) -> HfPortResult<Vec<u8>> {

@@ -36,10 +36,10 @@ async fn a_search_pages_by_the_hubs_cursor() {
     assert_eq!(ids(&first), ["Org/Model1-GGUF", "Org/Model2-GGUF"]);
     assert_eq!(first.next_cursor.as_deref(), Some("page2"));
 
-    let next = HfSearchOptions::new()
-        .with_query("llama")
-        .with_limit(8)
-        .with_cursor(first.next_cursor.unwrap());
+    let next = HfSearchOptions {
+        cursor: first.next_cursor,
+        ..HfSearchOptions::new().with_query("llama").with_limit(8)
+    };
     let next = client.search_models_page(&next).await.unwrap();
 
     assert_eq!(ids(&next), ["Org/Model3-GGUF"]);
@@ -85,7 +85,11 @@ async fn test_search_models_page_filters_by_params() {
     let client = HfClient::with_backend(test_config(), backend);
 
     // Filter for models between 5B and 100B params
-    let query = HfSearchOptions::new().with_params_filter(Some(5.0), Some(100.0));
+    let query = HfSearchOptions {
+        min_params_b: Some(5.0),
+        max_params_b: Some(100.0),
+        ..HfSearchOptions::new()
+    };
 
     let response = client.search_models_page(&query).await.unwrap();
 
@@ -267,12 +271,20 @@ async fn the_size_filters_judge_the_checked_count() {
         found.items.iter().map(|m| m.model_id.clone()).collect()
     };
 
-    let large = HfSearchOptions::new().with_params_filter(Some(20.0), None);
+    let large = HfSearchOptions {
+        min_params_b: Some(20.0),
+        max_params_b: None,
+        ..HfSearchOptions::new()
+    };
     let large = client.search_models_page(&large).await.unwrap();
     assert_eq!(ids(&large), [HAUHAUCS, QWOPUS, IMAGE_EDIT]);
     assert_eq!(large.next_cursor.as_deref(), Some("page2"));
 
-    let small = HfSearchOptions::new().with_params_filter(None, Some(2.0));
+    let small = HfSearchOptions {
+        min_params_b: None,
+        max_params_b: Some(2.0),
+        ..HfSearchOptions::new()
+    };
     let small = client.search_models_page(&small).await.unwrap();
     assert_eq!(ids(&small), [UNLISTED]);
 }

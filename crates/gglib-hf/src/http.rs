@@ -71,6 +71,10 @@ pub(crate) fn next_cursor(link: &str) -> Option<String> {
 // Reqwest Backend
 // ============================================================================
 
+/// How long one request to the Hub may take, from its start to the last
+/// byte of its answer.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// Production HTTP backend using reqwest with retry logic.
 ///
 /// Implements exponential backoff for transient server errors (5xx)
@@ -91,7 +95,7 @@ impl ReqwestBackend {
     /// the Hub's rate limit with `limits`.
     pub fn new(config: &HfConfig, limits: HubLimits) -> Self {
         let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(30))
+            .timeout(REQUEST_TIMEOUT)
             .build()
             .expect("failed to create HTTP client");
 

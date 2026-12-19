@@ -1,22 +1,25 @@
 //! One file of a repository, named by its path: its first bytes.
 
+use url::Url;
+
 use crate::error::HfResult;
 use crate::http::HttpBackend;
 use crate::models::HfRepoRef;
-use crate::url::build_resolve_url;
+use crate::url::file_address;
 
 use super::HfClient;
 
 impl<B: HttpBackend> HfClient<B> {
-    /// The first `max_bytes` bytes of the file at `path`, read from the
-    /// address a download reads the whole file from.
+    /// The first `max_bytes` bytes of the file at `path` on `main`, read
+    /// from the address a download reads the whole file from
+    /// ([`file_address`]).
     pub(crate) async fn read_head(
         &self,
         repo: &HfRepoRef,
         path: &str,
         max_bytes: u64,
     ) -> HfResult<Vec<u8>> {
-        let url = build_resolve_url(&self.config, repo, path);
+        let url = Url::parse(&file_address(&self.config, &repo.id(), path, "main"))?;
         self.backend.get_head(&url, max_bytes).await
     }
 
@@ -29,7 +32,7 @@ impl<B: HttpBackend> HfClient<B> {
         start: u64,
         max_bytes: u64,
     ) -> HfResult<Vec<u8>> {
-        let url = build_resolve_url(&self.config, repo, path);
+        let url = Url::parse(&file_address(&self.config, &repo.id(), path, "main"))?;
         self.backend.get_range(&url, start, max_bytes).await
     }
 }
