@@ -370,15 +370,24 @@ async fn wait_until_healthy(
     client: &reqwest::Client,
     starting: &mut Starting,
 ) -> Result<(), String> {
-    wait_for(|| probe(client), starting, LAUNCH_WAIT).await
+    wait_for(|| probe(client), starting, lock_is_held, LAUNCH_WAIT).await
 }
 
 /// Poll `probe` until it finds the daemon, `starting` says the daemon
 /// stopped, or `budget` runs out. A daemon that stopped fails the wait at
 /// once, in its own words: one refused its library says why and exits.
+///
+/// Not while `another_holds_the_lock`: a daemon another gglib started first
+/// stops this one at the lock, and is the one this wait then finds. A
+/// daemon refused its library does not hold the lock by then: one started
+/// beside the app opens its library before it takes the lock, and the one
+/// hosted in the app lets the lock go before its error arrives. When the
+/// budget runs out on a daemon that stopped, the wait fails in that
+/// daemon's words.
 async fn wait_for<F, Fut>(
     mut probe: F,
     starting: &mut Starting,
+    another_holds_the_lock: impl Fn() -> bool,
     budget: Duration,
 ) -> Result<(), String>
 where
@@ -386,6 +395,8 @@ where
     Fut: std::future::Future<Output = Probe>,
 {
     let deadline = tokio::time::Instant::now() + budget;
+    // Why the daemon stopped, kept from the tick it is first seen to have.
+    let mut stopped = None;
 
     loop {
         tokio::time::sleep(Duration::from_millis(250)).await;
@@ -401,15 +412,22 @@ where
             Probe::NotRunning => {}
         }
 
-        if let Some(reason) = starting.stopped() {
-            return Err(reason);
+        if stopped.is_none() {
+            stopped = starting.stopped();
+        }
+        // The lock is asked about only once the daemon has stopped: asking
+        // takes it for an instant, which a daemon still starting could meet.
+        if stopped.is_some() && !another_holds_the_lock() {
+            return Err(stopped.unwrap_or_default());
         }
 
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!(
-                "the gglib daemon did not come up within {}s",
-                budget.as_secs()
-            ));
+            return Err(stopped.unwrap_or_else(|| {
+                format!(
+                    "the gglib daemon did not come up within {}s",
+                    budget.as_secs()
+                )
+            }));
         }
     }
 }
