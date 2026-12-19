@@ -7,12 +7,12 @@ use tempfile::TempDir;
 
 use super::*;
 use crate::test_gguf::{CHAT_MODEL_KV, Gguf};
-use gglib_core::ports::huggingface::fake_hub::FakeHub;
+use gglib_core::ports::huggingface::fake_hub::{FakeHub, commit_of};
 
 use crate::test_hub::{
     HubFile, RECORDED_REPO, RECORDED_SIZES, RECORDED_TRAINED_CTX, holding, recorded_hub,
 };
-use crate::test_library::{PHONE, library_over, wait};
+use crate::test_library::{PHONE, library_over, library_over_shared, wait};
 use crate::verdict::carried;
 
 /// gglib-core's verdict on the recorded model at `weights` bytes, on
@@ -112,6 +112,25 @@ fn each_quantization_is_judged_from_its_head_at_its_size() {
         FitVerdict::Tight { ctx: 4096 }
     ));
     assert!(matches!(verdict_of("BF16"), FitVerdict::TooBig { .. }));
+}
+
+/// Each quantization's head is read at the commit the repository's
+/// snapshot was at, the one a download of it would fetch.
+#[test]
+fn each_head_is_read_at_the_snapshots_commit() {
+    let root = TempDir::new().unwrap();
+    let hub = Arc::new(recorded_hub());
+    let library = library_over_shared(Arc::clone(&hub), &root);
+
+    wait(library.quantizations(RECORDED_REPO.to_owned(), PHONE)).expect("the quantizations");
+
+    let asked = hub.heads_asked.lock().unwrap().clone();
+    assert!(!asked.is_empty());
+    let commit = commit_of(RECORDED_REPO);
+    assert!(
+        asked.iter().all(|(_, _, revision, _)| *revision == commit),
+        "{asked:?}"
+    );
 }
 
 /// A file whose tokenizer comes first, as llama.cpp's own small models'

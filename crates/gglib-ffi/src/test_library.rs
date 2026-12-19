@@ -44,7 +44,13 @@ pub(crate) fn dirs_in(root: &TempDir) -> LibraryDirs {
 /// A library in `root`'s folders over `hub`, built by the composition root
 /// as [`crate::open_library`] builds one.
 pub(crate) fn library_over(hub: FakeHub, root: &TempDir) -> Arc<Library> {
-    let hub: Arc<dyn HfClientPort> = Arc::new(hub);
+    library_over_shared(Arc::new(hub), root)
+}
+
+/// [`library_over`] a Hub the test keeps a hold of, to read what it was
+/// asked.
+pub(crate) fn library_over_shared(hub: Arc<FakeHub>, root: &TempDir) -> Arc<Library> {
+    let hub: Arc<dyn HfClientPort> = hub;
     wait(async {
         let (config, models_dir) = config_for(&dirs_in(root), None).expect("the folders");
         let feed = Arc::new(DownloadFeed::new());
