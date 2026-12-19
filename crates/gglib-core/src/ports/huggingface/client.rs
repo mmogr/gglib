@@ -24,9 +24,14 @@ pub const HUB_ROOT: &str = "https://huggingface.co";
 ///
 /// The resolve endpoint: it answers with a redirect to the CDN for an LFS
 /// object, and the CDN honours `Range` requests.
+///
+/// A `#` or `?` in a file's name is written escaped, so the address still
+/// names the whole file where it would otherwise end at a fragment or a
+/// query.
 #[must_use]
 pub fn hub_file_url(root: &str, model_id: &str, path: &str, revision: &str) -> String {
     let root = root.trim_end_matches('/');
+    let path = path.replace('#', "%23").replace('?', "%3F");
     format!("{root}/{model_id}/resolve/{revision}/{path}")
 }
 
@@ -120,4 +125,22 @@ mod tests {
 
     // Verify the trait is object-safe
     fn _assert_object_safe(_: Arc<dyn HfClientPort>) {}
+
+    #[test]
+    fn a_file_address_keeps_a_hash_and_a_question_mark_in_its_path() {
+        let address = hub_file_url(HUB_ROOT, "o/r", "sub/model #1?.gguf", "main");
+
+        let url = url::Url::parse(&address).unwrap();
+        assert_eq!(url.path(), "/o/r/resolve/main/sub/model%20%231%3F.gguf");
+        assert_eq!(url.query(), None);
+        assert_eq!(url.fragment(), None);
+    }
+
+    #[test]
+    fn a_file_address_is_under_the_root_at_the_revision() {
+        assert_eq!(
+            hub_file_url("http://127.0.0.1:9/", "o/r", "q/m.gguf", "abc123"),
+            "http://127.0.0.1:9/o/r/resolve/abc123/q/m.gguf"
+        );
+    }
 }
