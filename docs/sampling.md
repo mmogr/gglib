@@ -522,10 +522,7 @@ gglib model explain <id> --profile coding
 gglib model update <id> --presence-penalty 0.8
 ```
 
-A row with defaults and no origin reads as user-set. The one recipe gglib once
-wrote without a label — the `reasoning` recipe, as it was before ADR 0022 —
-was cleared from every row by a one-time migration, along with every copy
-labelled `auto_detected`.
+A row with defaults and no origin reads as user-set.
 
 ## `gglib model explain`
 

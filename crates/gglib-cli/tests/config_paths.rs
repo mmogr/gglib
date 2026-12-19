@@ -66,7 +66,7 @@ fn database(data: &Path) -> std::path::PathBuf {
 }
 
 /// The files beside the library `db` that belong to it: the file itself,
-/// its `-wal` and `-shm`, and any backup.
+/// its `-wal` and `-shm`.
 fn library_files(db: &Path) -> Vec<std::path::PathBuf> {
     let Ok(entries) = std::fs::read_dir(db.parent().expect("a parent")) else {
         return Vec::new();
@@ -219,12 +219,6 @@ fn the_old_lines_come_first_and_each_copy_on_path_follows() {
     assert_eq!(key, "schema_generation", "{stdout}");
     assert!(generation.parse::<i64>().is_ok(), "{stdout}");
     rest = &rest[1..];
-    if rest
-        .first()
-        .is_some_and(|(key, _)| *key == "database_backup")
-    {
-        rest = &rest[1..];
-    }
     for (key, _) in rest {
         assert!(
             numbered(key, "gglib_on_path")

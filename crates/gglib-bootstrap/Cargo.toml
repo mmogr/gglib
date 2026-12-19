@@ -32,6 +32,8 @@ tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
 chrono = { workspace = true }
 # `FakeHub`, the Hub a wired core asks in a test.
 gglib-core = { workspace = true, features = ["test-utils"] }
+# `write_older_database`, a library an older gglib made.
+gglib-db = { workspace = true, features = ["test-utils"] }
 
 [lints]
 workspace = true

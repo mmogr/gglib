@@ -45,9 +45,7 @@ async fn the_database_is_not_readable_by_other_users() {
     let root = tempfile::tempdir().expect("tempdir");
     let db = root.path().join("data").join("gglib.db");
 
-    let pool = setup_database(&db, &gglib_core::ports::NoopGgufParser)
-        .await
-        .expect("setup");
+    let pool = setup_database(&db).await.expect("setup");
     // Held, because the last connection to close removes the `-wal` and `-shm`.
     let _held = pool.acquire().await.expect("connection");
 
@@ -62,26 +60,27 @@ async fn the_data_directory_is_not_listable_by_other_users() {
     let root = tempfile::tempdir().expect("tempdir");
     let data = root.path().join("data");
 
-    setup_database(&data.join("gglib.db"), &gglib_core::ports::NoopGgufParser)
-        .await
-        .expect("setup");
+    setup_database(&data.join("gglib.db")).await.expect("setup");
 
     assert_eq!(mode(&data) & 0o077, 0, "{:o}", mode(&data));
 }
 
-/// What an older build left: everything readable, and a `-wal` and `-shm`
+/// A library whose files were left readable by all, with a `-wal` and `-shm`
 /// with content in them, as they have while a daemon holds the database open.
 /// `SQLite` sets the mode of a `-wal` or `-shm` it creates or finds empty and
 /// never of one with content, so these are gglib's to tighten.
 #[tokio::test]
-async fn a_database_an_older_build_left_readable_is_tightened_with_its_wal_and_shm() {
+async fn a_database_left_readable_is_tightened_with_its_wal_and_shm() {
     let root = tempfile::tempdir().expect("tempdir");
     let data = root.path().join("data");
     let db = data.join("gglib.db");
-    let daemon = setup_database(&db, &gglib_core::ports::NoopGgufParser)
-        .await
-        .expect("the first open");
+    let daemon = setup_database(&db).await.expect("the first open");
     let _held = daemon.acquire().await.expect("connection");
+    // A write the held connection keeps in the `-wal`.
+    sqlx::query("INSERT INTO settings_kv (key, value, updated_at) VALUES ('k', '1', '')")
+        .execute(&daemon)
+        .await
+        .expect("a write");
     set_mode(&data, 0o755);
     for file in files_of(&db) {
         assert!(
@@ -92,9 +91,7 @@ async fn a_database_an_older_build_left_readable_is_tightened_with_its_wal_and_s
         set_mode(&file, 0o644);
     }
 
-    let _pool = setup_database(&db, &gglib_core::ports::NoopGgufParser)
-        .await
-        .expect("the second open");
+    let _pool = setup_database(&db).await.expect("the second open");
 
     assert_eq!(mode(&data), 0o700, "{}", data.display());
     for file in files_of(&db) {

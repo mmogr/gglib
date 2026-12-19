@@ -98,11 +98,14 @@ runs:
         path: ${{ steps.pins.outputs.engines }}
         key: pinned-engines-${{ inputs.target }}-${{ steps.pins.outputs.llama }}-${{ steps.pins.outputs.sd }}
 
+    # The install command opens a library, and gglib refuses one an earlier
+    # generation made. So the library is a folder of the run's own, outside
+    # the cached one: an entry holds the engines and nothing else gglib reads.
     - name: Install the pinned engines
       if: inputs.engines == 'true'
       shell: bash
       env:
-        GGLIB_DATA_DIR: ${{ steps.pins.outputs.engines }}
+        GGLIB_DATA_DIR: ${{ runner.temp }}/engines-library
         GGLIB_RESOURCE_DIR: ${{ steps.pins.outputs.engines }}
         GITHUB_TOKEN: ${{ github.token }}
       run: |

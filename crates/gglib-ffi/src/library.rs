@@ -4,13 +4,15 @@
 //! root over the folders the app names: the database in its data folder,
 //! every download in its models folder, and the Hub asked with the token the
 //! app hands over, or else with the `HF_TOKEN` its process started with,
-//! which an app on a phone has none of. The engine it serves is composed
-//! over its models, settings and MCP servers (`crate::serve`).
+//! which an app on a phone has none of. A library an older gglib made is set
+//! aside, under the database's name with `.old` after it, and a new one made:
+//! nobody can move a file on a phone. The engine it serves is composed over
+//! its models, settings and MCP servers (`crate::serve`).
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use gglib_bootstrap::{BootstrapConfig, BuiltCore, CoreBootstrap};
+use gglib_bootstrap::{BootstrapConfig, BuiltCore, CoreBootstrap, OnOlderLibrary};
 use gglib_core::ports::{
     DownloadManagerPort, GgufParserPort, HfClientPort, ModelFilesRepositoryPort, ModelRepository,
 };
@@ -71,7 +73,9 @@ pub struct Library {
 ///
 /// With `None` it asks with the `HF_TOKEN` the process started with, which
 /// an app on a phone has none of, so there it asks as nobody. Each folder is
-/// made if it is missing.
+/// made if it is missing. A database an older gglib made is renamed with
+/// `.old` after its name, its `-wal` and `-shm` with it, and a new library is
+/// made in its place; the models folder is not touched.
 ///
 /// # Errors
 ///
@@ -107,6 +111,7 @@ pub(crate) fn config_for(
     let config = BootstrapConfig {
         models_dir: Some(models_dir.clone()),
         hf_token,
+        on_older_library: OnOlderLibrary::SetAside,
         ..BootstrapConfig::for_db(data_dir.join(DATABASE_FILE))
     };
     Ok((config, models_dir))

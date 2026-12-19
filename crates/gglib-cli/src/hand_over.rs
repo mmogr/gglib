@@ -1,18 +1,15 @@
-//! What the CLI does about a library a newer gglib upgraded, and what it
-//! says after upgrading one itself.
+//! What the CLI does about a library a newer gglib made.
 //!
-//! Every gglib on a machine shares one library, and an upgrade of it is one
-//! way: an older copy refuses the file from then on. A developer with a
-//! packaged install and a build from a checkout meets this when `gglib` on
-//! `PATH` is the older of the two.
+//! Every gglib on a machine shares one library, and each opens exactly one
+//! schema generation: a copy refuses a library of any other. A developer with
+//! a packaged install and a build from a checkout meets this when `gglib` on
+//! `PATH` is older than the library.
 //!
-//! So a copy that is refused its library looks at the other copies on
-//! `PATH` ([`copies`]) and asks each which library it opens
-//! ([`copy_generation`]). If one opens this library, and the copy that was
-//! run is itself on `PATH`, the command line is handed to that one and a
-//! line on stderr says so. Of several, the one that opens the oldest
-//! library that is new enough is chosen, so the hand-over upgrades nothing
-//! further where it need not.
+//! So a copy that is refused a newer library looks at the other copies on
+//! `PATH` ([`copies`]) and asks each which generation it opens
+//! ([`copy_generation`]). If one opens exactly the library's, and the copy
+//! that was run is itself on `PATH`, the command line is handed to that one
+//! and a line on stderr says so. Of several, the first on `PATH` is chosen.
 //!
 //! Nothing is handed over:
 //!
@@ -26,10 +23,9 @@
 //! - on Windows, where a program started through
 //!   `gglib_core::utils::process` gets a console of its own.
 //!
-//! Each of those is refused in a sentence that names the copy to run.
-//!
-//! A copy that upgrades the library names every other copy on `PATH` that
-//! no longer opens it ([`say_who_is_left_behind`]).
+//! Each of those is refused in a sentence that names the copy to run. A
+//! library an older gglib made is refused as it is, in the words of
+//! `gglib_db::OlderLibrary`, and handed to no copy.
 
 use std::path::{Path, PathBuf};
 
@@ -49,7 +45,7 @@ pub(crate) struct Other {
     pub(crate) path: PathBuf,
     /// Its version, if it gave one.
     pub(crate) version: Option<String>,
-    /// The newest library generation it opens, if that could be learned.
+    /// The library generation it opens, if that could be learned.
     pub(crate) opens: Option<i64>,
 }
 
@@ -115,14 +111,10 @@ impl Machine {
         }
     }
 
-    /// The copy to run for a library of generation `found`: one that opens
-    /// it, and of several the one that opens the oldest library, then the
-    /// first on `PATH`.
+    /// The copy to run for a library of generation `found`: the first on
+    /// `PATH` that opens exactly that generation.
     pub(crate) fn opener(&self, found: i64) -> Option<&Other> {
-        self.others
-            .iter()
-            .filter(|other| other.opens.is_some_and(|opens| opens >= found))
-            .min_by_key(|other| other.opens)
+        self.others.iter().find(|other| other.opens == Some(found))
     }
 }
 
@@ -177,7 +169,7 @@ fn handed(machine: &Machine, other: &Other) -> String {
 /// is the copy that opens it, if there is one.
 pub(crate) fn refusal(newer: &NewerLibrary, machine: &Machine, opener: Option<&Other>) -> String {
     let mut said = format!(
-        "this gglib ({} at {}) is too old for your library, which a newer gglib upgraded \
+        "this gglib ({} at {}) is too old for your library, which a newer gglib made \
          (schema generation {}; this build knows {SCHEMA_GENERATION}).",
         gglib_build_info::SEMVER,
         machine.running,
@@ -197,11 +189,6 @@ pub(crate) fn refusal(newer: &NewerLibrary, machine: &Machine, opener: Option<&O
             " To keep a development build's library apart from your installed one, set \
              GGLIB_DATA_DIR and GGLIB_DAEMON_PORT for it.",
         );
-    }
-    // Going back to the backup loses what changed since, so it is offered
-    // only where every copy here is known not to open the library as it is.
-    if opener.is_none() && machine.others.iter().all(|other| other.opens.is_some()) {
-        said.push_str(newer.restore.as_deref().unwrap_or_default());
     }
     said
 }
@@ -240,34 +227,6 @@ fn run_instead(bin: &Path) -> std::io::Error {
 #[cfg(not(unix))]
 fn run_instead(_bin: &Path) -> std::io::Error {
     std::io::Error::from(std::io::ErrorKind::Unsupported)
-}
-
-/// After this copy upgraded the library: say on stderr which other copies
-/// on `PATH` no longer open it. Nothing is said when every copy does.
-pub(crate) fn say_who_is_left_behind() {
-    for line in left_behind(&Machine::here().others) {
-        eprintln!("{line}");
-    }
-}
-
-/// The lines [`say_who_is_left_behind`] prints for `others`. A copy whose
-/// generation could not be learned is not named.
-pub(crate) fn left_behind(others: &[Other]) -> Vec<String> {
-    let left: Vec<String> = others
-        .iter()
-        .filter(|other| other.opens.is_some_and(|opens| opens < SCHEMA_GENERATION))
-        .map(|other| format!("  {}", other.named()))
-        .collect();
-    if left.is_empty() {
-        return left;
-    }
-    let mut lines = vec![format!(
-        "Your library was upgraded for gglib {}, and an older gglib here no longer opens it:",
-        gglib_build_info::SEMVER
-    )];
-    lines.extend(left);
-    lines.push("Update or remove it.".to_owned());
-    lines
 }
 
 #[cfg(test)]

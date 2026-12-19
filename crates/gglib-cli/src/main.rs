@@ -4,9 +4,9 @@
 //! before anything else is set up, then initialises the tracing subscriber,
 //! runs the commands that read nothing from the library before it is
 //! opened, then bootstraps the composition root and delegates to the
-//! command dispatcher. A library a newer gglib upgraded is not opened: the
+//! command dispatcher. A library a newer gglib made is not opened: the
 //! command is handed to a gglib on `PATH` that opens it, or refused
-//! ([`gglib_cli::refused`]).
+//! ([`gglib_cli::refused`]). An older one is refused.
 //!
 //! A command that fails exits 1 with its error printed after `Error:`,
 //! unless it is [`AlreadySaid`]: that command has printed why itself.

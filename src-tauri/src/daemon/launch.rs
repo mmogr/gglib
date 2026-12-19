@@ -19,9 +19,10 @@
 //! `$PATH`.
 
 use std::path::{Path, PathBuf};
+use std::process::{Child, ExitStatus};
 
 use gglib_core::utils::process::cmd;
-use gglib_core::utils::process::detached::spawn_daemon;
+use gglib_core::utils::process::detached::{log_end, said_since, spawn_daemon};
 
 /// The `gglib` CLI's filename on this platform.
 ///
@@ -43,32 +44,109 @@ fn sibling_cli(exe: &Path) -> Option<PathBuf> {
         .filter(|p| p.is_file())
 }
 
+/// A daemon this app started, and where to read what it says.
+pub(super) struct Spawned {
+    /// The `gglib daemon run` process.
+    child: Child,
+    /// The log it writes to.
+    log: PathBuf,
+    /// Where the log ended as it started: what it wrote is after this.
+    from: u64,
+}
+
+impl Spawned {
+    /// Why the daemon stopped, once it has: what it wrote to its log since
+    /// it started, or, when it wrote nothing, that it stopped and where its
+    /// log is. `None` while it runs.
+    pub(super) fn stopped(&mut self) -> Option<String> {
+        let status = self.child.try_wait().ok()??;
+        Some(stopped_saying(
+            &said_since(&self.log, self.from),
+            status,
+            &self.log,
+        ))
+    }
+}
+
+/// The daemon a launch waits for, and how it says it stopped before it
+/// answered.
+pub(super) enum Starting {
+    /// `gglib daemon run`, started beside the app.
+    External(Spawned),
+    /// The daemon hosted in this process: `run_daemon`'s error, sent when it
+    /// returns one.
+    Hosted(tokio::sync::oneshot::Receiver<String>),
+}
+
+impl Starting {
+    /// Why the daemon stopped, once it has; `None` while it runs.
+    pub(super) fn stopped(&mut self) -> Option<String> {
+        use tokio::sync::oneshot::error::TryRecvError;
+        match self {
+            Self::External(spawned) => spawned.stopped(),
+            Self::Hosted(error) => match error.try_recv() {
+                Ok(said) => Some(format!(
+                    "the gglib daemon stopped as it started, and said: {said}"
+                )),
+                Err(TryRecvError::Empty) => None,
+                Err(TryRecvError::Closed) => {
+                    Some("the gglib daemon hosted in the app stopped as it started".to_owned())
+                }
+            },
+        }
+    }
+}
+
+/// The reason a daemon that exited with `status`, having written `said` to
+/// the log at `log`, did not come up.
+fn stopped_saying(said: &str, status: ExitStatus, log: &Path) -> String {
+    if said.is_empty() {
+        format!(
+            "the gglib daemon stopped as it started ({status}) and wrote nothing to its log, {}",
+            log.display()
+        )
+    } else {
+        format!("the gglib daemon stopped as it started, and said: {said}")
+    }
+}
+
 /// Spawn `gglib daemon run` detached, from the CLI beside this app.
-pub(super) fn spawn_external_daemon() -> Result<(), String> {
+pub(super) fn spawn_external_daemon() -> Result<Spawned, String> {
     let program = std::env::current_exe()
         .ok()
         .as_deref()
         .and_then(sibling_cli)
         .ok_or("no `gglib` binary beside the app")?;
 
-    let log = daemon_log_file().map_err(|e| format!("opening daemon log: {e}"))?;
-
+    let log = daemon_log_path().map_err(|e| format!("opening daemon log: {e}"))?;
     let mut command = cmd(program);
     command.args(["daemon", "run"]);
-    spawn_daemon(command, &log).map_err(|e| e.to_string())?;
-    Ok(())
+    spawn_logging(command, log)
 }
 
-/// The log file an auto-launched daemon writes to.
-fn daemon_log_file() -> std::io::Result<std::fs::File> {
+/// Spawn `command` as the service, writing to the log at `log`, and keep
+/// what [`Spawned::stopped`] reads.
+pub(super) fn spawn_logging(
+    command: std::process::Command,
+    log: PathBuf,
+) -> Result<Spawned, String> {
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log)
+        .map_err(|e| format!("opening daemon log: {e}"))?;
+    let from = log_end(&file);
+    let child = spawn_daemon(command, &file).map_err(|e| e.to_string())?;
+    Ok(Spawned { child, log, from })
+}
+
+/// The log file an auto-launched daemon writes to, in a folder that exists.
+fn daemon_log_path() -> std::io::Result<PathBuf> {
     let dir = gglib_core::paths::data_root()
         .map_err(|e| std::io::Error::other(e.to_string()))?
         .join("logs");
     std::fs::create_dir_all(&dir)?;
-    std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(dir.join("daemon.log"))
+    Ok(dir.join("daemon.log"))
 }
 
 #[cfg(test)]

@@ -51,8 +51,7 @@ daemon.
   what to run, `--working-dir`, `--env KEY=VALUE` and `--path-extra`
   shape its process. `--path-extra` is a list like `PATH`: entries
   separated by `:` on Linux and macOS, `;` on Windows. There are no HTTP
-  (`sse`) servers; an older library's are deleted the first time this
-  gglib opens it.
+  (`sse`) servers.
 - `--command` is a program's name or path. On Windows a name is tried
   with each extension in `PATHEXT` first (`npx` finds `npx.cmd`), and
   only a file with one of those extensions counts as a program; on Linux

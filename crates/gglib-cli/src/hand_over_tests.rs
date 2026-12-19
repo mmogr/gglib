@@ -1,12 +1,12 @@
-//! The copy a command is handed to, the refusal and the note after an
-//! upgrade, over a `PATH` of temporary directories and answers the test
-//! gives, so nothing here runs anything or reads this machine's `PATH`.
+//! The copy a command is handed to and the refusal, over a `PATH` of
+//! temporary directories and answers the test gives, so nothing here runs
+//! anything or reads this machine's `PATH`.
 
 use std::path::{Path, PathBuf};
 
 use gglib_db::{NewerLibrary, SCHEMA_GENERATION};
 
-use super::{Machine, Other, left_behind, refusal, refused};
+use super::{Machine, Other, refusal, refused};
 use crate::handlers::config::copies::{Apps, Search};
 
 /// A `gglib` in `dir/name`, which is made.
@@ -53,10 +53,7 @@ fn machine(on_path: bool, others: Vec<Other>) -> Machine {
 }
 
 fn newer(found: i64) -> NewerLibrary {
-    NewerLibrary {
-        found,
-        restore: Some(" Go back with mv.".to_owned()),
-    }
+    NewerLibrary { found }
 }
 
 #[test]
@@ -102,8 +99,10 @@ fn a_build_run_from_its_folder_is_not_on_path() {
     assert_eq!(got.others.len(), 1);
 }
 
+/// A copy opens exactly one generation: the first on `PATH` that opens the
+/// library's is chosen, and one that opens a newer or older one never is.
 #[test]
-fn the_copy_chosen_opens_the_library_and_upgrades_it_least() {
+fn the_copy_chosen_opens_exactly_the_librarys_generation() {
     let got = machine(
         true,
         vec![
@@ -116,12 +115,13 @@ fn the_copy_chosen_opens_the_library_and_upgrades_it_least() {
     );
 
     assert_eq!(got.opener(11).map(|o| &o.path), Some(&"/exact".into()));
-    assert_eq!(got.opener(12).map(|o| &o.path), Some(&"/newest".into()));
+    assert_eq!(got.opener(13).map(|o| &o.path), Some(&"/newest".into()));
+    assert_eq!(got.opener(12), None, "13 does not open 12");
     assert_eq!(got.opener(14), None);
 }
 
 #[test]
-fn a_refusal_names_the_copy_that_opens_the_library_and_offers_no_backup() {
+fn a_refusal_names_the_copy_that_opens_the_library() {
     let got = machine(true, vec![other("/new/gglib", Some(12))]);
 
     let said = refusal(&newer(12), &got, got.opener(12));
@@ -137,22 +137,20 @@ fn a_refusal_names_the_copy_that_opens_the_library_and_offers_no_backup() {
         said.contains("/new/gglib (1.2.3) opens it: run that one"),
         "{said}"
     );
-    assert!(!said.contains("Go back"), "{said}");
     assert!(!said.contains("GGLIB_DATA_DIR"), "{said}");
 }
 
 #[test]
-fn a_refusal_with_no_copy_to_run_says_so_and_offers_the_backup_last() {
+fn a_refusal_with_no_copy_to_run_says_so() {
     let got = machine(true, vec![other("/as-old/gglib", Some(10))]);
 
     let said = refusal(&newer(12), &got, got.opener(12));
 
     assert!(said.contains("No other gglib on PATH opens it"), "{said}");
-    assert!(said.ends_with(" Go back with mv."), "{said}");
 }
 
 #[test]
-fn a_copy_that_did_not_say_what_it_opens_is_named_and_no_backup_is_offered() {
+fn a_copy_that_did_not_say_what_it_opens_is_named() {
     let got = machine(true, vec![other("/slow/gglib", None)]);
 
     let said = refusal(&newer(12), &got, got.opener(12));
@@ -161,7 +159,6 @@ fn a_copy_that_did_not_say_what_it_opens_is_named_and_no_backup_is_offered() {
         said.contains("/slow/gglib (1.2.3) did not say what it opens"),
         "{said}"
     );
-    assert!(!said.contains("Go back"), "{said}");
 }
 
 #[test]
@@ -186,18 +183,17 @@ fn a_build_off_path_is_told_how_to_keep_a_library_of_its_own() {
     );
 }
 
+/// An older library is refused in its own words, and handed to no copy.
 #[test]
-fn an_upgrade_names_only_the_copies_it_leaves_behind() {
-    let others = [
-        other("/old/gglib", Some(SCHEMA_GENERATION - 1)),
-        other("/same/gglib", Some(SCHEMA_GENERATION)),
-        other("/unknown/gglib", None),
-    ];
+fn an_older_library_is_refused_as_it_is() {
+    let older = gglib_db::OlderLibrary {
+        found: SCHEMA_GENERATION - 1,
+        db_path: PathBuf::from("/data/gglib.db"),
+    };
+    let said = older.to_string();
 
-    let said = left_behind(&others);
+    let got = refused(older.into(), &crate::commands::Commands::Gui);
 
-    assert_eq!(said.len(), 3, "{said:?}");
-    assert!(said[0].contains("no longer opens it"), "{said:?}");
-    assert_eq!(said[1], "  /old/gglib (1.2.3)");
-    assert!(left_behind(&others[1..]).is_empty());
+    assert_eq!(got.to_string(), said);
+    assert!(got.downcast_ref::<gglib_db::OlderLibrary>().is_some());
 }

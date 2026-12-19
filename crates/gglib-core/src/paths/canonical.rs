@@ -26,10 +26,8 @@ pub fn canonical(path: impl AsRef<Path>) -> io::Result<PathBuf> {
     std::fs::canonicalize(path).map(without_verbatim_prefix)
 }
 
-/// Whether `text` is a path written in the verbatim form, as builds before
-/// [`canonical`] stored every path on Windows.
-#[must_use]
-pub fn is_verbatim(text: &str) -> bool {
+/// Whether `text` is a path written in the verbatim form.
+fn is_verbatim(text: &str) -> bool {
     text.starts_with(VERBATIM)
 }
 

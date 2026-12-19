@@ -14,7 +14,11 @@ probes the fixed daemon port; if nothing answers it launches `gglib daemon run`
 detached when a CLI binary can be found, and otherwise hosts the same daemon
 composition in-process as a fallback for bundle-only installs, still behind the
 daemon's own file lock. A daemon that will not start is not fatal: the app is
-already up, the tray says so and offers a way back.
+already up, the tray says so and offers a way back. One that stops as it
+starts, as a daemon refused its library does, ends the wait at once: the
+launch keeps the process it started and where `logs/daemon.log` ended, and the
+failure carries what the daemon wrote there since (`launch.rs`; the in-process
+daemon hands over its error instead), so the dialog and the page say why.
 
 ## Service: known once the launch has an answer
 

@@ -385,8 +385,10 @@ main() {
         "ModelVerificationService::new"
         "ModelRegistrar::new"
     )
+    # The match is by substring, so "setup_database" also guards
+    # setup_database_setting_aside, the open an app on a phone asks for.
     # Allowed to call: gglib-bootstrap (the shared root), gglib-db (defines
-    # setup_database), gglib-download (defines build_download_manager),
+    # both), gglib-download (defines build_download_manager),
     # gglib-core (defines ModelVerificationService/ModelRegistrar). Adapter
     # crates must go through CoreBootstrap::build instead.
     BOOTSTRAP_ALLOWED_DIRS=(
