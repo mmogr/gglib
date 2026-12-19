@@ -6,8 +6,8 @@
  * read as one line with Retry, Load reading the model and the machine's
  * rows again until "● Loaded on desk", a Load's wait and failure kept to
  * the model it was pressed for, "sees images" only for a row listed with
- * vision, and Details with what that machine stores (a ref whole, no
- * revision when none) and no path.
+ * vision, and Details with what that machine stores (its repository and
+ * when the model was added) and no path.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -21,7 +21,6 @@ const far = vi.hoisted(() => ({
   listFails: false,
   load: null as null | (() => Promise<unknown>),
   capabilities: ['vision'] as string[] | undefined,
-  revision: { kind: 'sha', value: 'a'.repeat(40), short: 'aaaaaaa' } as unknown,
 }));
 const transport = vi.hoisted(() => ({
   listModels: vi.fn(async () => []),
@@ -90,7 +89,6 @@ describe('the inspector, a model on the paired machine', () => {
     far.failReads = 0;
     far.listFails = false;
     far.capabilities = ['vision'];
-    far.revision = { kind: 'sha', value: 'a'.repeat(40), short: 'aaaaaaa' };
     serving.clear();
     for (const mock of Object.values(transport)) mock.mockClear();
     transport.listPairedModels.mockImplementation(async () => {
@@ -103,7 +101,7 @@ describe('the inspector, a model on the paired machine', () => {
         far.failReads -= 1;
         throw new Error('no such model');
       }
-      return { detail: farDetail(id, id === 3 ? 'qwen3' : 'llama', { hfRepoId: 'Qwen/Qwen3-8B-GGUF', isServing: serving.has(id), bitsPerWeight: 4.85, revision: far.revision as never }) };
+      return { detail: farDetail(id, id === 3 ? 'qwen3' : 'llama', { hfRepoId: 'Qwen/Qwen3-8B-GGUF', isServing: serving.has(id), bitsPerWeight: 4.85 }) };
     });
     transport.loadPairedModel.mockImplementation(async (id: number) => {
       if (far.load) return far.load();
@@ -130,7 +128,7 @@ describe('the inspector, a model on the paired machine', () => {
     expect(within(inspector()).getByText('Q4_K_M · sees images · qwen3 - 8B parameters, Q4_K_M')).toBeInTheDocument();
 
     expect(within(inspector()).getByText('Q4_K_M · 4.85 bpw')).toBeInTheDocument();
-    expect(within(inspector()).getByText('aaaaaaa')).toHaveAttribute('title', 'a'.repeat(40));
+    expect(within(inspector()).getByText(/^added /)).toBeInTheDocument();
     expect(within(inspector()).getByText('gglib chat 3 --remote')).toBeInTheDocument();
     expect(within(inspector()).queryByText('File')).not.toBeInTheDocument();
 
@@ -143,20 +141,6 @@ describe('the inspector, a model on the paired machine', () => {
     renderFar();
     expect(await within(inspector()).findByText('Q4_K_M · qwen3 - 8B parameters, Q4_K_M')).toBeInTheDocument();
     expect(within(inspector()).queryByText(/sees images/)).not.toBeInTheDocument();
-  });
-
-  it('shows a ref whole, never cut to a sha, and no revision when none was recorded', async () => {
-    far.revision = { kind: 'ref', value: 'main', short: 'main' };
-    const view = renderFar();
-    expect(await within(inspector()).findByText('main')).toHaveAttribute('title', 'main');
-    view.unmount();
-    cleanupModelEvents();
-
-    far.revision = undefined;
-    renderFar();
-    await within(inspector()).findByText('Qwen/Qwen3-8B-GGUF');
-    expect(within(inspector()).queryByText('aaaaaaa')).not.toBeInTheDocument();
-    expect(within(inspector()).queryByText('main')).not.toBeInTheDocument();
   });
 
   it('offers only the actions that machine lists', async () => {

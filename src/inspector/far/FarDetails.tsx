@@ -49,22 +49,15 @@ export const FarDetails: FC<{ id: number; detail: ModelDetailDto }> = ({ id, det
           </Item>
         )}
         {d.contextLength != null && <Item label="Trained context">{tokens(d.contextLength)}</Item>}
-        {(d.hfRepoId || d.revision || d.downloadDate) && (
+        {d.hfRepoId && (
           <Item label="Source">
-            {d.hfRepoId && repo && (
+            {repo && (
               <Button variant="link" size="sm" className="font-mono text-xs font-normal" rightIcon={<Icon icon={ExternalLink} size={12} />} onClick={() => openUrl(repo)}>
                 {d.hfRepoId}
               </Button>
             )}
             <span className="block text-text-secondary">
-              {/* A sha short, a ref whole: the daemon shortens, this shows. */}
-              {d.revision && (
-                <span className="font-mono" title={d.revision.value}>
-                  {d.revision.short}
-                </span>
-              )}
-              {d.revision && d.downloadDate && ' · '}
-              {d.downloadDate && <When at={d.downloadDate} before="downloaded " />}
+              <When at={d.addedAt} before="added " />
             </span>
           </Item>
         )}

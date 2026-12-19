@@ -54,9 +54,6 @@ export type SetCapabilitiesRequest = Partial<SetCapabilitiesBody>;
 /** What a retag pass changed (`POST /api/models/{id}/retag`). */
 export type { RetagResponse } from './generated/RetagResponse';
 
-/** Commit-SHA update check (`GET /api/models/{id}/upgrade-check`). */
-export type { UpgradeCheck } from './generated/UpgradeCheck';
-
 /** What `POST /api/models/{id}/upgrade` answers: the download it queued, if any. */
 export type { UpgradeQueued } from './generated/UpgradeQueued';
 

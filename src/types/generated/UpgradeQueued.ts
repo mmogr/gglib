@@ -2,12 +2,12 @@
 
 /**
  * An upgrade on the download queue, as soon as it is asked for: the
- * repository's latest revision, and the download that fetches it.
+ * download that fetches the files that differ.
  */
-export type UpgradeQueued = { latestSha: string, 
+export type UpgradeQueued = { 
 /**
  * The download's canonical ID: the row to watch, and cancel, in the
- * queue. There is none when the model is already at `latestSha`, and
- * nothing was queued.
+ * queue. There is none when the update check found the model up to
+ * date, and nothing was queued.
  */
 id: string | null, };

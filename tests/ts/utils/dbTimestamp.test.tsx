@@ -86,16 +86,16 @@ describe('every place a database time is shown', () => {
     expect(prompt.createdAt?.getHours()).toBe(18);
   });
 
-  it("the paired machine's model: downloaded, exact on hover", () => {
+  it("the paired machine's model: added, exact on hover", () => {
     localStorage.setItem('gglib.inspector.details', 'open');
-    const detail = { id: 3, paramCountB: 8, metadata: {}, tags: [], downloadDate: SAVED } as unknown as ModelDetail;
+    const detail = { id: 3, paramCountB: 8, metadata: {}, tags: [], hfRepoId: 'owner/repo', addedAt: SAVED } as unknown as ModelDetail;
     render(
       <ToastProvider>
         <FarDetails id={3} detail={detail} />
       </ToastProvider>,
     );
 
-    expect(screen.getByText(/^downloaded /)).toHaveAttribute('title', new Date(INSTANT).toLocaleString());
+    expect(screen.getByText(/^added /)).toHaveAttribute('title', new Date(INSTANT).toLocaleString());
     localStorage.removeItem('gglib.inspector.details');
   });
 
@@ -106,15 +106,14 @@ describe('every place a database time is shown', () => {
     verify: vi.fn(),
     checkUpdates: vi.fn(),
     repairDamaged: vi.fn(async () => {}),
-    downloadChanged: vi.fn(async () => {}),
-    redownloadLatest: vi.fn(async () => {}),
+    update: vi.fn(async () => {}),
   });
 
-  it("the inspector's Details: downloaded and files checked, exact on hover", () => {
+  it("the inspector's Details: added, exact on hover, and no file check until one is made", () => {
     localStorage.setItem('gglib.inspector.details', 'open');
-    const model = guiModel({ id: 3, hfRepoId: 'owner/repo' });
+    const model = guiModel({ id: 3, hfRepoId: 'owner/repo', addedAt: SAVED });
     const detail = {
-      modelDetail: { id: 3, metadata: {}, tags: [], downloadDate: SAVED, lastUpdateCheck: SAVED } as unknown as ModelDetail,
+      modelDetail: { id: 3, metadata: {}, tags: [] } as unknown as ModelDetail,
       tags: [],
       newTagInput: '',
       setNewTagInput: vi.fn(),
@@ -129,17 +128,16 @@ describe('every place a database time is shown', () => {
       </ToastProvider>,
     );
 
-    const shown = new Date(INSTANT).toLocaleString();
-    expect(screen.getByText(/^downloaded /)).toHaveAttribute('title', shown);
-    expect(screen.getByText(/^files checked /)).toHaveAttribute('title', shown);
+    expect(screen.getByText(/^added /)).toHaveAttribute('title', new Date(INSTANT).toLocaleString());
+    expect(screen.queryByText(/^files checked /)).not.toBeInTheDocument();
     localStorage.removeItem('gglib.inspector.details');
   });
 
-  it("the inspector's Details: a file check's own time, read as UTC, in place of the stored one", () => {
+  it("the inspector's Details: a file check's own time, read as UTC", () => {
     localStorage.setItem('gglib.inspector.details', 'open');
     const model = guiModel({ id: 3, hfRepoId: 'owner/repo' });
     const detail = {
-      modelDetail: { id: 3, metadata: {}, tags: [], lastUpdateCheck: '2026-01-01 00:00:00' } as unknown as ModelDetail,
+      modelDetail: { id: 3, metadata: {}, tags: [] } as unknown as ModelDetail,
       tags: [],
       newTagInput: '',
       setNewTagInput: vi.fn(),
