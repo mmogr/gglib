@@ -229,14 +229,11 @@ impl ModelRepository for SqliteModelRepository {
         // The `json_each` arm catches sharded models: shard 2 of a group
         // already registered is the same duplicate as shard 1, but only
         // shard 1's path lives in `file_path` — the rest are in
-        // `file_paths_json`. `json_valid` guards a column written before that
-        // serialisation existed, since `json_each` errors on malformed input
-        // rather than returning no rows.
+        // `file_paths_json`, which every write fills from `path_list_json`.
         let query = format!(
             "SELECT {MODEL_SELECT_COLUMNS} FROM models \
              WHERE models.file_path = ?1 \
                 OR (models.file_paths_json IS NOT NULL \
-                    AND json_valid(models.file_paths_json) \
                     AND EXISTS (SELECT 1 FROM json_each(models.file_paths_json) \
                                 WHERE json_each.value = ?1)) \
              ORDER BY models.id LIMIT 1"

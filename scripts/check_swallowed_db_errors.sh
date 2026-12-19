@@ -48,9 +48,9 @@
 # ── Known limits, stated rather than implied ─────────────────────────────────
 #
 # `row.try_get("col").ok()` in `repositories/row_mappers.rs` is not flagged and
-# is not a bug: reading an absent column as `None` is how rows written before a
-# migration keep loading, and that decision is made per column, with a type
-# that says so. This guard is about statement-level discards of a query's
+# is not a bug: reading a column a query did not select as `None` is how a
+# model row is read with or without its benchmark summary joined, and that
+# decision is made per column, with a type that says so. This guard is about statement-level discards of a query's
 # outcome, not about every `Result` sqlx can produce.
 #
 # A discard split across more than four lines, or laundered through a variable

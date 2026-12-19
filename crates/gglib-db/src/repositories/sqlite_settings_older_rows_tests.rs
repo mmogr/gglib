@@ -1,12 +1,14 @@
-//! The `SQLite` settings repository reading rows an older build wrote: rows
-//! for fields that did not exist yet, and rows for fields that are gone.
+//! The `SQLite` settings repository reading rows another build of this
+//! schema generation wrote: a setting is a row of its own, so adding or
+//! removing one changes no table, and builds of one generation may differ
+//! in their settings. A row for a field this build has not is passed over,
+//! and a field with no row reads as unset.
 
 use super::*;
 
-/// A database written before these fields existed has no rows for them.
+/// A library a build without these fields wrote has no rows for them.
 /// `Settings` is `#[serde(default)]` with `Option` fields, so the absent
-/// rows deserialize to `None` rather than failing the whole load — which
-/// is why no migration is needed for the new columns.
+/// rows deserialize to `None` rather than failing the whole load.
 #[tokio::test]
 async fn test_load_tolerates_rows_written_before_new_fields_existed() {
     let pool = crate::setup_test_database().await.unwrap();
@@ -26,9 +28,8 @@ async fn test_load_tolerates_rows_written_before_new_fields_existed() {
     assert_eq!(loaded.proxy_cache_on_disk, None);
 }
 
-/// The tool-turn temperature cap is gone, and so is its setting. A library
-/// that stored it, under its name or the `tool_call_floor` name before that,
-/// still loads every other setting: the old rows are ignored.
+/// Rows of keys this build has no field for, as the tool-turn temperature
+/// cap's were, are passed over, and every other setting loads.
 #[tokio::test]
 async fn the_rows_of_the_deleted_temperature_cap_are_ignored() {
     let pool = crate::setup_test_database().await.unwrap();
@@ -58,10 +59,9 @@ async fn the_rows_of_the_deleted_temperature_cap_are_ignored() {
     );
 }
 
-/// Serve rows older builds wrote, with their `/mcp` switch on or their list
-/// of MCP servers, still read: neither key is a field now, since a server is
-/// opened to paired devices by a flag on its own row, so the whole settings
-/// load does not fail on either.
+/// A serve row holding keys this build's serve settings have no field for,
+/// as a `/mcp` switch or a list of MCP servers, still reads: the whole
+/// settings load does not fail on either.
 #[tokio::test]
 async fn a_serve_row_an_older_build_wrote_still_reads() {
     for older in [
