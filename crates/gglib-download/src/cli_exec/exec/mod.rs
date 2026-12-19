@@ -53,7 +53,7 @@ pub(super) async fn download(
 
     // Resolve files using the HuggingFace resolver
     gglib_core::telemetry::console_println(&format!("Looking for the {quant} variant..."));
-    // A forced fetch again of the model's own files, its projector with
+    // A fetch again of the model's own files, its projector with
     // them: its companions, if it draws with any, are in their own folders
     // and linked already.
     let resolver = HfQuantizationResolver::new(Arc::clone(&hub), parser).own_files();

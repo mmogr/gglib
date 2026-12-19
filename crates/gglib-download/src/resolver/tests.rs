@@ -488,7 +488,7 @@ async fn a_chat_models_download_has_no_family_and_no_companion() {
     assert_eq!(asked, [first.clone(), first]);
 }
 
-/// A resolver of the repository's own files, as an upgrade and a forced
+/// A resolver of the repository's own files, as an upgrade and an
 /// update use, brings the projector and no image companion.
 #[tokio::test]
 async fn an_own_files_resolver_brings_the_projector_and_no_companion() {

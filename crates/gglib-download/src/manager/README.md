@@ -53,7 +53,12 @@ between the worker (core download logic) and publishing (the queue snapshot).
 - **Tracker** (`shard_group_tracker.rs`): Counts a group's files in. A group
   that was closed stays closed to a file landing late
 - **Group**: A model is queued as one group of files (`enqueue.rs`): its weights,
-  then the projector fetched with them, then an image model's companions. The
+  then the projector fetched with them, then an image model's companions.
+  Each queued file carries its own resolved file, with the repository and
+  commit it is fetched at, and the whole resolution, which the model is
+  registered from: the download's own commit and its repository's tags,
+  with no request to the Hub. The runner fetches one file at a time
+  (`run_loop`), so two downloads never write one destination at once. The
   group is registered once every file is on disk (`group_completion.rs`), with
   the weights as the model's files and the projector and companions handed to
   the registrar apart, to be linked. A projector's or a companion's bytes are
@@ -62,15 +67,14 @@ between the worker (core download logic) and publishing (the queue snapshot).
   answered: a projector it did not link, the companions it linked and each it
   did not, and weights the GGUF reader refused, which are in the library
   without their details.
-- **Upgrade** (`enqueue.rs`): A model in the library fetched again at a
-  newer commit, queued as a group like any other, so its row is in the
-  snapshot and a cancel stops it. Its files are the model's own
-  repository's, the weights and the projector; companions are not fetched
-  again. Every file carries the upgrade: it is fetched at the commit, over
-  the copy on disk, which the corrupt-cache check passes over and which is
-  kept until the new copy is in place. Once the last is in, the registrar's
-  upgrade step rewrites the model's row, recording the commit as it is, and
-  the model is announced as updated. The files are replaced one at a time,
+- **Upgrade** (`enqueue.rs`): A model in the library fetched again at the
+  commit its repository is at as it is resolved, queued as a group like any
+  other, so its row is in the snapshot and a cancel stops it. Its files are
+  the model's own repository's, the weights and the projector; companions
+  are not fetched again. A file on disk that hashes to the listed SHA-256 is
+  kept; one of other bytes stays until its new copy is in place. Once the
+  last is in, the registrar's upgrade step rewrites the model's row,
+  recording the commit, and the model is announced as updated. The files are replaced one at a time,
   so an upgrade stopped part-way leaves the model's files of two revisions
   under a row that still names the old one.
 - **Companions**: The resolver reads the first 1 MiB of an image model's

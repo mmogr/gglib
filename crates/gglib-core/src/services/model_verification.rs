@@ -1,7 +1,8 @@
 //! Model verification service for integrity checking and update detection.
 //!
 //! This service provides:
-//! - Integrity verification via SHA256 hash comparison against `HuggingFace` OIDs
+//! - Integrity verification via SHA-256 hash comparison against the SHA-256
+//!   each file's record holds, as the Hub listed it
 //! - Update detection and repair, in `model_verification_remote`
 //! - Concurrency control to prevent conflicting operations on the same model
 

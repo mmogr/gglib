@@ -185,6 +185,6 @@ mod tests {
 | `SqliteSettingsRepository` | load empty, save and load, clear individual fields |
 | `SqliteBenchmarkRepository` | `applied_json` through both read paths, an agentic run's type and report round-trip |
 | `SqliteAttachmentStore` | an image's facts and bytes read back, one id stored twice is one row, storing again moves its last-stored time, an unknown id, a store failure, ids found by their start |
-| `ModelFilesRepository` | insert and get, verification time, a file inserted again (changed or unchanged), database and decode failures as storage errors |
+| `ModelFilesRepository` | a model's records written and read back in file order, written again in place of the old, another model's record of the same file given its size and SHA-256, a write that fails writing nothing, database failures as storage errors |
 | `SqliteLoopGuardTripLog` | summary over both tables — a scanned day with no trips, and a trip whose scan was lost — detectors and models apart, the window, a second flush adding to a day, pruning by age and by cap, no text in any column |
 

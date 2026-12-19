@@ -4,12 +4,20 @@
 
 Download execution: the layer that actually moves bytes, given a plan.
 
-[`DownloadPlan`] names a repository, a revision, a destination directory and
-one file to fetch. [`download_file`] takes it with the address the file's
-bytes are read from, which the Hub the download was resolved on gives
-(`HfClientPort::file_url`), and fetches it with the native transport
-(`native.rs`): `reqwest`, over one connection or, where the plan asks for
-more, as ranges at once (`ranges.rs`). It needs nothing installed.
+[`DownloadPlan`] names a repository, the commit the file is fetched at, a
+destination directory, one file, and the file's size and SHA-256 at that
+commit. [`download_file`] takes it with the address the file's bytes are
+read from, which the Hub the download was resolved on gives
+(`HfClientPort::file_url`), and says whether it kept the file already
+there ([`Landed::Adopted`]) or fetched it ([`Landed::Fetched`]). A file at
+the destination is hashed first, on a blocking thread with a note on the
+row, and kept when it hashes to the plan's SHA-256. Otherwise the native
+transport (`native.rs`) fetches it: `reqwest`, over one connection or,
+where the plan asks for more, as ranges at once (`ranges.rs`). It needs
+nothing installed. A file of other bytes stays in place until the verified
+copy is renamed over it; the plan's replace guard is asked before it is
+fetched again and before the rename, and a refusal at the rename keeps the
+verified part.
 
 The caller is shown one count for the file. The transport reports readings
 (`RawProgress`): bytes of the file on disk, and bytes received from the
@@ -29,10 +37,12 @@ into the file's [`FileProgress`]:
 
 The native path (`native.rs`) is responsible for:
 
-- **Resumable transfers.** Bytes accumulate in `<dest>.part`, or for a fetch
-  over a copy on disk (an upgrade) in `<dest>.<commit>.part`, every other part
-  of that file being removed first; a restart sends `Range: bytes=<n>-` and
-  appends. A `200` answer to a ranged request means the server ignored the
+- **Resumable transfers.** Bytes accumulate in
+  `<dest>.<first 16 hex digits of the SHA-256>.part`, every other part of that
+  file being removed first, so only a fetch of the same bytes carries a part
+  on, whatever commit it is at. A part already as long as the file is hashed
+  first, with no request, and renamed into place when it is the file. A
+  restart sends `Range: bytes=<n>-` and appends. A `200` answer to a ranged request means the server ignored the
   range, so the partial file is discarded and the transfer starts over. A
   `206` is placed only when its `Content-Range` says it starts at the byte
   asked for, and, when it gives the file's size and the size is known, that
@@ -61,13 +71,14 @@ The native path (`native.rs`) is responsible for:
 - **One file, not two spliced.** The first connection's digest and size are
   kept, and a later connection that gives another is of a changed file: the
   part is removed and the file started over, once, with a note on the row.
-  Across two runs only the final check below protects, and only with a
-  digest.
+  Across two runs the part's name and the final check below protect.
 - **Checksum verification.** SHA-256 is computed while streaming and compared
-  against `X-Linked-Etag`, the *only* header carrying the file's true digest.
-  A mismatch deletes the `.part` file — resuming onto known-bad bytes would fail
-  identically forever. When no `X-Linked-Etag` is offered, the size check carries
-  verification instead.
+  with the plan's, the one the download was resolved with, whatever the
+  answer's headers say. A mismatch deletes the part: resuming onto known-bad
+  bytes would fail identically forever. An `X-Linked-Etag`, the *only*
+  header read for a digest, that names other bytes refuses the transfer at
+  the redirect, before a byte is asked of the CDN; one that is absent, or a
+  40-hex git hash, is passed over, and the hash of the bytes decides.
 - **Redirects followed by hand.** `HuggingFace`'s `resolve/` endpoint answers
   with a 302 that carries `X-Linked-Etag` and points at a CDN. Letting `reqwest`
   follow that automatically discards the hop the digest lives on, leaving only

@@ -47,16 +47,19 @@ quantisation in a search's summary line, nor judged as weights by size
 (`largest_weights`, for a variant whose header is unread).
 
 A search asks for one `HfModelKind`: models that chat (the default) or models
-that draw. `read_head` reads a file's first bytes (at most `SNIFF_HEAD_BYTES`
-are asked when a download wants to know what a weights file is before fetching
-it). `file_url` is the address a download fetches a file's bytes from:
+that draw. `read_head` reads a file's first bytes at a revision (at most
+`SNIFF_HEAD_BYTES` are asked when a download wants to know what a weights file
+is before fetching it), `read_range` reads on from past them, and
+`fetch_generation_config` reads a repository's `generation_config.json`. Every
+caller that holds a snapshot names its commit, so what a header says is the
+file a download fetches. `file_url` is the address a download fetches a file's bytes from:
 `hub_file_url` at the Hub's root, Hugging Face's own (`HUB_ROOT`) unless a
 client is configured for another.
 
 `image_companions` is what an image model's download brings beside its weights:
 the head of the first weights file names the family, and each companion of the
 family's recipe is found in its own repository's snapshot, one request for each
-repository. A head that cannot be read,
+repository, and carries that snapshot's commit. A head that cannot be read,
 or that is a chat model's, is no image model and fails nothing.
 
 A head read the Hub's rate limit refused is the one read that is not taken

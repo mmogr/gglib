@@ -75,7 +75,7 @@ pub struct CliDownloadResult {
     /// Git commit SHA of the downloaded version.
     pub commit_sha: String,
     /// What each of `downloaded_paths` is, in the same order: the weights,
-    /// then the projector, each with its size and OID.
+    /// then the projector, each with its size and SHA-256.
     pub files: Vec<ResolvedFile>,
 }
 
