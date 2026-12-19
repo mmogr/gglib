@@ -124,7 +124,7 @@ This crate is in the **Infrastructure Layer** — it orchestrates downloads usin
 - **Projectors** — A download from a repository that has projectors fetches
   one with the model, as one more file of its group after the weights: the
   largest file whose header says it is a projector, whichever variant is
-  downloaded (`repository_projector`). At completion the projector
+  downloaded (`download_group`), with its SHA-256. At completion the projector
   is handed to the registrar apart from the weights, and the model is linked
   to it when the file's header says it is a projector; a model the library
   already holds with a link keeps that link. A projector is never counted as

@@ -152,8 +152,9 @@ pub fn missing_after_repair(download: &DownloadId, files: &[String]) -> String {
 impl ModelVerificationService {
     /// Check if updates are available for a model.
     ///
-    /// Compares local OIDs with remote OIDs from `HuggingFace`, for the
-    /// weights and for a projector downloaded with them.
+    /// Compares each stored digest with the SHA-256 the repository's
+    /// snapshot gives the same file, for the weights and for a projector
+    /// downloaded with them: one request.
     pub async fn check_for_updates(
         &self,
         model_id: i64,

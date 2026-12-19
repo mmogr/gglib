@@ -68,7 +68,7 @@ pub struct HfQuantInfo {
     /// name less what every variant's name shares. A request names it.
     pub label: String,
     /// What its first file's header says it is; `None` when the header has
-    /// not been read, which a listing never does. A variant that is not a
+    /// not been read, which grouping a snapshot's files never does. A variant that is not a
     /// draft, a helper or a projector is a model.
     pub role: Option<GgufFileRole>,
     /// Every file of it, in shard order.
