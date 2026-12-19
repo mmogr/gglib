@@ -117,6 +117,9 @@ pub(crate) async fn download_file(
     let dest = plan.destination.join(plan.file);
     let counter = Arc::new(FileCounter::new(Some(plan.size), plan.progress.clone()));
     let landed = if on_disk_already(plan, &dest).await? {
+        // The whole file is here: no part of it is needed, these bytes'
+        // own included.
+        native::remove_other_parts(&dest, &dest);
         Landed::Adopted
     } else {
         if dest.exists() {

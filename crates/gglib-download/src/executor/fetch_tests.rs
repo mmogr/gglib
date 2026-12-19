@@ -490,3 +490,24 @@ async fn a_file_of_the_plans_bytes_is_adopted_without_asking_the_guard() {
     assert_eq!(landed, Landed::Adopted);
     assert!(asked.lock().unwrap().is_empty(), "the guard is never asked");
 }
+
+/// A file kept for being the plan's bytes leaves no part of it behind: a
+/// part under no SHA-256's name, and one under another's, both go.
+#[tokio::test]
+async fn an_adopted_file_leaves_no_part_behind() {
+    let body = body_of(4096);
+    let sha256 = sha256_of(&body);
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join("model.gguf"), &body).unwrap();
+    std::fs::write(dir.path().join("model.gguf.part"), &body[..100]).unwrap();
+    let elsewhere = format!("model.gguf.{}.part", &sha256_of(&other_bytes(4096))[..16]);
+    std::fs::write(dir.path().join(&elsewhere), b"other").unwrap();
+    let (plan, _) = plan(dir.path(), 4096, &sha256);
+
+    let landed = download_file(&plan, NO_URL)
+        .await
+        .expect("the file is kept");
+
+    assert_eq!(landed, Landed::Adopted);
+    assert_eq!(left(dir.path()), ["model.gguf"]);
+}
