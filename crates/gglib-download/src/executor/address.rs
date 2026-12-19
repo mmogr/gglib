@@ -27,7 +27,7 @@ use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
 use super::limited::{self, Limited};
-use super::native::{NativeDownload, NativeError, describe, expected_digest};
+use super::native::{NativeDownload, NativeError, describe, expected_digest, refuse_other_bytes};
 use gglib_core::hub_limit::HubGate;
 
 /// Redirect hops to follow before giving up.
@@ -213,7 +213,9 @@ impl<'a> Address<'a> {
     /// its `RateLimit` header noted in the gate; a refusal for the rate limit
     /// (429) ends the walk in [`NativeError::RateLimited`]. The digest is
     /// the first `X-Linked-Etag` a hop gives: never the other origin's
-    /// `ETag`, nor anything in its address, which name a Xet hash.
+    /// `ETag`, nor anything in its address, which name a Xet hash. One that
+    /// is not the download's own SHA-256 ends the walk in
+    /// [`NativeError::OtherBytes`], with nothing asked of the other origin.
     ///
     /// Redirects are followed here rather than by `reqwest` because the
     /// digest lives on the hop that automatic following would consume.
@@ -240,6 +242,9 @@ impl<'a> Address<'a> {
             }
             if digest.is_none() {
                 digest = expected_digest(response.headers());
+                // The Hub names other bytes than the download's own: no
+                // byte of them is taken.
+                refuse_other_bytes(req, digest.as_deref())?;
             }
             if size.is_none() {
                 size = linked_size(&response);

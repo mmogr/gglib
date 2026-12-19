@@ -12,7 +12,7 @@ use std::fmt::Write as _;
 
 use sha2::{Digest, Sha256};
 
-use super::client::{HUB_ROOT, hub_file_url};
+use super::client::hub_file_url;
 use super::snapshot::RepoSnapshot;
 use super::types::{HfFileInfo, HfRepoInfo, HfSearchOptions};
 use crate::domain::ImageFamily;
@@ -36,8 +36,8 @@ pub struct FakeHub {
     /// each file's own address at its revision under [`Self::served_under`].
     pub served_at: Option<String>,
     /// The root each file's address is under, at its revision, as
-    /// [`hub_file_url`] writes it; Hugging Face's own, [`HUB_ROOT`], when
-    /// `None`.
+    /// [`hub_file_url`] writes it; [`NOWHERE`] when `None`, so a test never
+    /// fetches from Hugging Face itself.
     pub served_under: Option<String>,
     /// Every search, and every request for what a repository holds, is
     /// refused for the Hub's rate limit, its API allowance spent for two
@@ -88,6 +88,10 @@ pub fn undigested_file(path: &str, size: u64) -> HfFileInfo {
         sha256: None,
     }
 }
+
+/// The root a [`FakeHub`] serves files under unless a test names one: a
+/// loopback address nothing listens on, where a fetch is refused at once.
+pub const NOWHERE: &str = "http://127.0.0.1:9";
 
 /// The SHA-256 of `bytes`, as the 64 lowercase hex characters the Hub
 /// gives for a file of those bytes.
@@ -221,7 +225,7 @@ impl FakeHub {
     #[must_use]
     pub fn address_of(&self, model_id: &str, path: &str, revision: &str) -> String {
         self.served_at.clone().unwrap_or_else(|| {
-            let root = self.served_under.as_deref().unwrap_or(HUB_ROOT);
+            let root = self.served_under.as_deref().unwrap_or(NOWHERE);
             hub_file_url(root, model_id, path, revision)
         })
     }

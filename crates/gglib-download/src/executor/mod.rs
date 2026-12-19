@@ -15,8 +15,9 @@ use std::sync::{Arc, OnceLock};
 use reqwest::Client;
 use tokio_util::sync::CancellationToken;
 
-use gglib_core::download::DownloadError;
+use gglib_core::download::{DownloadError, format_size};
 use gglib_core::hub_limit::HubGate;
+use sha2::Digest;
 
 use native::{NativeError, existing_len};
 
@@ -37,7 +38,7 @@ fn http_client() -> &'static Client {
 pub(crate) struct DownloadPlan<'a> {
     /// `owner/name` on `HuggingFace`.
     pub repo_id: &'a str,
-    /// Branch, tag, or commit SHA.
+    /// The commit the file is fetched at, as the download was resolved.
     pub revision: &'a str,
     /// Directory the file lands in.
     pub destination: &'a Path,
@@ -45,14 +46,16 @@ pub(crate) struct DownloadPlan<'a> {
     pub file: &'a str,
     /// Bearer token for private repositories.
     pub token: Option<&'a str>,
-    /// Re-fetch even if the file is already on disk.
-    pub force: bool,
     /// Sink for the file's progress.
     pub progress: Option<ProgressCallback>,
     /// Sink for transient notes that carry no byte progress.
     pub notice: Option<NoticeCallback>,
-    /// The file's size from `HuggingFace` metadata, when known.
-    pub expected_size: Option<u64>,
+    /// The file's size at that commit, as the Hub lists it.
+    pub size: u64,
+    /// The file's SHA-256 at that commit, as the Hub lists it: a file on
+    /// disk is kept when it hashes to it, and every byte fetched is checked
+    /// against it.
+    pub sha256: &'a str,
     /// Cancellation token for the download.
     pub cancel: Option<CancellationToken>,
     /// Where the Hub's rate limit is kept: the native transport opens no
@@ -63,49 +66,84 @@ pub(crate) struct DownloadPlan<'a> {
     pub connections: usize,
 }
 
-/// Fetch the file `plan` names, whose bytes the native transport reads from
-/// `url`: the address the Hub the download was resolved on gives for it
-/// (`HfClientPort::file_url`).
-///
-/// A forced fetch keeps the old file until the new one is in place. The
-/// caller sees the file's count reach its size only here, once the file is
-/// in place.
-pub(crate) async fn download_file(plan: &DownloadPlan<'_>, url: &str) -> Result<(), DownloadError> {
-    let dest = plan.destination.join(plan.file);
-    let counter = Arc::new(FileCounter::new(plan.expected_size, plan.progress.clone()));
-    run_native(plan, &dest, url, &counter).await?;
-    counter.finish(existing_len(&dest));
-    Ok(())
+/// What became of a file a plan named.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Landed {
+    /// The file at the destination already hashed to the plan's SHA-256,
+    /// and was kept: nothing was asked of the Hub for it.
+    Adopted,
+    /// The file was fetched, verified and put in place, over any copy that
+    /// was there.
+    Fetched,
 }
 
-/// Fetch the file from `url` over plain HTTPS.
+/// Bring the file `plan` names into place, and say how.
+///
+/// A file already at the destination is hashed first, in the caller's task
+/// with a note on the row: one that hashes to the plan's SHA-256 is kept
+/// ([`Landed::Adopted`]). Otherwise the native transport fetches it from
+/// `url`, the address the Hub the download was resolved on gives for it
+/// (`HfClientPort::file_url`), and a file of other bytes stays where it is
+/// until the verified copy is renamed over it ([`Landed::Fetched`]). The
+/// caller sees the file's count reach its size only here, once the file is
+/// in place.
+pub(crate) async fn download_file(
+    plan: &DownloadPlan<'_>,
+    url: &str,
+) -> Result<Landed, DownloadError> {
+    let dest = plan.destination.join(plan.file);
+    let counter = Arc::new(FileCounter::new(Some(plan.size), plan.progress.clone()));
+    let landed = if on_disk_already(plan, &dest).await? {
+        Landed::Adopted
+    } else {
+        run_native(plan, &dest, url, &counter).await?;
+        Landed::Fetched
+    };
+    counter.finish(existing_len(&dest));
+    Ok(landed)
+}
+
+/// Whether the file at `dest` is the one `plan` names: as long as its size,
+/// and hashing to its SHA-256. It is read whole on a blocking thread, with
+/// a note on the row while it runs; a cancel stops the read.
+async fn on_disk_already(plan: &DownloadPlan<'_>, dest: &Path) -> Result<bool, DownloadError> {
+    let Ok(metadata) = std::fs::metadata(dest) else {
+        return Ok(false);
+    };
+    if !metadata.is_file() || metadata.len() != plan.size {
+        return Ok(false);
+    }
+    if let Some(notice) = plan.notice.as_ref() {
+        notice(&format!(
+            "checking the {} already on disk…",
+            format_size(plan.size)
+        ));
+    }
+    let hasher = native::hash_part(dest, plan.size, plan.cancel.as_ref())
+        .await
+        .map_err(to_download_error)?;
+    Ok(native::hex(&hasher.finalize()).eq_ignore_ascii_case(plan.sha256))
+}
+
+/// Fetch the file from `url` over plain HTTPS, to the part named for its
+/// SHA-256, every other part of it removed first, and rename it over
+/// whatever is at the destination once verified.
 async fn run_native(
     plan: &DownloadPlan<'_>,
     dest: &Path,
     url: &str,
     counter: &Arc<FileCounter>,
 ) -> Result<(), DownloadError> {
-    // A forced fetch (an upgrade) is pinned to its revision, and its bytes
-    // land in a part of that revision's own.
-    let commit = plan.force.then_some(plan.revision);
-    if plan.force {
-        // The old file stays in place until the new one is verified and
-        // renamed over it. A part of this revision from an earlier attempt
-        // is carried on from; any other part goes, its bytes being of
-        // another revision.
-        native::remove_other_parts(dest, &native::part_path_for(dest, commit));
-    } else if dest.exists() {
-        // Already here. The manager removes files that fail validation
-        // before we are called, so anything still present is trusted.
-        return Ok(());
-    }
+    // A part of these bytes from an earlier attempt is carried on from; any
+    // other part goes, its bytes being another file's.
+    native::remove_other_parts(dest, &native::part_path_for(dest, plan.sha256));
 
     let request = native::NativeDownload {
         url,
         dest,
-        commit,
+        sha256: plan.sha256.to_owned(),
         token: plan.token,
-        expected_size: known_size(plan.expected_size),
+        expected_size: known_size(Some(plan.size)),
         progress: Some(counter.raw_callback()),
         cancel: plan.cancel.clone(),
         notice: plan.notice.clone(),
@@ -115,7 +153,27 @@ async fn run_native(
 
     native::download_gated(http_client(), &request, plan.gate)
         .await
-        .map_err(to_download_error)
+        .map_err(|e| match e {
+            NativeError::OtherBytes { listed, given } => other_bytes(plan, dest, &listed, &given),
+            e => to_download_error(e),
+        })
+}
+
+/// The integrity error of a transfer the Hub said is of other bytes than
+/// `listed`, the plan's SHA-256, before any was taken: it names the file
+/// and the commit.
+fn other_bytes(plan: &DownloadPlan<'_>, dest: &Path, listed: &str, given: &str) -> DownloadError {
+    let file = dest.file_name().map_or_else(
+        || plan.file.to_owned(),
+        |name| name.to_string_lossy().into_owned(),
+    );
+    DownloadError::integrity_failed(
+        format!("{listed} for {file}"),
+        format!(
+            "{given}: Hugging Face gives other bytes for {file} at commit {}",
+            plan.revision
+        ),
+    )
 }
 
 /// Map the native path's errors onto the domain error the manager already
@@ -129,9 +187,11 @@ fn to_download_error(e: NativeError) -> DownloadError {
         NativeError::Network(message) | NativeError::Refused(message) => {
             DownloadError::network(message)
         }
-        NativeError::ChecksumMismatch { expected, actual } => {
-            DownloadError::integrity_failed(expected, actual)
-        }
+        NativeError::ChecksumMismatch { expected, actual }
+        | NativeError::OtherBytes {
+            listed: expected,
+            given: actual,
+        } => DownloadError::integrity_failed(expected, actual),
         NativeError::SizeMismatch { expected, actual } => {
             DownloadError::integrity_failed(format!("{expected} bytes"), format!("{actual} bytes"))
         }

@@ -20,8 +20,7 @@ use tokio_util::sync::CancellationToken;
 use gglib_core::download::{DownloadError, DownloadId};
 use gglib_core::ports::{DownloadManagerConfig, HfClientPort, ResolvedFile};
 
-use crate::executor::{DownloadPlan, FileProgress, download_file, known_size};
-use crate::queue::Upgrade;
+use crate::executor::{DownloadPlan, FileProgress, download_file};
 
 use super::paths::DownloadDestination;
 
@@ -56,9 +55,6 @@ pub(crate) struct DownloadJob {
     pub cancel: CancellationToken,
     /// Progress sender for this job.
     pub progress_tx: watch::Sender<ProgressUpdate>,
-    /// The upgrade the file's download is: the file is fetched again, over
-    /// the copy on disk. `None` keeps a file already there.
-    pub upgrade: Option<Upgrade>,
 }
 
 /// Progress update sent through the watch channel.
@@ -191,14 +187,14 @@ async fn execute_download(job: &DownloadJob, deps: &WorkerDeps) -> Result<(), Do
     // against it here would drop the transfer mid-flush and announce the
     // cancellation while the `.part` is still short: the next attempt then
     // resumes from a length the late flush goes on to extend.
-    download_file(&plan, &url).await
+    download_file(&plan, &url).await.map(|_| ())
 }
 
 /// The plan that fetches `file` of `job`: from the repository the file
 /// comes from, which is the download's own or an image model's companion's,
-/// at the commit it was resolved at, into the job's destination. An
-/// upgrade's file is fetched again though it is on disk. The Hub's rate
-/// limit is kept in the manager's gate, the one its Hub client keeps.
+/// at the commit it was resolved at, into the job's destination, checked
+/// against its SHA-256. The Hub's rate limit is kept in the manager's gate,
+/// the one its Hub client keeps.
 pub(super) fn plan_for<'a>(
     job: &'a DownloadJob,
     file: &'a str,
@@ -212,10 +208,10 @@ pub(super) fn plan_for<'a>(
         destination: &job.destination.model_dir,
         file,
         token: deps.config.hf_token.as_deref(),
-        force: job.upgrade.is_some(),
         progress: Some(progress),
         notice: Some(notice),
-        expected_size: known_size(Some(job.file.size)),
+        size: job.file.size,
+        sha256: &job.file.sha256,
         cancel: Some(job.cancel.clone()),
         gate: &deps.config.hub_gate,
         connections: deps.config.download_connections,

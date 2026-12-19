@@ -473,8 +473,31 @@ impl Fixture {
         Self { _dir: dir, dest }
     }
 
+    /// The part of a download whose SHA-256 is none: one no test that
+    /// completes uses.
     pub(in crate::executor) fn part(&self) -> PathBuf {
-        part_path_for(&self.dest, None)
+        part_path_for(&self.dest, "")
+    }
+
+    /// The part a download of `body` keeps its bytes in.
+    pub(in crate::executor) fn part_of(&self, body: &[u8]) -> PathBuf {
+        part_path_for(&self.dest, &sha256_of(body))
+    }
+}
+
+impl NativeDownload<'_> {
+    /// This download, checked against the SHA-256 of `body`: the file a
+    /// test serves.
+    pub(crate) fn of(self, body: &[u8]) -> Self {
+        self.checked(&sha256_of(body))
+    }
+
+    /// This download, checked against `sha256`.
+    pub(crate) fn checked(self, sha256: &str) -> Self {
+        Self {
+            sha256: sha256.to_owned(),
+            ..self
+        }
     }
 }
 
@@ -487,7 +510,7 @@ pub(crate) fn request<'a>(
     NativeDownload {
         url,
         dest,
-        commit: None,
+        sha256: String::new(),
         token: None,
         expected_size,
         progress,
@@ -517,9 +540,12 @@ async fn a_revision_is_answered_with_its_own_bytes() {
     let fx = Fixture::new();
 
     let url = server.resolve_url_at(commit);
-    download_file(&build_client(), &request(&url, &fx.dest, None, None))
-        .await
-        .expect("the commit's file downloads");
+    download_file(
+        &build_client(),
+        &request(&url, &fx.dest, None, None).of(&at_commit),
+    )
+    .await
+    .expect("the commit's file downloads");
     assert_eq!(std::fs::read(&fx.dest).unwrap(), at_commit);
 
     let elsewhere = server.resolve_url_at("v1.0");
@@ -548,7 +574,7 @@ async fn downloads_a_file_and_publishes_it_atomically() {
     let url = server.url();
     download_file(
         &build_client(),
-        &request(&url, &fx.dest, Some(len_of(&body)), Some(progress)),
+        &request(&url, &fx.dest, Some(len_of(&body)), Some(progress)).of(&body),
     )
     .await
     .expect("download succeeds");
@@ -579,9 +605,12 @@ async fn a_file_with_no_usable_etag_is_still_verified_by_size() {
     let fx = Fixture::new();
 
     let url = server.url();
-    let err = download_file(&build_client(), &request(&url, &fx.dest, Some(9999), None))
-        .await
-        .expect_err("a wrong expected size must fail");
+    let err = download_file(
+        &build_client(),
+        &request(&url, &fx.dest, Some(9999), None).of(&body),
+    )
+    .await
+    .expect_err("a wrong expected size must fail");
 
     assert!(
         matches!(err, NativeError::SizeMismatch { .. }),
@@ -611,7 +640,7 @@ async fn progress_reports_are_throttled_but_land_on_the_final_count() {
     let url = server.url();
     download_file(
         &build_client(),
-        &request(&url, &fx.dest, Some(len_of(&body)), Some(progress)),
+        &request(&url, &fx.dest, Some(len_of(&body)), Some(progress)).of(&body),
     )
     .await
     .expect("download succeeds");
@@ -660,16 +689,19 @@ async fn resumes_after_an_interrupted_transfer() {
     let size = Some(len_of(&body));
 
     // First attempt: the server hangs up mid-body, then refuses.
-    let err = download_file(&build_client(), &request(&url, &fx.dest, size, None))
-        .await
-        .expect_err("a truncated body must not be accepted");
+    let err = download_file(
+        &build_client(),
+        &request(&url, &fx.dest, size, None).of(&body),
+    )
+    .await
+    .expect_err("a truncated body must not be accepted");
     assert!(
         matches!(err, NativeError::Http { status: 503, .. }),
         "got {err:?}"
     );
 
     // The bytes that did arrive are kept for the retry.
-    let partial = std::fs::metadata(fx.part())
+    let partial = std::fs::metadata(fx.part_of(&body))
         .expect("a .part file survives the interruption")
         .len();
     let sent = len_of(&body[..cut]);
@@ -683,7 +715,7 @@ async fn resumes_after_an_interrupted_transfer() {
     let (progress, seen) = recording_progress();
     download_file(
         &build_client(),
-        &request(&url, &fx.dest, size, Some(progress)),
+        &request(&url, &fx.dest, size, Some(progress)).of(&body),
     )
     .await
     .expect("the retry completes");
@@ -694,7 +726,7 @@ async fn resumes_after_an_interrupted_transfer() {
         "the resumed file must be byte-exact — proving the hasher was seeded \
          with the bytes already on disk, since the etag check passed"
     );
-    assert!(!fx.part().exists());
+    assert!(!fx.part_of(&body).exists());
 
     let ranges = server.ranges();
     assert_eq!(ranges.len(), 3, "three requests: {ranges:?}");
@@ -722,15 +754,16 @@ async fn restarts_when_the_server_ignores_the_range_request() {
     let body = body_of(5000);
     let fx = Fixture::new();
 
-    // Leave a stale partial behind that does NOT match the real file.
-    std::fs::write(fx.part(), vec![0xff_u8; 1000]).unwrap();
+    // Leave a stale partial behind, under the file's own name, that does
+    // NOT match the real file.
+    std::fs::write(fx.part_of(&body), vec![0xff_u8; 1000]).unwrap();
 
     let server = TestServer::start(vec![Reply::IgnoresRange { body: body.clone() }]).await;
     let url = server.url();
 
     download_file(
         &build_client(),
-        &request(&url, &fx.dest, Some(len_of(&body)), None),
+        &request(&url, &fx.dest, Some(len_of(&body)), None).of(&body),
     )
     .await
     .expect("download succeeds");
@@ -742,11 +775,13 @@ async fn restarts_when_the_server_ignores_the_range_request() {
     );
 }
 
+/// A part already as long as the file, which hashes to its SHA-256, is put
+/// in place with nothing asked of the server.
 #[tokio::test]
 async fn a_complete_partial_file_is_published_without_refetching() {
     let body = body_of(2048);
     let fx = Fixture::new();
-    std::fs::write(fx.part(), &body).unwrap();
+    std::fs::write(fx.part_of(&body), &body).unwrap();
 
     let server = TestServer::start(vec![Reply::File {
         body: body.clone(),
@@ -757,13 +792,14 @@ async fn a_complete_partial_file_is_published_without_refetching() {
 
     download_file(
         &build_client(),
-        &request(&url, &fx.dest, Some(len_of(&body)), None),
+        &request(&url, &fx.dest, Some(len_of(&body)), None).of(&body),
     )
     .await
-    .expect("a 416 means the file is already complete");
+    .expect("the part is the whole file");
 
     assert_eq!(std::fs::read(&fx.dest).unwrap(), body);
-    assert!(!fx.part().exists());
+    assert!(!fx.part_of(&body).exists());
+    assert_eq!(server.request_count(), 0, "nothing is asked");
 }
 
 // ============================================================================
@@ -801,7 +837,7 @@ async fn the_digest_comes_from_the_redirect_not_the_cdn() {
     let url = server.url();
     download_file(
         &build_client(),
-        &request(&url, &fx.dest, Some(len_of(&body)), None),
+        &request(&url, &fx.dest, Some(len_of(&body)), None).of(&body),
     )
     .await
     .expect("the CDN's decoy etag must not be mistaken for a content digest");
@@ -810,17 +846,19 @@ async fn the_digest_comes_from_the_redirect_not_the_cdn() {
     assert_eq!(server.request_count(), 2, "one redirect hop, then the CDN");
 }
 
-/// The digest is still *enforced* across a redirect — the test above must not
-/// be passing merely because verification was skipped.
+/// An `X-Linked-Etag` on the redirect that is not the download's own SHA-256
+/// refuses the transfer at the redirect: the CDN is never asked.
 #[tokio::test]
-async fn a_bad_linked_etag_still_fails_across_a_redirect() {
+async fn a_bad_linked_etag_is_refused_at_the_redirect() {
     let body = body_of(4096);
     let wrong = sha256_of(b"not this file either");
 
     let server = TestServer::start(vec![
-        Reply::RedirectWithLinkedEtag { linked_etag: wrong },
+        Reply::RedirectWithLinkedEtag {
+            linked_etag: wrong.clone(),
+        },
         Reply::CdnFile {
-            body,
+            body: body.clone(),
             decoy_etag: "0".repeat(64),
         },
     ])
@@ -828,14 +866,18 @@ async fn a_bad_linked_etag_still_fails_across_a_redirect() {
     let fx = Fixture::new();
 
     let url = server.url();
-    let err = download_file(&build_client(), &request(&url, &fx.dest, None, None))
-        .await
-        .expect_err("a wrong X-Linked-Etag must still be caught");
+    let err = download_file(
+        &build_client(),
+        &request(&url, &fx.dest, None, None).of(&body),
+    )
+    .await
+    .expect_err("a wrong X-Linked-Etag must be refused");
 
     assert!(
-        matches!(err, NativeError::ChecksumMismatch { .. }),
+        matches!(&err, NativeError::OtherBytes { given, .. } if *given == wrong),
         "got {err:?}"
     );
+    assert_eq!(server.request_count(), 1, "the redirect alone");
     assert!(!fx.dest.exists());
 }
 
@@ -850,9 +892,12 @@ async fn a_redirect_chain_terminates_rather_than_looping() {
     let fx = Fixture::new();
 
     let url = server.url();
-    let err = download_file(&build_client(), &request(&url, &fx.dest, None, None))
-        .await
-        .expect_err("an endless redirect chain must not hang");
+    let err = download_file(
+        &build_client(),
+        &request(&url, &fx.dest, None, None).checked(&"a".repeat(64)),
+    )
+    .await
+    .expect_err("an endless redirect chain must not hang");
 
     assert!(
         matches!(err, NativeError::TooManyRedirects(_)),
@@ -868,21 +913,22 @@ async fn a_redirect_chain_terminates_rather_than_looping() {
 #[tokio::test]
 async fn a_checksum_mismatch_fails_and_clears_the_partial_file() {
     let body = body_of(4096);
-    let server = TestServer::start(vec![Reply::File {
-        body,
-        // A valid-looking digest for entirely different content.
-        etag: Some(sha256_of(b"something else")),
-    }])
-    .await;
+    let server = TestServer::start(vec![Reply::File { body, etag: None }]).await;
     let fx = Fixture::new();
+    // The SHA-256 the download was resolved with: of other bytes.
+    let listed = sha256_of(b"something else");
 
     let url = server.url();
-    let err = download_file(&build_client(), &request(&url, &fx.dest, None, None))
-        .await
-        .expect_err("bytes that do not match the advertised digest must be rejected");
+    let err = download_file(
+        &build_client(),
+        &request(&url, &fx.dest, None, None).checked(&listed),
+    )
+    .await
+    .expect_err("bytes that do not match the download's digest must be rejected");
 
     match err {
         NativeError::ChecksumMismatch { expected, actual } => {
+            assert_eq!(expected, listed);
             assert_ne!(expected, actual);
         }
         other => panic!("expected ChecksumMismatch, got {other:?}"),
@@ -890,7 +936,7 @@ async fn a_checksum_mismatch_fails_and_clears_the_partial_file() {
 
     assert!(!fx.dest.exists(), "corrupt bytes must never be published");
     assert!(
-        !fx.part().exists(),
+        !part_path_for(&fx.dest, &listed).exists(),
         "the .part file must be cleared so a retry starts clean rather than \
          resuming onto known-bad bytes forever"
     );
@@ -965,7 +1011,7 @@ async fn a_download_cancelled_before_it_starts_asks_the_server_nothing() {
         &NativeDownload {
             url: &url,
             dest: &fx.dest,
-            commit: None,
+            sha256: String::new(),
             token: None,
             expected_size: None,
             progress: None,
@@ -997,7 +1043,7 @@ async fn a_cancel_while_the_server_is_silent_ends_the_transfer_at_once() {
     let request = NativeDownload {
         url: &url,
         dest: &fx.dest,
-        commit: None,
+        sha256: String::new(),
         token: None,
         expected_size: None,
         progress: None,
@@ -1108,16 +1154,18 @@ fn an_unknown_content_range_total_is_not_invented() {
     assert_eq!(parse_content_range_total("bytes 0-99/500"), Some(500));
 }
 
+/// A part is named for the first 16 hex digits of the file's SHA-256, so
+/// two files of other bytes never share one.
 #[test]
-fn part_paths_sit_beside_their_destination() {
+fn part_paths_sit_beside_their_destination_named_for_their_bytes() {
     let dest = Path::new("/models/repo/model.gguf");
+    let sha256 = "ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
     assert_eq!(
-        part_path_for(dest, None),
-        PathBuf::from("/models/repo/model.gguf.part")
+        part_path_for(dest, sha256),
+        PathBuf::from("/models/repo/model.gguf.abcdef0123456789.part")
     );
     assert_eq!(
-        part_path_for(dest, Some("2222abcd")),
-        PathBuf::from("/models/repo/model.gguf.2222abcd.part"),
-        "a fetch pinned to a commit keeps its bytes under that commit's name"
+        part_path_for(dest, ""),
+        PathBuf::from("/models/repo/model.gguf.part")
     );
 }

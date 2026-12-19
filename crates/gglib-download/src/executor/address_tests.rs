@@ -79,7 +79,7 @@ async fn a_whole_file_is_looked_up_once_and_checked_against_the_linked_etag() {
     let url = pair.resolve_url();
     let fx = Fixture::new();
 
-    run(&quiet(&url, &fx, Some(LEN)))
+    run(&quiet(&url, &fx, Some(LEN)).checked(pair.sha256()))
         .await
         .expect("the file arrives");
 
@@ -88,10 +88,11 @@ async fn a_whole_file_is_looked_up_once_and_checked_against_the_linked_etag() {
     assert_eq!(pair.hub_count(), 1);
     assert_eq!(pair.cdn_ranges(), [None]);
 
-    // A part of wrong bytes fails the check, and the check names the digest.
+    // A part of wrong bytes under the file's own name fails the check, and
+    // the check names the digest.
     let fx = Fixture::new();
-    std::fs::write(fx.part(), vec![0xff_u8; CUT]).unwrap();
-    let err = run(&quiet(&url, &fx, Some(LEN)))
+    std::fs::write(fx.part_of(&file), vec![0xff_u8; CUT]).unwrap();
+    let err = run(&quiet(&url, &fx, Some(LEN)).checked(pair.sha256()))
         .await
         .expect_err("wrong bytes are caught");
     match err {
@@ -109,7 +110,7 @@ async fn a_reconnect_goes_straight_to_the_remembered_address() {
     let url = pair.resolve_url();
     let fx = Fixture::new();
 
-    run(&quiet(&url, &fx, Some(LEN)))
+    run(&quiet(&url, &fx, Some(LEN)).checked(pair.sha256()))
         .await
         .expect("the file arrives over a reconnect");
 
@@ -129,7 +130,7 @@ async fn a_lapsed_address_is_looked_up_once_and_the_transfer_carries_on() {
     let url = pair.resolve_url();
     let fx = Fixture::new();
 
-    run(&quiet(&url, &fx, Some(LEN)))
+    run(&quiet(&url, &fx, Some(LEN)).checked(pair.sha256()))
         .await
         .expect("the file arrives from the fresh address");
 
@@ -156,7 +157,7 @@ async fn a_fresh_address_refused_too_fails_after_one_more_lookup() {
     let url = pair.resolve_url();
     let fx = Fixture::new();
 
-    let err = run(&quiet(&url, &fx, Some(LEN)))
+    let err = run(&quiet(&url, &fx, Some(LEN)).checked(pair.sha256()))
         .await
         .expect_err("a refused fresh address ends the download");
 
@@ -184,7 +185,7 @@ async fn a_refusal_from_the_hub_is_not_taken_for_a_lapse() {
     let url = pair.resolve_url();
     let fx = Fixture::new();
 
-    let err = run(&quiet(&url, &fx, Some(LEN)))
+    let err = run(&quiet(&url, &fx, Some(LEN)).checked(pair.sha256()))
         .await
         .expect_err("a gated repository ends the download");
 
@@ -215,7 +216,7 @@ async fn a_429_from_the_cdn_leaves_the_hubs_gate_open() {
         notice: Some(Arc::new(move |note: &str| {
             sink.lock().unwrap().push(note.to_owned());
         })),
-        ..quiet(&url, &fx, Some(LEN))
+        ..quiet(&url, &fx, Some(LEN)).checked(pair.sha256())
     };
     let gate = HubGate::new();
 
@@ -253,7 +254,7 @@ async fn the_token_goes_to_the_hub_and_never_to_the_cdn() {
     let fx = Fixture::new();
     let req = NativeDownload {
         token: Some("hf_secret"),
-        ..quiet(&url, &fx, Some(LEN))
+        ..quiet(&url, &fx, Some(LEN)).checked(pair.sha256())
     };
 
     run(&req).await.expect("the file arrives");
@@ -267,29 +268,34 @@ async fn the_token_goes_to_the_hub_and_never_to_the_cdn() {
 }
 
 /// The file changed between the first lookup and the one after a lapse:
-/// the download starts over once, from the fresh address, and ends with
-/// the new file rather than a splice of the two.
+/// the Hub now names other bytes than the download's own SHA-256, so the
+/// download is refused there, nothing of the new file taken and nothing
+/// spliced, and the part of the file's own bytes is kept.
 #[tokio::test]
-async fn a_file_changed_by_the_lookup_after_a_lapse_is_started_over() {
+async fn a_file_changed_by_the_lookup_after_a_lapse_is_refused() {
     let new: Vec<u8> = body_of(LEN + 500).into_iter().rev().collect();
     let options = Options {
-        change: Some((1, new.clone())),
+        change: Some((1, new)),
         ..with_faults(vec![cut_first(), on_the_reconnect(Fault::Lapse)])
     };
-    let pair = HubPair::start(body_of(LEN), options).await;
+    let file = body_of(LEN);
+    let pair = HubPair::start(file.clone(), options).await;
     let url = pair.resolve_url();
     let fx = Fixture::new();
 
-    run(&quiet(&url, &fx, None))
-        .await
-        .expect("the new file arrives");
+    let refused = run(&quiet(&url, &fx, None).checked(pair.sha256())).await;
 
-    assert_eq!(std::fs::read(&fx.dest).unwrap(), new);
+    assert!(
+        matches!(&refused, Err(NativeError::OtherBytes { listed, .. }) if listed == pair.sha256()),
+        "{refused:?}"
+    );
+    assert!(!fx.dest.exists(), "nothing spliced is published");
+    assert_eq!(std::fs::read(fx.part_of(&file)).unwrap(), file[..CUT]);
     assert_eq!(pair.resolves(), 2);
     assert_eq!(
         pair.cdn_ranges(),
-        [None, Some(from_cut()), Some(from_cut()), None],
-        "the old file's rest, refused; the new file's, dropped; the new file whole"
+        [None, Some(from_cut())],
+        "the old file's rest, refused for the lapse; nothing of the new file"
     );
 }
 
@@ -303,7 +309,7 @@ async fn ranges_that_meet_a_lapse_together_look_it_up_once() {
     let pair = HubPair::start(file.clone(), Options::default()).await;
     let url = pair.resolve_url();
     let fx = Fixture::new();
-    let req = quiet(&url, &fx, None);
+    let req = quiet(&url, &fx, None).checked(pair.sha256());
     let (client, gate) = (build_client(), HubGate::new());
     let address = Address::new(&client, &req, &gate);
     shared(&address);
@@ -348,7 +354,7 @@ async fn a_small_file_on_the_hub_is_walked_to_on_every_request() {
     let fx = Fixture::new();
     let req = NativeDownload {
         token: Some("hf_secret"),
-        ..quiet(&url, &fx, Some(file.len()))
+        ..quiet(&url, &fx, Some(file.len())).checked(pair.sha256())
     };
 
     run(&req).await.expect("the file arrives");
@@ -387,7 +393,7 @@ async fn a_429_from_the_cdn_on_the_first_request_is_asked_again() {
     let pair = HubPair::start(file.clone(), with_faults(vec![refused])).await;
     let url = pair.resolve_url();
     let fx = Fixture::new();
-    let req = quiet(&url, &fx, Some(LEN));
+    let req = quiet(&url, &fx, Some(LEN)).checked(pair.sha256());
     let gate = HubGate::new();
 
     tokio::time::timeout(HUNG, download_gated(&build_client(), &req, &gate))
@@ -416,7 +422,7 @@ async fn callers_waiting_on_a_failed_lookup_are_refused_not_walked_again() {
     let pair = HubPair::start(body_of(LEN), options).await;
     let url = pair.resolve_url();
     let fx = Fixture::new();
-    let req = quiet(&url, &fx, None);
+    let req = quiet(&url, &fx, None).checked(pair.sha256());
     let (client, gate) = (build_client(), HubGate::new());
     let address = Address::new(&client, &req, &gate);
     let Found::There(_) = address.find(0).await.unwrap() else {
@@ -456,7 +462,7 @@ async fn a_range_with_no_address_remembered_sends_nothing() {
     let pair = HubPair::start(body_of(LEN), Options::default()).await;
     let url = pair.resolve_url();
     let fx = Fixture::new();
-    let req = quiet(&url, &fx, None);
+    let req = quiet(&url, &fx, None).checked(pair.sha256());
     let (client, gate) = (build_client(), HubGate::new());
     let address = Address::new(&client, &req, &gate);
     let err = address.range(0, 99).await.err().expect("refused");
@@ -469,7 +475,7 @@ async fn a_range_with_no_address_remembered_sends_nothing() {
     };
     let pair = HubPair::start(body_of(64), small).await;
     let url = pair.resolve_url();
-    let req = quiet(&url, &fx, None);
+    let req = quiet(&url, &fx, None).checked(pair.sha256());
     let address = Address::new(&client, &req, &gate);
     address.open(0).await.expect("the Hub answers");
     let err = address.range(0, 9).await.err().expect("refused");
@@ -489,7 +495,7 @@ async fn a_reconnect_to_the_remembered_address_does_not_wait_at_the_gate() {
     let pair = HubPair::start(file.clone(), options).await;
     let url = pair.resolve_url();
     let fx = Fixture::new();
-    let req = quiet(&url, &fx, Some(LEN));
+    let req = quiet(&url, &fx, Some(LEN)).checked(pair.sha256());
     let gate = HubGate::new();
 
     tokio::time::timeout(HUNG, download_gated(&build_client(), &req, &gate))
@@ -521,7 +527,7 @@ async fn a_size_the_lookup_after_a_lapse_changes_starts_the_file_over() {
     let (notice, notes) = noting();
     let req = NativeDownload {
         notice: Some(notice),
-        ..quiet(&url, &fx, None)
+        ..quiet(&url, &fx, None).checked(pair.sha256())
     };
 
     run(&req).await.expect("the file arrives");
@@ -549,7 +555,7 @@ async fn a_401_from_the_cdn_is_a_lapse_too() {
     let url = pair.resolve_url();
     let fx = Fixture::new();
 
-    run(&quiet(&url, &fx, Some(LEN)))
+    run(&quiet(&url, &fx, Some(LEN)).checked(pair.sha256()))
         .await
         .expect("the file arrives from a fresh address");
 
@@ -569,7 +575,7 @@ async fn a_refusal_from_the_hub_after_a_lapse_fails_the_download() {
     let url = pair.resolve_url();
     let fx = Fixture::new();
 
-    let err = run(&quiet(&url, &fx, Some(LEN)))
+    let err = run(&quiet(&url, &fx, Some(LEN)).checked(pair.sha256()))
         .await
         .expect_err("the Hub's refusal ends the download");
 

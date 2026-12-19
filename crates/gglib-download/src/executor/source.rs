@@ -15,9 +15,8 @@ use super::ranges::RangePlan;
 
 /// What a pass has to do.
 pub(super) enum Pass {
-    /// Nothing: the part holds the whole file already. Check it against
-    /// this digest.
-    Whole(Option<String>),
+    /// Nothing: the part holds the whole file already, to be checked.
+    Whole,
     /// Feed the part as placed.
     Feed(Placed),
 }
@@ -58,7 +57,7 @@ pub(super) async fn place(
         Found::There(there) => there,
     };
     match there.size {
-        Some(size) if resume_from > 0 && size <= resume_from => Ok(Pass::Whole(there.digest)),
+        Some(size) if resume_from > 0 && size <= resume_from => Ok(Pass::Whole),
         Some(size) if size - resume_from > plan.least_left => Ok(Pass::Feed(Placed {
             digest: there.digest.clone(),
             total: Some(size),
@@ -75,7 +74,7 @@ fn one(answer: Answer, req: &NativeDownload<'_>, resume_from: u64) -> Result<Pas
     let status = answer.response.status();
     // A range past the end: the server has all of it already.
     if status == StatusCode::RANGE_NOT_SATISFIABLE && resume_from > 0 {
-        return Ok(Pass::Whole(answer.digest));
+        return Ok(Pass::Whole);
     }
     if !status.is_success() {
         return Err(refusal(status, req));

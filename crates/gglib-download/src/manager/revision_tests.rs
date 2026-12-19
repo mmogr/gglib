@@ -7,7 +7,7 @@ use std::sync::Mutex as StdMutex;
 use async_trait::async_trait;
 use gglib_core::RepositoryError;
 use gglib_core::domain::{Model, NewModel};
-use gglib_core::ports::huggingface::fake_hub::{FakeHub, commit_of, served_file};
+use gglib_core::ports::huggingface::fake_hub::{FakeHub, commit_of, served_file, sha256_hex};
 use gglib_core::ports::{CompletedDownload, NoopEmitter, RegisteredDownload};
 
 use super::test_support::start_next;
@@ -125,4 +125,74 @@ async fn a_repository_that_moves_between_two_shards_gives_both_at_its_first_comm
     assert_eq!(kept.len(), 1, "the model is registered once");
     assert_eq!(kept[0].commit_sha, commit);
     assert_eq!(hub.snapshots_of(REPO), 1, "one request for what it holds");
+}
+
+/// A download onto files already on disk whose bytes are the ones the Hub
+/// lists asks for none of them: the weights and the projector are kept as
+/// they are, nothing comes off the network, and the model is registered
+/// with each file's size and SHA-256.
+#[tokio::test]
+async fn a_download_onto_matching_files_fetches_nothing_and_registers_them() {
+    gglib_core::paths::isolate_data_root();
+    let (weights, projector) = (bytes(4, 5000), bytes(5, 700));
+    let hub = Arc::new(
+        FakeHub::repo(REPO, vec![served_file("zeta.Q8_0.gguf", &weights)])
+            .with_projector(REPO, served_file("mmproj-F16.gguf", &projector)),
+    );
+    let models = tempfile::tempdir().unwrap();
+    let folder = models.path().join("owner_repo");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("zeta.Q8_0.gguf"), &weights).unwrap();
+    std::fs::write(folder.join("mmproj-F16.gguf"), &projector).unwrap();
+    let registrar = Arc::new(Kept::default());
+    let manager = DownloadManagerImpl::new(
+        Arc::clone(&registrar) as _,
+        Arc::clone(&hub) as _,
+        Arc::new(NoopEmitter::new()),
+        DownloadManagerConfig {
+            models_directory: Some(models.path().to_path_buf()),
+            ..DownloadManagerConfig::default()
+        },
+        Arc::new(crate::test_hub::ImageHeadParser),
+    );
+    manager
+        .queue_download_smart(REPO, Some("Q8_0".to_string()), None)
+        .await
+        .unwrap();
+
+    let mut received = 0;
+    for _ in 0..2 {
+        let started = start_next(&manager).await;
+        let (progress_tx, progress) = watch::channel(ProgressUpdate::default());
+        let fetched = manager
+            .fetch(&started.item, started.cancel.clone(), progress_tx)
+            .await;
+        received += progress.borrow().progress.wire;
+        manager
+            .finalize_job(&started.item, started.lease, fetched)
+            .await;
+    }
+
+    assert_eq!(received, 0, "nothing came off the network");
+    assert_eq!(
+        std::fs::read(folder.join("zeta.Q8_0.gguf")).unwrap(),
+        weights
+    );
+    let kept = registrar.0.lock().unwrap().clone();
+    let [download] = kept.as_slice() else {
+        panic!("one registration: {kept:?}");
+    };
+    let recorded: Vec<_> = download
+        .hf_file_entries
+        .iter()
+        .map(|f| (f.path.as_str(), f.size, f.sha256.clone()))
+        .collect();
+    assert_eq!(
+        recorded,
+        [
+            ("zeta.Q8_0.gguf", 5000, sha256_hex(&weights)),
+            ("mmproj-F16.gguf", 700, sha256_hex(&projector)),
+        ]
+    );
+    assert!(download.projector_path.is_some());
 }

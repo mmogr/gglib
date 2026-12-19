@@ -4,15 +4,15 @@
 use std::sync::{Arc, Mutex};
 
 use super::RawProgress;
-use super::native::tests::{Fixture, Reply, TestServer, body_of};
+use super::native::tests::{Fixture, Reply, TestServer, body_of, sha256_of};
 use super::native::{NativeDownload, STALL_AFTER, build_client, download_file};
 use super::ranges::RangePlan;
 
 /// Download `body` from a server answering `reply`, onto `on_disk` bytes of
 /// partial file, and return every reading the downloader reported.
-async fn readings(reply: Reply, on_disk: &[u8], size: usize) -> Vec<RawProgress> {
+async fn readings(reply: Reply, on_disk: &[u8], body: &[u8]) -> Vec<RawProgress> {
     let fx = Fixture::new();
-    std::fs::write(fx.part(), on_disk).unwrap();
+    std::fs::write(fx.part_of(body), on_disk).unwrap();
     let server = TestServer::start(vec![reply]).await;
     let url = server.url();
 
@@ -22,9 +22,9 @@ async fn readings(reply: Reply, on_disk: &[u8], size: usize) -> Vec<RawProgress>
     let request = NativeDownload {
         url: &url,
         dest: &fx.dest,
-        commit: None,
+        sha256: sha256_of(body),
         token: None,
-        expected_size: Some(size as u64),
+        expected_size: Some(body.len() as u64),
         progress: Some(Arc::new(move |raw| sink.lock().unwrap().push(raw))),
         cancel: None,
         notice: None,
@@ -48,7 +48,7 @@ async fn a_206_reports_received_from_this_attempt() {
         etag: None,
     };
 
-    let seen = readings(reply, &body[..1000], body.len()).await;
+    let seen = readings(reply, &body[..1000], &body).await;
 
     let (first, last) = (seen[0], seen[seen.len() - 1]);
     assert_eq!((first.written, first.received), (1000, 0));
@@ -62,7 +62,7 @@ async fn a_200_after_a_range_restarts_received() {
     let body = body_of(4096);
     let reply = Reply::IgnoresRange { body: body.clone() };
 
-    let seen = readings(reply, &[0xff_u8; 1000], body.len()).await;
+    let seen = readings(reply, &[0xff_u8; 1000], &body).await;
 
     let (first, last) = (seen[0], seen[seen.len() - 1]);
     assert_eq!((first.written, first.received), (0, 0));

@@ -444,10 +444,6 @@ impl DownloadManagerImpl {
         progress_tx: watch::Sender<ProgressUpdate>,
     ) -> Result<CompletedJob, DownloadError> {
         let destination = self.destination(item)?;
-
-        // Remove a corrupt file before the transfer finds it.
-        Self::remove_corrupt_cached_file(item, destination.primary_path().as_ref());
-
         let job = Self::job_for(item, destination, cancel, progress_tx);
         let deps = WorkerDeps {
             config: self.config.clone(),
@@ -471,45 +467,12 @@ impl DownloadManagerImpl {
             destination,
             cancel,
             progress_tx,
-            upgrade: item.upgrade.clone(),
         }
     }
 
     /// Emit one download event through the application-wide emitter.
     fn emit(&self, event: DownloadEvent) {
         self.event_emitter.emit(app_event(event));
-    }
-
-    /// Validate a cached GGUF file and delete it if corrupt.
-    ///
-    /// A previous interrupted download may have left a truncated file that
-    /// the transfer would take as already there.
-    ///
-    /// An upgrade's file is left alone: it is the old revision's, kept in
-    /// place until its new copy, fetched beside it, replaces it.
-    fn remove_corrupt_cached_file(
-        item: &QueuedItem,
-        primary_file_path: Option<&std::path::PathBuf>,
-    ) {
-        let Some(path) = primary_file_path else {
-            return;
-        };
-        if item.upgrade.is_some() {
-            return;
-        }
-        if !path.exists() {
-            return;
-        }
-
-        if let Err(reason) = validate_cached_file(path, Some(item.file.size)) {
-            tracing::warn!(
-                id = %item.id,
-                path = %path.display(),
-                reason,
-                "Cached file is corrupt — deleting for re-download"
-            );
-            let _ = std::fs::remove_file(path);
-        }
     }
 
     /// Get the next job from the queue.
@@ -962,56 +925,6 @@ impl DownloadManagerImpl {
                 CompletionKind::Cancelled => (d, f, c + 1),
             })
     }
-}
-
-/// GGUF magic number: "GGUF" in little-endian.
-const GGUF_MAGIC: [u8; 4] = [0x47, 0x47, 0x55, 0x46];
-
-/// Validate a cached file before allowing `hf_hub_download` to skip it.
-///
-/// Returns `Ok(())` if the file looks valid, or `Err(reason)` if it should
-/// be deleted and re-downloaded.
-///
-/// Checks:
-/// 1. File size matches the expected size from HF metadata (if known)
-/// 2. A file named `.gguf` starts with the 4-byte GGUF magic number. An
-///    image model's companion may be a safetensors file, which has no magic,
-///    and is held to its size alone.
-fn validate_cached_file(path: &std::path::Path, expected_size: Option<u64>) -> Result<(), String> {
-    use std::io::Read;
-
-    let metadata = std::fs::metadata(path).map_err(|e| format!("cannot stat file: {e}"))?;
-    let actual_size = metadata.len();
-
-    // Check size first (cheap)
-    if let Some(expected) = expected_size {
-        if actual_size != expected {
-            return Err(format!(
-                "size mismatch: expected {expected} bytes, got {actual_size}"
-            ));
-        }
-    }
-
-    let named_gguf = path
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("gguf"));
-    if !named_gguf {
-        return Ok(());
-    }
-
-    // Check GGUF magic (read only 4 bytes)
-    let mut file = std::fs::File::open(path).map_err(|e| format!("cannot open file: {e}"))?;
-    let mut magic = [0u8; 4];
-    file.read_exact(&mut magic)
-        .map_err(|e| format!("cannot read magic bytes: {e}"))?;
-
-    if magic != GGUF_MAGIC {
-        return Err(format!(
-            "invalid GGUF magic: expected {GGUF_MAGIC:?}, got {magic:?}"
-        ));
-    }
-
-    Ok(())
 }
 
 // =============================================================================

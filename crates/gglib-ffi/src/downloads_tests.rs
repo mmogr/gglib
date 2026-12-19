@@ -14,7 +14,7 @@ use tempfile::TempDir;
 use crate::download_feed::Standing;
 use crate::library::Library;
 use crate::test_gguf::chat_model;
-use gglib_core::ports::huggingface::fake_hub::FakeHub;
+use gglib_core::ports::huggingface::fake_hub::{FakeHub, sha256_hex};
 
 use crate::test_hub::{HubFile, holding, recorded_hub};
 use crate::test_library::{dirs_in, library_over, wait};
@@ -66,8 +66,12 @@ impl Rig {
             .join(FILE)
     }
 
+    /// Where the file's bytes are kept until they are whole and checked:
+    /// named for the first 16 hex digits of their SHA-256.
     fn part(&self) -> PathBuf {
-        self.landed().with_extension("gguf.part")
+        let sha256 = sha256_hex(&self.bytes);
+        self.landed()
+            .with_extension(format!("gguf.{}.part", &sha256[..16]))
     }
 
     fn download(&self) -> Arc<DownloadWatch> {
@@ -240,8 +244,8 @@ fn a_resume_straight_after_a_pause_carries_the_download_on() {
     rig.server.release();
 }
 
-/// The digest the Hub gives is checked: bytes that do not match it fail the
-/// download, and nothing of them is kept.
+/// The Hub giving another digest for the file than the one it listed fails
+/// the download as an integrity error, and nothing is kept.
 #[test]
 fn a_file_that_does_not_match_its_digest_fails_and_is_not_kept() {
     let rig = rig();

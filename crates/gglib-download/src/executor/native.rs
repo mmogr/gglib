@@ -4,7 +4,7 @@
 //! large file on the Hub's CDN when the plan allows, as several ranges at
 //! once (`ranges.rs`); resumes an interrupted transfer with a ranged GET,
 //! hashes as it goes, and renames into place only once the bytes have been
-//! verified. This is the default download path — it needs nothing on the
+//! verified against the SHA-256 the download was resolved with. This is the default download path — it needs nothing on the
 //! machine beyond the gglib binary itself.
 
 use std::io::{BufRead, Read};
@@ -32,14 +32,16 @@ use gglib_core::ports::DESKTOP_DOWNLOAD_CONNECTIONS;
 /// Suffix for the in-progress file that sits beside the final destination.
 const PART_SUFFIX: &str = ".part";
 
-/// The only header that carries the file's true SHA-256.
+/// The only header that carries the file's SHA-256.
 ///
 /// `HuggingFace` sets this on the **redirect** its `resolve/` endpoint returns,
-/// alongside the `Location` pointing at the CDN. It is deliberately the only
-/// digest source this module trusts: the CDN's own `ETag` is the Xet block hash
-/// (the same value that appears in the CDN URL path), which is 64 hex characters
-/// and so indistinguishable from a SHA-256 by shape, but is *not* the hash of
-/// the file's bytes. Comparing against it fails every download.
+/// alongside the `Location` pointing at the CDN. It is the only header read
+/// for a digest: the CDN's own `ETag` is the Xet block hash (the same value
+/// that appears in the CDN URL path), which is 64 hex characters and so
+/// indistinguishable from a SHA-256 by shape, but is *not* the hash of the
+/// file's bytes. One that names other bytes than the download's own SHA-256
+/// refuses the transfer before a byte is taken; the bytes themselves are
+/// always checked against the download's own.
 const X_LINKED_ETAG: &str = "x-linked-etag";
 
 /// How long a connection may send nothing before it is dropped and the
@@ -100,13 +102,24 @@ pub(crate) enum NativeError {
     #[error("Network error: {0}")]
     Refused(String),
 
-    /// The bytes on disk do not match the digest the server advertised.
+    /// The bytes on disk do not hash to the SHA-256 the download was
+    /// resolved with.
     #[error("Checksum mismatch: expected {expected}, got {actual}")]
     ChecksumMismatch {
-        /// Digest advertised by the server.
+        /// The SHA-256 the download was resolved with.
         expected: String,
         /// Digest actually computed over the received bytes.
         actual: String,
+    },
+
+    /// The Hub said, before any byte was taken, that the file it serves is
+    /// of another SHA-256 than the download's own.
+    #[error("the Hub gives other bytes: {given}, not {listed}")]
+    OtherBytes {
+        /// The SHA-256 the download was resolved with.
+        listed: String,
+        /// The SHA-256 the Hub's answer gave.
+        given: String,
     },
 
     /// The completed file is not the size the catalog said it would be.
@@ -200,13 +213,13 @@ impl NativeError {
 pub(crate) struct NativeDownload<'a> {
     /// Fully-qualified URL of the file's bytes.
     pub url: &'a str,
-    /// Final path. Bytes land at `<dest>.part` until they are verified.
+    /// Final path. Bytes land at `<dest>.<first 16 of the SHA-256>.part`
+    /// ([`part_path_for`]) until they are verified, so a part is carried on
+    /// from only by a fetch of the same bytes.
     pub dest: &'a Path,
-    /// The commit a fetch over a copy on disk (an upgrade) is pinned to. Its
-    /// bytes land at `<dest>.<commit>.part`, so trying the same upgrade
-    /// again carries on from them, and no other revision's part is taken
-    /// for its start.
-    pub commit: Option<&'a str>,
+    /// The file's SHA-256, as the download was resolved with it: every byte
+    /// is checked against it.
+    pub sha256: String,
     /// Bearer token for private repositories.
     pub token: Option<&'a str>,
     /// Expected size from `HuggingFace` metadata, when known.
@@ -259,6 +272,10 @@ pub(crate) async fn download_file(
 /// [`LIMITED_IN_A_ROW`] in a row it fails with [`NativeError::KeptLimited`]
 /// (see [`Limited`]).
 ///
+/// A part already as long as the file is checked first, with no request:
+/// a fetch that ended verified but was not renamed into place is finished
+/// by the rename alone.
+///
 /// On success the file exists at `req.dest` and no `.part` file remains. On a
 /// verification failure the `.part` file is removed, because resuming onto
 /// corrupt bytes would fail the same way forever.
@@ -267,10 +284,15 @@ pub(crate) async fn download_gated(
     req: &NativeDownload<'_>,
     gate: &HubGate,
 ) -> Result<(), NativeError> {
-    let part_path = part_path_for(req.dest, req.commit);
+    let part_path = part_path_for(req.dest, &req.sha256);
 
     if let Some(parent) = req.dest.parent() {
         std::fs::create_dir_all(parent).map_err(|e| NativeError::io("create_dir", &e))?;
+    }
+
+    if whole_and_verified(req, &part_path).await? {
+        std::fs::rename(&part_path, req.dest).map_err(|e| NativeError::io("rename", &e))?;
+        return Ok(());
     }
 
     let mut carry = Carry {
@@ -356,11 +378,51 @@ pub(crate) async fn download_gated(
             .await?;
     };
 
-    verify(&part_path, req.expected_size, outcome.digest.as_ref())?;
+    verify(&part_path, req.expected_size, &req.sha256, &outcome.actual)?;
 
     std::fs::rename(&part_path, req.dest).map_err(|e| NativeError::io("rename", &e))?;
 
     Ok(())
+}
+
+/// Whether the part at `part_path` holds the whole file, verified: as long
+/// as the size known, and hashing to the download's SHA-256. A part of that
+/// length that hashes to other bytes is removed, to be fetched again.
+async fn whole_and_verified(
+    req: &NativeDownload<'_>,
+    part_path: &Path,
+) -> Result<bool, NativeError> {
+    let len = existing_len(part_path);
+    if len == 0 || req.expected_size != Some(len) {
+        return Ok(false);
+    }
+    notify(
+        req,
+        &format!("checking the {} already downloaded…", format_size(len)),
+    );
+    let actual = hex(&hash_part(part_path, len, req.cancel.as_ref())
+        .await?
+        .finalize());
+    if actual.eq_ignore_ascii_case(&req.sha256) {
+        return Ok(true);
+    }
+    std::fs::remove_file(part_path).map_err(|e| NativeError::io("remove", &e))?;
+    Ok(false)
+}
+
+/// Refuse a transfer whose answer names `given` as the file's SHA-256 when
+/// that is not the download's own: the Hub serves other bytes for it.
+pub(super) fn refuse_other_bytes(
+    req: &NativeDownload<'_>,
+    given: Option<&str>,
+) -> Result<(), NativeError> {
+    match given {
+        Some(given) if !given.eq_ignore_ascii_case(&req.sha256) => Err(NativeError::OtherBytes {
+            listed: req.sha256.clone(),
+            given: given.to_owned(),
+        }),
+        _ => Ok(()),
+    }
 }
 
 /// What one connection hands the next, so a reconnect neither reads the part
@@ -401,11 +463,9 @@ impl Carry {
     }
 
     /// Whether a part of `len` bytes is to be read through the hasher before
-    /// the next connection: it is not hashed to that length already, and no
-    /// connection has said the file has no digest to check it against.
+    /// the next connection: it is not hashed to that length already.
     fn to_hash(&self, len: u64) -> bool {
-        let no_digest = self.answered && self.digest.is_none();
-        len > 0 && !no_digest && self.hashed.as_ref().is_none_or(|(_, at)| *at != len)
+        len > 0 && self.hashed.as_ref().is_none_or(|(_, at)| *at != len)
     }
 }
 
@@ -533,15 +593,7 @@ pub(super) fn notify(req: &NativeDownload<'_>, message: &str) {
 
 /// What a completed transfer produced.
 struct TransferOutcome {
-    /// SHA-256 of the whole file, when the server advertised one to check
-    /// against. `None` means there was nothing to compare with, so the hash was
-    /// not worth computing.
-    digest: Option<Digested>,
-}
-
-/// A computed digest alongside the value it must equal.
-struct Digested {
-    expected: String,
+    /// The SHA-256 of the whole part, as hex.
     actual: String,
 }
 
@@ -565,7 +617,7 @@ async fn stream_to_part(
 ) -> Result<TransferOutcome, NativeError> {
     let placed = match source::place(address, req, plan, resume_from).await? {
         // The part holds the whole file already: nothing to transfer, go verify.
-        Pass::Whole(digest) => return finish_without_transfer(req, part_path, digest).await,
+        Pass::Whole => return finish_without_transfer(req, part_path).await,
         Pass::Feed(placed) => placed,
     };
     carry.same_file(placed.digest.as_ref(), placed.total)?;
@@ -573,10 +625,10 @@ async fn stream_to_part(
     let appending = placed.start_at > 0;
 
     let carried = carry.hashed.take();
-    let hasher = match (placed.digest.is_some(), appending) {
-        (false, _) => None,
-        (true, false) => Some(Sha256::new()),
-        (true, true) => Some(hasher_for_resume(req, part_path, resume_from, carried).await?),
+    let hasher = if appending {
+        hasher_for_resume(req, part_path, resume_from, carried).await?
+    } else {
+        Sha256::new()
     };
 
     // Every exit below finishes the writer, which flushes whatever was
@@ -599,15 +651,12 @@ async fn stream_to_part(
     let pass = feed.finish().await?;
     match ended {
         Ok(()) => Ok(TransferOutcome {
-            digest: pass.hasher.map(|h| Digested {
-                expected: placed.digest.unwrap_or_default(),
-                actual: hex(&h.finalize()),
-            }),
+            actual: hex(&pass.hasher.finalize()),
         }),
         // Keep what was handed over, its hash and its count, for the next
         // pass.
         Err(lost) => {
-            carry.hashed = pass.hasher.map(|h| (h, pass.written));
+            carry.hashed = Some((pass.hasher, pass.written));
             carry.received += pass.received;
             Err(lost)
         }
@@ -732,12 +781,7 @@ pub(super) fn describe(e: &reqwest::Error) -> String {
 async fn finish_without_transfer(
     req: &NativeDownload<'_>,
     part_path: &Path,
-    expected: Option<String>,
 ) -> Result<TransferOutcome, NativeError> {
-    let Some(expected) = expected else {
-        return Ok(TransferOutcome { digest: None });
-    };
-
     let len = existing_len(part_path);
     notify(
         req,
@@ -746,39 +790,25 @@ async fn finish_without_transfer(
     let hasher = hash_part(part_path, len, req.cancel.as_ref()).await?;
 
     Ok(TransferOutcome {
-        digest: Some(Digested {
-            expected,
-            actual: hex(&hasher.finalize()),
-        }),
+        actual: hex(&hasher.finalize()),
     })
 }
 
-/// Check the finished `.part` file against everything we know about it.
+/// Check the finished `.part` file, whose bytes hash to `actual`, against
+/// the download's SHA-256, `sha256`, and its size.
 ///
-/// A failure here removes the `.part` file: resuming onto bytes that are already
-/// known-bad would fail identically on every future attempt.
+/// A digest that differs removes the `.part` file: resuming onto bytes that
+/// are already known-bad would fail identically on every future attempt.
 fn verify(
     part_path: &Path,
     expected_size: Option<u64>,
-    digest: Option<&Digested>,
+    sha256: &str,
+    actual: &str,
 ) -> Result<(), NativeError> {
-    if let Some(d) = digest {
-        if !d.expected.eq_ignore_ascii_case(&d.actual) {
-            let _ = std::fs::remove_file(part_path);
-            return Err(NativeError::ChecksumMismatch {
-                expected: d.expected.clone(),
-                actual: d.actual.clone(),
-            });
-        }
-    }
-
-    // Size is a weaker check than the digest, but it is the only one available
-    // when the server advertised no usable etag.
-    //
-    // Short of the expected size means the transfer was cut off, and those bytes
-    // are a valid prefix — keep them so the next attempt resumes. Longer means
-    // the file is not what the catalog described, and there is nothing to
-    // salvage.
+    // Short of the expected size means the transfer was cut off, and those
+    // bytes are a valid prefix: they are kept so the next attempt resumes.
+    // Longer means the file is not what the catalog described, and there is
+    // nothing to salvage.
     if let Some(expected) = expected_size {
         let actual = existing_len(part_path);
         if actual != expected {
@@ -789,6 +819,14 @@ fn verify(
         }
     }
 
+    if !sha256.eq_ignore_ascii_case(actual) {
+        let _ = std::fs::remove_file(part_path);
+        return Err(NativeError::ChecksumMismatch {
+            expected: sha256.to_owned(),
+            actual: actual.to_owned(),
+        });
+    }
+
     Ok(())
 }
 
@@ -796,11 +834,19 @@ fn verify(
 // Helpers
 // ============================================================================
 
-/// Where the bytes of `dest` land until they are verified: `<dest>.part`, or
-/// `<dest>.<commit>.part` for a fetch pinned to `commit`.
-pub(super) fn part_path_for(dest: &Path, commit: Option<&str>) -> PathBuf {
+/// Where the bytes of `dest` land until they are verified:
+/// `<dest>.<first 16 hex digits of sha256>.part`, a name of the bytes
+/// themselves, so only a fetch of the same bytes carries a part on, at
+/// whatever commit. Sixteen keep a path short on Windows.
+pub(super) fn part_path_for(dest: &Path, sha256: &str) -> PathBuf {
+    let tag: String = sha256
+        .chars()
+        .filter(char::is_ascii_hexdigit)
+        .take(16)
+        .collect::<String>()
+        .to_ascii_lowercase();
     let mut name = dest.as_os_str().to_os_string();
-    if let Some(tag) = commit.map(commit_tag).filter(|tag| !tag.is_empty()) {
+    if !tag.is_empty() {
         name.push(".");
         name.push(tag);
     }
@@ -808,14 +854,9 @@ pub(super) fn part_path_for(dest: &Path, commit: Option<&str>) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// A commit as it goes into a file name: its letters and digits.
-fn commit_tag(commit: &str) -> String {
-    commit.chars().filter(char::is_ascii_alphanumeric).collect()
-}
-
 /// Remove every part of `dest` but `keep`: `<dest>.part` and any
-/// `<dest>.<commit>.part`. A fetch pinned to one commit carries on from its
-/// own part only; another revision's bytes are no start for it.
+/// `<dest>.<tag>.part`. A fetch carries on from the part of its own bytes
+/// only; another file's bytes are no start for it.
 pub(super) fn remove_other_parts(dest: &Path, keep: &Path) {
     let (Some(dir), Some(name)) = (dest.parent(), dest.file_name()) else {
         return;
@@ -841,11 +882,12 @@ pub(super) fn existing_len(path: &Path) -> u64 {
 
 /// The hash of the first `len` bytes of `path`, read on a blocking thread.
 ///
-/// Only ever runs on a resume, where the bytes already on disk are part of the
-/// digest but were never streamed through the hasher. That is gigabytes on a
-/// large model: read on an async thread, it held the thread that answers
-/// `/health` for 35 s (#2061). A cancel stops the read between two blocks.
-async fn hash_part(
+/// It reads a part a transfer resumes, whose bytes on disk are part of the
+/// digest but were never streamed through the hasher, and a file already at
+/// a download's destination. That is gigabytes on a large model: read on an
+/// async thread, it held the thread that answers `/health` for 35 s
+/// (#2061). A cancel stops the read between two blocks.
+pub(super) async fn hash_part(
     path: &Path,
     len: u64,
     cancel: Option<&CancellationToken>,
@@ -892,14 +934,13 @@ fn seed_hasher(
     }
 }
 
-/// The SHA-256 the server says the file should hash to, if it gave a usable one.
+/// The SHA-256 the server says the file hashes to, if it gave a usable one.
 ///
-/// Only [`X_LINKED_ETAG`] is trusted. Plain `ETag` is deliberately **not** a
+/// Only [`X_LINKED_ETAG`] is read. Plain `ETag` is deliberately **not** a
 /// fallback: `HuggingFace`'s CDN sets it to the Xet block hash, which is also 64
-/// hex characters, so no shape check can tell the two apart — and comparing a
-/// file's contents against a block hash fails every single download. A response
-/// with no `X-Linked-Etag` yields `None`, and verification falls back to the
-/// size check.
+/// hex characters, so no shape check can tell the two apart. A response with
+/// no `X-Linked-Etag`, or one that is a 40-hex git hash, yields `None`: the
+/// transfer goes on, and the hash of its bytes decides.
 pub(super) fn expected_digest(headers: &HeaderMap) -> Option<String> {
     headers
         .get(X_LINKED_ETAG)
@@ -957,7 +998,8 @@ fn parse_content_range_total(value: &str) -> Option<u64> {
     value.rsplit('/').next()?.trim().parse::<u64>().ok()
 }
 
-fn hex(bytes: &[u8]) -> String {
+/// `bytes` as lowercase hex.
+pub(super) fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write;
     bytes.iter().fold(String::new(), |mut out, b| {
         let _ = write!(out, "{b:02x}");

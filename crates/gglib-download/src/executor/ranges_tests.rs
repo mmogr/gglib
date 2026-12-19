@@ -127,7 +127,7 @@ async fn a_large_file_is_fetched_as_bounded_ranges_after_one_lookup() {
     let req = NativeDownload {
         token: Some("hf_secret"),
         progress: Some(Arc::new(move |raw| sink.lock().unwrap().push(raw))),
-        ..ranged(&url, &fx, Some(LEN))
+        ..ranged(&url, &fx, Some(LEN)).checked(pair.sha256())
     };
 
     run(&req).await.expect("the file arrives");
@@ -156,9 +156,9 @@ async fn a_part_on_disk_is_carried_on_from_in_ranges() {
     let url = pair.resolve_url();
     let fx = Fixture::new();
     let on_disk = 100_000;
-    std::fs::write(fx.part(), &file[..on_disk]).unwrap();
+    std::fs::write(fx.part_of(&file), &file[..on_disk]).unwrap();
 
-    run(&ranged(&url, &fx, Some(LEN)))
+    run(&ranged(&url, &fx, Some(LEN)).checked(pair.sha256()))
         .await
         .expect("the file arrives, its digest checked");
 
@@ -180,7 +180,7 @@ async fn no_chunk_beyond_the_window_is_asked_while_the_head_is_held() {
     let sink = Arc::clone(&seen);
     let req = NativeDownload {
         progress: Some(Arc::new(move |raw| sink.lock().unwrap().push(raw))),
-        ..ranged(&url, &fx, Some(LEN))
+        ..ranged(&url, &fx, Some(LEN)).checked(pair.sha256())
     };
 
     run(&req)
@@ -243,7 +243,7 @@ async fn a_freed_connection_goes_on_to_the_windows_end_while_the_head_is_held() 
             window: 4,
             ..plan()
         },
-        ..ranged(&url, &fx, Some(LEN))
+        ..ranged(&url, &fx, Some(LEN)).checked(pair.sha256())
     };
 
     run(&req)
@@ -287,7 +287,7 @@ async fn a_slow_head_is_asked_again_and_the_first_answer_kept() {
             ..plan()
         },
         notice: Some(notice),
-        ..ranged(&url, &fx, Some(LEN))
+        ..ranged(&url, &fx, Some(LEN)).checked(pair.sha256())
     };
 
     let began = std::time::Instant::now();
@@ -322,7 +322,7 @@ async fn a_lapse_under_ranges_is_looked_up_once_more() {
     let (notice, notes) = noting();
     let req = NativeDownload {
         notice: Some(notice),
-        ..ranged(&url, &fx, Some(LEN))
+        ..ranged(&url, &fx, Some(LEN)).checked(pair.sha256())
     };
 
     run(&req)
@@ -347,7 +347,7 @@ async fn a_range_answered_whole_falls_back_to_one_connection() {
     let (notice, notes) = noting();
     let req = NativeDownload {
         notice: Some(notice),
-        ..ranged(&url, &fx, Some(LEN))
+        ..ranged(&url, &fx, Some(LEN)).checked(pair.sha256())
     };
 
     run(&req)
@@ -379,7 +379,7 @@ async fn a_429_from_the_cdn_for_a_chunk_reconnects_and_leaves_the_gate_open() {
     let (notice, notes) = noting();
     let req = NativeDownload {
         notice: Some(notice),
-        ..ranged(&url, &fx, Some(LEN))
+        ..ranged(&url, &fx, Some(LEN)).checked(pair.sha256())
     };
     let gate = HubGate::new();
 
@@ -422,7 +422,7 @@ async fn a_cancel_part_way_keeps_a_prefix_that_the_next_call_carries_on() {
                 on_reading.cancel();
             }
         })),
-        ..ranged(&url, &fx, Some(LEN))
+        ..ranged(&url, &fx, Some(LEN)).checked(pair.sha256())
     };
 
     let began = std::time::Instant::now();
@@ -431,12 +431,12 @@ async fn a_cancel_part_way_keeps_a_prefix_that_the_next_call_carries_on() {
     assert!(matches!(err, NativeError::Cancelled), "got {err:?}");
     assert!(cancel.is_cancelled());
     assert!(began.elapsed() < Duration::from_secs(5), "ended at once");
-    let part = std::fs::read(fx.part()).unwrap();
+    let part = std::fs::read(fx.part_of(&file)).unwrap();
     assert_eq!(part.len(), 3 * CHUNK);
     assert_eq!(part, file[..part.len()]);
 
     let asked = pair.cdn_count();
-    run(&ranged(&url, &fx, Some(LEN)))
+    run(&ranged(&url, &fx, Some(LEN)).checked(pair.sha256()))
         .await
         .expect("the second call finishes");
     assert_eq!(std::fs::read(&fx.dest).unwrap(), file);
@@ -447,35 +447,28 @@ async fn a_cancel_part_way_keeps_a_prefix_that_the_next_call_carries_on() {
     assert_eq!(again.iter().min(), Some(&(3 * CHUNK)), "{again:?}");
 }
 
-/// The lookup after a lapse finds a changed file: the download starts over
-/// once, and ends with the new file rather than a splice of the two.
+/// The lookup after a lapse finds the Hub serving other bytes than the
+/// download's own SHA-256: the download is refused, nothing of the other
+/// file taken and nothing spliced.
 #[tokio::test]
-async fn a_file_changed_by_the_lookup_after_a_lapse_is_started_over_in_ranges() {
+async fn a_file_changed_by_the_lookup_after_a_lapse_is_refused_in_ranges() {
     let new: Vec<u8> = body_of(LEN + 500).into_iter().rev().collect();
     let options = Options {
-        change: Some((1, new.clone())),
+        change: Some((1, new)),
         ..with_faults(vec![Rule::chunk(2, CHUNK, Fault::Lapse).first(1)])
     };
     let pair = HubPair::start(body_of(LEN), options).await;
     let url = pair.resolve_url();
     let fx = Fixture::new();
-    let (notice, notes) = noting();
-    let req = NativeDownload {
-        notice: Some(notice),
-        ..ranged(&url, &fx, None)
-    };
 
-    run(&req).await.expect("the new file arrives");
+    let refused = run(&ranged(&url, &fx, None).checked(pair.sha256())).await;
 
-    assert_eq!(std::fs::read(&fx.dest).unwrap(), new);
-    assert_eq!(pair.resolves(), 2);
-    let notes = notes.lock().unwrap().clone();
     assert!(
-        notes
-            .iter()
-            .any(|n| n == "the file changed on the server; starting it over…"),
-        "{notes:?}"
+        matches!(&refused, Err(NativeError::OtherBytes { listed, .. }) if listed == pair.sha256()),
+        "{refused:?}"
     );
+    assert!(!fx.dest.exists(), "nothing spliced is published");
+    assert_eq!(pair.resolves(), 2);
 }
 
 /// A connection that goes quiet on a chunk the writer is not yet waiting
@@ -491,7 +484,7 @@ async fn a_quiet_range_ends_the_pass_and_counts_one_reconnect() {
     let (notice, notes) = noting();
     let req = NativeDownload {
         notice: Some(notice),
-        ..ranged(&url, &fx, Some(LEN))
+        ..ranged(&url, &fx, Some(LEN)).checked(pair.sha256())
     };
 
     run(&req).await.expect("the file arrives after a reconnect");
@@ -513,7 +506,7 @@ async fn little_left_or_one_connection_is_one_request() {
     let fx = Fixture::new();
     let req = NativeDownload {
         ranges: RangePlan::one_connection(),
-        ..ranged(&url, &fx, Some(LEN))
+        ..ranged(&url, &fx, Some(LEN)).checked(pair.sha256())
     };
     run(&req).await.expect("the file arrives");
     assert_eq!(std::fs::read(&fx.dest).unwrap(), file);
@@ -527,7 +520,7 @@ async fn little_left_or_one_connection_is_one_request() {
             least_left: LEN as u64,
             ..plan()
         },
-        ..ranged(&url, &fx, Some(LEN))
+        ..ranged(&url, &fx, Some(LEN)).checked(pair.sha256())
     };
     run(&req).await.expect("the file arrives");
     assert_eq!(std::fs::read(&fx.dest).unwrap(), file);
@@ -537,13 +530,13 @@ async fn little_left_or_one_connection_is_one_request() {
     let url = pair.resolve_url();
     let fx = Fixture::new();
     let on_disk = 100_000;
-    std::fs::write(fx.part(), &file[..on_disk]).unwrap();
+    std::fs::write(fx.part_of(&file), &file[..on_disk]).unwrap();
     let req = NativeDownload {
         ranges: RangePlan {
             least_left: (LEN - on_disk) as u64,
             ..plan()
         },
-        ..ranged(&url, &fx, Some(LEN))
+        ..ranged(&url, &fx, Some(LEN)).checked(pair.sha256())
     };
     run(&req).await.expect("the file arrives");
     assert_eq!(std::fs::read(&fx.dest).unwrap(), file);
@@ -565,7 +558,7 @@ async fn a_small_file_on_the_hub_is_read_from_the_lookups_own_answer() {
     let fx = Fixture::new();
     let req = NativeDownload {
         ranges: RangePlan::for_connections(16),
-        ..ranged(&url, &fx, Some(file.len()))
+        ..ranged(&url, &fx, Some(file.len())).checked(pair.sha256())
     };
 
     run(&req).await.expect("the file arrives");
@@ -582,9 +575,9 @@ async fn a_part_of_wrong_bytes_fails_the_check_after_the_ranges() {
     let pair = HubPair::start(body_of(LEN), Options::default()).await;
     let url = pair.resolve_url();
     let fx = Fixture::new();
-    std::fs::write(fx.part(), vec![0xff_u8; 100_000]).unwrap();
+    std::fs::write(fx.part_of(&body_of(LEN)), vec![0xff_u8; 100_000]).unwrap();
 
-    let err = run(&ranged(&url, &fx, Some(LEN)))
+    let err = run(&ranged(&url, &fx, Some(LEN)).checked(pair.sha256()))
         .await
         .expect_err("wrong bytes are caught");
 
@@ -593,7 +586,7 @@ async fn a_part_of_wrong_bytes_fails_the_check_after_the_ranges() {
         other => panic!("got {other:?}"),
     }
     assert_eq!(sorted_ranges(&pair), chunks_from(100_000));
-    assert!(!fx.part().exists());
+    assert!(!fx.part_of(&body_of(LEN)).exists());
     assert!(!fx.dest.exists());
 }
 
@@ -648,7 +641,7 @@ async fn head_twins(first: Fault, second: Fault, quiet: Duration, head_after: Du
             ..plan()
         },
         notice: Some(notice),
-        ..ranged(&url, &fx, Some(LEN))
+        ..ranged(&url, &fx, Some(LEN)).checked(pair.sha256())
     };
 
     run(&req).await.expect("the file arrives");
@@ -717,7 +710,7 @@ async fn the_head_is_not_asked_again_while_another_chunk_is_under_way() {
     let req = NativeDownload {
         stall_after: Duration::from_secs(5),
         ranges: quick_head(),
-        ..ranged(&url, &fx, Some(LEN))
+        ..ranged(&url, &fx, Some(LEN)).checked(pair.sha256())
     };
     let head = chunks_from(0)[0].clone();
     let heads = || {
@@ -749,7 +742,7 @@ async fn a_503_to_a_range_reconnects_and_finishes() {
     let (notice, notes) = noting();
     let req = NativeDownload {
         notice: Some(notice),
-        ..ranged(&url, &fx, Some(LEN))
+        ..ranged(&url, &fx, Some(LEN)).checked(pair.sha256())
     };
 
     run(&req).await.expect("the file arrives after a reconnect");
@@ -774,7 +767,7 @@ async fn chunks_finished_behind_a_slow_write_are_kept_when_the_pass_ends() {
     let fx = Fixture::new();
     slow_disk_for(&fx.dest, 3, Duration::from_millis(800));
 
-    run(&ranged(&url, &fx, Some(LEN)))
+    run(&ranged(&url, &fx, Some(LEN)).checked(pair.sha256()))
         .await
         .expect("the file arrives after a reconnect");
 
@@ -787,11 +780,11 @@ async fn chunks_finished_behind_a_slow_write_are_kept_when_the_pass_ends() {
 }
 
 /// The last chunk's first request slow but sound, and its second met by a
-/// lapse whose lookup finds a changed file: the change ends the pass though
-/// the first request runs on, and the download starts over once and ends
-/// with the new file, not the old one.
+/// lapse whose lookup finds the Hub serving other bytes: the first request
+/// brings the download's own bytes, and the download ends with them, never
+/// with the other file's.
 #[tokio::test]
-async fn a_changed_file_met_by_the_heads_twin_starts_the_file_over() {
+async fn a_changed_file_met_by_the_heads_twin_is_not_taken() {
     let new: Vec<u8> = body_of(LEN + 500).into_iter().rev().collect();
     let options = Options {
         change: Some((1, new.clone())),
@@ -810,16 +803,18 @@ async fn a_changed_file_met_by_the_heads_twin_starts_the_file_over() {
         stall_after: Duration::from_secs(5),
         ranges: quick_head(),
         notice: Some(notice),
-        ..ranged(&url, &fx, None)
+        ..ranged(&url, &fx, None).checked(pair.sha256())
     };
 
-    run(&req).await.expect("the new file arrives");
+    run(&req).await.expect("the download's own file arrives");
 
-    assert_eq!(std::fs::read(&fx.dest).unwrap(), new);
+    assert_eq!(std::fs::read(&fx.dest).unwrap(), body_of(LEN));
     assert_eq!(pair.resolves(), 2);
     let notes = notes.lock().unwrap().clone();
-    let over = "the file changed on the server; starting it over…";
-    assert_eq!(notes.iter().filter(|n| *n == over).count(), 1, "{notes:?}");
+    assert!(
+        notes.iter().all(|n| !n.contains("starting it over")),
+        "{notes:?}"
+    );
 }
 
 /// The head's first request slow but sound, and its second met by a lapse
@@ -844,7 +839,7 @@ async fn the_hubs_rate_limit_met_by_the_heads_twin_is_waited_out() {
         stall_after: Duration::from_secs(5),
         ranges: quick_head(),
         notice: Some(notice),
-        ..ranged(&url, &fx, Some(LEN))
+        ..ranged(&url, &fx, Some(LEN)).checked(pair.sha256())
     };
 
     run(&req).await.expect("the file arrives after the wait");
@@ -880,7 +875,7 @@ async fn both_of_the_heads_requests_failing_ends_the_pass() {
             ..plan()
         },
         notice: Some(notice),
-        ..ranged(&url, &fx, Some(LEN))
+        ..ranged(&url, &fx, Some(LEN)).checked(pair.sha256())
     };
 
     run(&req).await.expect("the file arrives after a reconnect");
@@ -909,7 +904,7 @@ async fn a_cancel_while_finished_chunks_are_written_after_an_error_ends_it() {
     let req = NativeDownload {
         cancel: Some(cancel.clone()),
         notice: Some(notice),
-        ..ranged(&url, &fx, Some(LEN))
+        ..ranged(&url, &fx, Some(LEN)).checked(pair.sha256())
     };
     let cancel_during_the_writes = async {
         tokio::time::sleep(Duration::from_secs(2)).await;
@@ -921,7 +916,7 @@ async fn a_cancel_while_finished_chunks_are_written_after_an_error_ends_it() {
     let err = fetched.expect_err("the cancel ends it");
     assert!(matches!(err, NativeError::Cancelled), "got {err:?}");
     assert_eq!(reconnects(&notes), Vec::<String>::new());
-    let part = std::fs::read(fx.part()).unwrap();
+    let part = std::fs::read(fx.part_of(&file)).unwrap();
     assert!(
         part.len() >= CHUNK && part.len().is_multiple_of(CHUNK),
         "{}",

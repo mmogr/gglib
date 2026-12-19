@@ -55,7 +55,6 @@ fn a_jobs_file_is_fetched_from_the_repository_it_comes_from() {
         cancel: CancellationToken::new(),
         progress_tx,
         file: job_file("unsloth/FLUX.1-schnell", Some(10)),
-        upgrade: None,
     };
     let deps = WorkerDeps {
         config: DownloadManagerConfig::default(),
@@ -94,7 +93,6 @@ fn a_jobs_file_is_fetched_over_the_managers_connections() {
         cancel: CancellationToken::new(),
         progress_tx,
         file: job_file("owner/repo", Some(10)),
-        upgrade: None,
     };
     let deps = WorkerDeps {
         config: DownloadManagerConfig {
@@ -139,7 +137,6 @@ async fn a_cancel_is_answered_once_the_part_holds_what_arrived() {
         cancel: CancellationToken::new(),
         progress_tx,
         file: job_file("tester/stalled-GGUF", None),
-        upgrade: None,
     };
     let deps = WorkerDeps {
         config: DownloadManagerConfig::default(),
@@ -166,7 +163,10 @@ async fn a_cancel_is_answered_once_the_part_holds_what_arrived() {
         matches!(result, Err(DownloadError::Cancelled)),
         "got {result:?}"
     );
-    let part = job.destination.model_dir.join("stalled.gguf.part");
+    let part = job
+        .destination
+        .model_dir
+        .join(format!("stalled.gguf.{}.part", &job.file.sha256[..16]));
     let kept = std::fs::metadata(&part).map_or(0, |m| m.len());
     assert_eq!(
         kept, sent as u64,
@@ -200,11 +200,16 @@ async fn a_job_run_again_carries_on_from_the_part() {
         ),
         cancel: CancellationToken::new(),
         progress_tx,
-        file: job_file("tester/again-GGUF", Some(body.len() as u64)),
-        upgrade: None,
+        file: ResolvedFile {
+            sha256: sha256_of(&body),
+            ..job_file("tester/again-GGUF", Some(body.len() as u64))
+        },
     };
     job.destination.ensure_dir().unwrap();
-    let part = job.destination.model_dir.join("again.gguf.part");
+    let part = job
+        .destination
+        .model_dir
+        .join(format!("again.gguf.{}.part", &job.file.sha256[..16]));
     std::fs::write(&part, &body[..kept]).unwrap();
     let deps = WorkerDeps {
         config: DownloadManagerConfig::default(),
@@ -221,64 +226,6 @@ async fn a_job_run_again_carries_on_from_the_part() {
         std::fs::read(job.destination.model_dir.join("again.gguf")).unwrap(),
         body
     );
-}
-
-/// An upgrade's file is fetched again over the copy on disk, pinned to its
-/// commit. An upgrade tried again at the same commit carries on from the
-/// part that commit's earlier run left; a part of any other revision goes,
-/// and the old copy stays until the new one replaces it.
-#[tokio::test]
-async fn an_upgrade_run_again_carries_on_from_its_own_commits_part() {
-    gglib_core::paths::isolate_data_root();
-    let body = body_of(8192);
-    let kept = 3000;
-    let commit = "2222222222222222222222222222222222222222";
-    let server = TestServer::start(vec![Reply::File {
-        body: body.clone(),
-        etag: Some(sha256_of(&body)),
-    }])
-    .await;
-    let models = tempfile::tempdir().unwrap();
-
-    let (progress_tx, _progress_rx) = watch::channel(ProgressUpdate::default());
-    let job = DownloadJob {
-        id: DownloadId::new("tester/upgrade-GGUF", Some("Q4_0")),
-        destination: DownloadDestination::plan(
-            models.path(),
-            "tester/upgrade-GGUF",
-            vec!["up.gguf".to_string()],
-        ),
-        cancel: CancellationToken::new(),
-        progress_tx,
-        file: ResolvedFile {
-            commit: commit.to_string(),
-            ..job_file("tester/upgrade-GGUF", Some(body.len() as u64))
-        },
-        upgrade: Some(crate::queue::Upgrade { model_id: 7 }),
-    };
-    job.destination.ensure_dir().unwrap();
-    let dir = job.destination.model_dir.clone();
-    std::fs::write(dir.join("up.gguf"), b"the old revision").unwrap();
-    std::fs::write(dir.join(format!("up.gguf.{commit}.part")), &body[..kept]).unwrap();
-    std::fs::write(dir.join("up.gguf.part"), b"another revision's start").unwrap();
-    std::fs::write(dir.join("up.gguf.1111.part"), b"an older upgrade's start").unwrap();
-    let deps = WorkerDeps {
-        config: DownloadManagerConfig::default(),
-        hub: Arc::new(FakeHub::default().served_at(&server.url())),
-    };
-
-    tokio::time::timeout(Duration::from_secs(10), execute_download(&job, &deps))
-        .await
-        .expect("the fetch ends")
-        .expect("the fetch completes");
-
-    assert_eq!(server.ranges(), [Some(format!("bytes={kept}-"))]);
-    assert_eq!(std::fs::read(dir.join("up.gguf")).unwrap(), body);
-    let left: Vec<_> = std::fs::read_dir(&dir)
-        .unwrap()
-        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .collect();
-    assert_eq!(left, ["up.gguf"], "no part of any revision is left");
 }
 
 /// A download the Hub refused for its rate limit shows the wait on its row,
@@ -307,8 +254,10 @@ async fn a_rate_limit_wait_is_shown_on_the_row_until_bytes_arrive() {
         ),
         cancel: CancellationToken::new(),
         progress_tx,
-        file: job_file("tester/limited-GGUF", Some(body.len() as u64)),
-        upgrade: None,
+        file: ResolvedFile {
+            sha256: sha256_of(&body),
+            ..job_file("tester/limited-GGUF", Some(body.len() as u64))
+        },
     };
     let deps = WorkerDeps {
         config: DownloadManagerConfig::default(),
@@ -370,8 +319,10 @@ async fn a_job_waits_on_the_managers_gate_before_asking() {
         ),
         cancel: CancellationToken::new(),
         progress_tx,
-        file: job_file("tester/gated-GGUF", Some(body.len() as u64)),
-        upgrade: None,
+        file: ResolvedFile {
+            sha256: sha256_of(&body),
+            ..job_file("tester/gated-GGUF", Some(body.len() as u64))
+        },
     };
     let deps = WorkerDeps {
         config: DownloadManagerConfig {

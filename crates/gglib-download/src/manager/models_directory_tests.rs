@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 
 use gglib_core::paths::{isolate_data_root, set_models_dir};
 use gglib_core::ports::NoopEmitter;
+use gglib_core::ports::huggingface::fake_hub::{FakeHub, sha256_hex};
 
 use super::super::group_registration_tests::RecordingRegistrar;
 use super::super::runner_tests::ended;
@@ -90,13 +91,22 @@ fn put_on_disk(models: &Path, files: &[&str]) {
     }
 }
 
+/// `hub`, every file in it holding [`ON_DISK`], as [`put_on_disk`] leaves
+/// it: a file on disk is kept, and nothing is asked of the network.
+fn as_on_disk(mut hub: FakeHub) -> FakeHub {
+    for file in hub.repos.iter_mut().flat_map(|repo| repo.files.iter_mut()) {
+        file.sha256 = Some(sha256_hex(ON_DISK));
+    }
+    hub
+}
+
 /// A manager over a repository of `files`, handed no models directory of
 /// its own, as `CoreBootstrap` hands it none.
 fn manager(files: &[(&str, u64)]) -> (Arc<DownloadManagerImpl>, Arc<RecordingRegistrar>) {
     let registrar = Arc::new(RecordingRegistrar::default());
     let manager = DownloadManagerImpl::new(
         registrar.clone(),
-        Arc::new(repo_hub(REPO, files)),
+        Arc::new(as_on_disk(repo_hub(REPO, files))),
         Arc::new(NoopEmitter::new()),
         DownloadManagerConfig::default(),
         Arc::new(crate::test_hub::ImageHeadParser),
