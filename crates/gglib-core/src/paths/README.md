@@ -83,8 +83,6 @@ names, without case on Windows and macOS, and `drive_root` reads the root of
 the drive a Windows path names (`C:\` for `C:\Windows`), both from the text
 alone, so a chat's system folders (`domain::folder::Places`) are compared
 alike on every OS.
-`is_verbatim` says whether a string has the prefix, for the one check that
-refuses a library an older build wrote on Windows.
 
 # The models directory
 
