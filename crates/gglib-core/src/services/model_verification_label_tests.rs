@@ -35,10 +35,7 @@ fn unlabelled(
 }
 
 fn hub() -> Arc<FakeHub> {
-    Arc::new(FakeHub {
-        weights: vec![hub_file(WEIGHTS, 7, "w-oid")],
-        ..Default::default()
-    })
+    Arc::new(FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 7, "w-oid")]))
 }
 
 #[tokio::test]
@@ -53,7 +50,7 @@ async fn the_update_check_says_it_cannot_check_rather_than_unchanged() {
         matches!(&refused, RepositoryError::Constraint(why) if why == NO_HUB_LABEL),
         "{refused}"
     );
-    assert!(hub.quantizations_asked.lock().unwrap().is_empty());
+    assert_eq!(hub.snapshots_of(REPO), 0, "the Hub is not asked");
 }
 
 #[tokio::test]
@@ -68,11 +65,11 @@ async fn a_repair_is_refused_and_deletes_and_queues_nothing() {
     assert_eq!(refused, NO_HUB_LABEL);
     assert!(dir.path().join(WEIGHTS).exists(), "the file is kept");
     assert!(queued.asked().is_empty());
-    assert!(hub.quantizations_asked.lock().unwrap().is_empty());
+    assert_eq!(hub.snapshots_of(REPO), 0, "the Hub is not asked");
 }
 
 /// The same model with its Hub file name kept: the variant that holds that
-/// file is checked, at its label.
+/// file is checked, and a new digest of that file is its change.
 #[tokio::test]
 async fn an_unlabelled_model_is_checked_at_the_variant_holding_its_file() {
     let dir = tempfile::tempdir().unwrap();
@@ -88,7 +85,7 @@ async fn an_unlabelled_model_is_checked_at_the_variant_holding_its_file() {
     new.hf_filename = Some(WEIGHTS.to_owned());
     let service = ModelVerificationService::new(
         Arc::new(OneModelRepo(Mutex::new(Model::stored(1, &new)))),
-        Arc::new(Rows(vec![row(0, WEIGHTS, "w-oid")])),
+        Arc::new(Rows(vec![row(0, WEIGHTS, "w-old")])),
         Arc::clone(&hub) as Arc<_>,
         Arc::new(AskedDownloads::default()),
         Arc::new(FirstBytesParser),
@@ -96,6 +93,11 @@ async fn an_unlabelled_model_is_checked_at_the_variant_holding_its_file() {
 
     let checked = service.check_for_updates(1).await.unwrap();
 
-    assert!(!checked.update_available);
-    assert_eq!(*hub.quantizations_asked.lock().unwrap(), ["zeta.Q8_0"]);
+    let changes = checked.details.expect("the file's digest changed").changes;
+    assert_eq!(changes.len(), 1);
+    assert_eq!(
+        (changes[0].file_path.as_str(), changes[0].new_oid.as_str()),
+        (WEIGHTS, "w-oid")
+    );
+    assert_eq!(hub.snapshots_of(REPO), 1);
 }

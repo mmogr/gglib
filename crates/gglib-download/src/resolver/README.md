@@ -23,6 +23,12 @@ largest file whose head says it is one), then an image model's companions,
 each from its own repository. The shard count and `is_sharded` describe the
 weights alone.
 
+A resolve asks for the repository once, as its snapshot, and every companion
+repository once; each file it chooses comes with its size and SHA-256. A
+chosen file the Hub gives no SHA-256 for (weights, projector or companion)
+refuses the whole resolution before anything is queued: its bytes could not
+be checked. A file not chosen, such as a README, needs none.
+
 An image model is known by the head of its first weights file, read before
 anything is fetched (`image_companions`). The resolver of an upgrade, and of
 the forced re-download of `update_model` (`own_files`), reads heads for the

@@ -3,7 +3,6 @@
 //! These types are internal to `gglib-hf` and are not exposed to consumers.
 //! External consumers should use the port DTOs defined in `gglib-core`.
 
-use serde::{Deserialize, Serialize};
 use url::Url;
 
 // ============================================================================
@@ -86,48 +85,6 @@ impl std::fmt::Display for HfRepoRef {
     }
 }
 
-// ============================================================================
-// File Entry
-// ============================================================================
-
-/// Type of entry in a repository tree.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum HfEntryType {
-    /// Regular file
-    File,
-    /// Directory
-    Directory,
-}
-
-/// Entry in a `HuggingFace` repository file tree.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct HfFileEntry {
-    /// Path relative to repository root
-    pub path: String,
-    /// Entry type (file or directory)
-    pub entry_type: HfEntryType,
-    /// File size in bytes (0 for directories)
-    pub size: u64,
-    /// Git LFS object ID (SHA256 hash) for files, None for directories
-    pub oid: Option<String>,
-}
-
-impl HfFileEntry {
-    /// Check if this is a GGUF file.
-    pub(crate) fn is_gguf(&self) -> bool {
-        self.entry_type == HfEntryType::File
-            && std::path::Path::new(&self.path)
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("gguf"))
-    }
-
-    /// Check if this is a directory.
-    pub(crate) fn is_directory(&self) -> bool {
-        self.entry_type == HfEntryType::Directory
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,32 +114,5 @@ mod tests {
         assert!(HfRepoRef::parse("/no-owner").is_none());
         assert!(HfRepoRef::parse("no-name/").is_none());
         assert!(HfRepoRef::parse("").is_none());
-    }
-
-    #[test]
-    fn test_hf_file_entry_is_gguf() {
-        let gguf = HfFileEntry {
-            path: "model.Q4_K_M.gguf".to_string(),
-            entry_type: HfEntryType::File,
-            size: 1000,
-            oid: None,
-        };
-        assert!(gguf.is_gguf());
-
-        let dir = HfFileEntry {
-            path: "subdir".to_string(),
-            entry_type: HfEntryType::Directory,
-            size: 0,
-            oid: None,
-        };
-        assert!(!dir.is_gguf());
-
-        let other = HfFileEntry {
-            path: "README.md".to_string(),
-            entry_type: HfEntryType::File,
-            size: 100,
-            oid: None,
-        };
-        assert!(!other.is_gguf());
     }
 }

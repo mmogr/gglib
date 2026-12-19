@@ -2,7 +2,7 @@
 //! its header is unreadable, and the model links it as nothing. Such a file
 //! is deleted, and named as coming back, only when the download fetches it.
 
-use super::tests::{PROJECTOR, WEIGHTS, fixture, row, sha256};
+use super::tests::{PROJECTOR, REPO, WEIGHTS, fixture, row, sha256};
 use crate::domain::ModelFile;
 use crate::ports::huggingface::fake_hub::{FakeHub, hub_file};
 
@@ -12,11 +12,8 @@ const STRAY: &str = "zeta-extra.gguf";
 /// A repository whose variant is [`WEIGHTS`], with [`PROJECTOR`] beside it:
 /// a download fetches those two and nothing else.
 fn hub() -> FakeHub {
-    FakeHub {
-        weights: vec![hub_file(WEIGHTS, 7, "w-oid")],
-        projectors: vec![hub_file(PROJECTOR, 9, "p-oid")],
-        ..Default::default()
-    }
+    FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 7, "w-oid")])
+        .with_projector(REPO, hub_file(PROJECTOR, 9, "p-oid"))
 }
 
 /// The rows for corrupt [`WEIGHTS`] in `dir` and [`STRAY`], whose bytes
@@ -77,14 +74,25 @@ async fn an_unknown_file_alone_is_named_and_left_in_place() {
 /// of the variant, is repaired as one.
 #[tokio::test]
 async fn an_unknown_file_the_download_fetches_is_repaired() {
+    let (first, second) = (
+        "zeta.Q8_0-00001-of-00002.gguf",
+        "zeta.Q8_0-00002-of-00002.gguf",
+    );
     let dir = tempfile::tempdir().unwrap();
-    let rows = corrupt_weights_and_stray(dir.path(), Some("damaged"));
-    let mut hub = hub();
-    hub.weights.push(hub_file(STRAY, 7, "s-oid"));
+    std::fs::write(dir.path().join(first), "damaged").unwrap();
+    std::fs::write(dir.path().join(second), "damaged").unwrap();
+    let rows = vec![
+        row(0, first, &sha256("weights")),
+        row(1, second, &sha256("weights")),
+    ];
+    let hub = FakeHub::repo(
+        REPO,
+        vec![hub_file(first, 7, "a-oid"), hub_file(second, 7, "b-oid")],
+    );
     let f = fixture(dir.path(), rows, hub);
 
     let started = f.service.repair_model(1, None).await.unwrap();
 
-    assert_eq!(started.files, [WEIGHTS, STRAY]);
-    assert!(!dir.path().join(STRAY).exists());
+    assert_eq!(started.files, [first, second]);
+    assert!(!dir.path().join(second).exists());
 }

@@ -4,7 +4,9 @@
 use std::sync::Arc;
 
 use super::*;
-use crate::test_hub::{ImageHeadParser, RepoHub};
+use gglib_core::ports::huggingface::fake_hub::FakeHub;
+
+use crate::test_hub::{ImageHeadParser, repo_hub};
 
 const REPO: &str = "owner/zeta-GGUF";
 
@@ -16,23 +18,22 @@ const MODEL_AND_DRAFT: [(&str, u64); 3] = [
     ("dflash-zeta-Q4_K_M.gguf", 500),
 ];
 
-/// A repository of `files`, listed as the Hub lists it: each variant's role
-/// is read from its head.
-fn hub(files: &[(&str, u64)]) -> Arc<RepoHub> {
-    Arc::new(RepoHub::new(files).roles_unlisted())
+/// A repository of `files`: each variant's role is read from its head.
+fn hub(files: &[(&str, u64)]) -> Arc<FakeHub> {
+    Arc::new(repo_hub(REPO, files))
 }
 
-fn resolver(hub: &Arc<RepoHub>) -> HfQuantizationResolver {
+fn resolver(hub: &Arc<FakeHub>) -> HfQuantizationResolver {
     HfQuantizationResolver::new(Arc::clone(hub) as _, Arc::new(ImageHeadParser))
 }
 
 /// How many times the head of the file at `path` was asked of `hub`.
-fn heads_of(hub: &RepoHub, path: &str) -> usize {
+fn heads_of(hub: &FakeHub, path: &str) -> usize {
     hub.heads_asked
         .lock()
         .unwrap()
         .iter()
-        .filter(|(_, asked)| asked == path)
+        .filter(|(_, asked, _)| asked == path)
         .count()
 }
 
@@ -109,11 +110,7 @@ async fn a_request_that_names_one_variant_reads_no_role() {
 
 #[tokio::test]
 async fn a_rate_limited_role_read_is_the_limit_not_an_ambiguity() {
-    let hub = Arc::new(
-        RepoHub::new(&MODEL_AND_DRAFT)
-            .roles_unlisted()
-            .heads_limited(),
-    );
+    let hub = Arc::new(repo_hub(REPO, &MODEL_AND_DRAFT).heads_limited());
 
     let refused = resolver(&hub).resolve(REPO, "Q4_K_M").await;
 

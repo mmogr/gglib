@@ -27,18 +27,10 @@ fn head(dir: &Path, pairs: &[(&str, &str)], tensors: &[(&str, &[u64])]) -> Vec<u
 
 /// A Hub whose one quantization's file begins with `head`, and which lists
 /// every companion of the Flux recipe at the recipe's size.
-fn hub(head: Vec<u8>) -> FakeHub {
-    FakeHub {
-        weights: vec![hub_file(WEIGHTS, 12_000_000_000, "w")],
-        heads: vec![(WEIGHTS.to_owned(), head)],
-        files_at: ImageFamily::Flux1
-            .recipe()
-            .components
-            .iter()
-            .map(|spec| (spec.repo.to_owned(), hub_file(spec.path, spec.size, "c")))
-            .collect(),
-        ..FakeHub::default()
-    }
+fn hub(head: &[u8]) -> FakeHub {
+    FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 12_000_000_000, "w")])
+        .with_head(WEIGHTS, head)
+        .with_companions(ImageFamily::Flux1)
 }
 
 /// The listing's operations over a library in `dir`, asking `hub`, and
@@ -68,7 +60,7 @@ async fn a_flux_repository_names_its_companions_and_what_is_fetched() {
     std::fs::write(vae_dir.join("ae.safetensors"), b"here").unwrap();
     let ops = ops(
         dir.path(),
-        hub(head(dir.path(), &[], FLUX_TENSORS)),
+        hub(&head(dir.path(), &[], FLUX_TENSORS)),
         models.path(),
     )
     .await;
@@ -101,7 +93,7 @@ async fn a_chat_repository_has_no_preview() {
     let dir = tempfile::tempdir().unwrap();
     let models = tempfile::tempdir().unwrap();
     let chat = head(dir.path(), &[("general.architecture", "qwen3")], &[]);
-    let ops = ops(dir.path(), hub(chat), models.path()).await;
+    let ops = ops(dir.path(), hub(&chat), models.path()).await;
 
     assert_eq!(preview(&ops, REPO).await, None);
 }

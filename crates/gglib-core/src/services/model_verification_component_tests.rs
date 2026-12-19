@@ -30,10 +30,7 @@ fn service(
         role: ComponentRole::Vae,
         path: canonical_model_path(vae).unwrap(),
     }];
-    let hub = FakeHub {
-        weights: vec![hub_file(WEIGHTS, 7, "w-oid")],
-        ..FakeHub::default()
-    };
+    let hub = FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 7, "w-oid")]);
     ModelVerificationService::new(
         Arc::new(OneModelRepo(Mutex::new(Model::stored(1, &new)))),
         Arc::new(Rows(rows)),

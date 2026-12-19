@@ -6,7 +6,6 @@
 mod client;
 mod config;
 mod error;
-mod file_roles;
 mod http;
 mod kind;
 mod limit;
@@ -24,6 +23,3 @@ pub use client::DefaultHfClient;
 
 // Configuration
 pub use config::HfClientConfig;
-
-// URL construction
-pub use url::build_file_url;

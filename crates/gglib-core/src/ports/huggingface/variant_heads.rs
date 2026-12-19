@@ -5,6 +5,7 @@ use futures_util::{StreamExt, TryStreamExt, stream};
 
 use super::client::HfClientPort;
 use super::error::{HfPortError, HfPortResult};
+use super::snapshot::RepoSnapshot;
 use super::types::HfQuantInfo;
 use super::variant_match::match_variant;
 use crate::domain::{HeadMetadata, Model};
@@ -124,31 +125,25 @@ pub async fn read_roles(
         .collect())
 }
 
-/// The label a Hub lookup asks `repo_id` for to find `model`'s files again.
+/// The label `model`'s files are found by again among the variants of
+/// `snapshot`, its repository.
 ///
 /// That is its stored label while it names a variant ([`match_variant`]).
-/// When it has none, or the listing no longer has it, it is the label of the
-/// one variant that holds its file: the longest file path its stored path
-/// ends with, folder and name, else one named as its `hf_filename`. `None`
-/// when the model has neither a label nor an `hf_filename`, and when no
-/// variant, or more than one, holds its file.
-///
-/// # Errors
-///
-/// What the client answers when the repository is listed.
-pub async fn stored_label(
-    client: &dyn HfClientPort,
-    repo_id: &str,
-    model: &Model,
-) -> HfPortResult<Option<String>> {
+/// When it has none, or the repository no longer has it, it is the label of
+/// the one variant that holds its file: the longest file path its stored
+/// path ends with, folder and name, else one named as its `hf_filename`.
+/// `None` when the model has neither a label nor an `hf_filename`, and when
+/// no variant, or more than one, holds its file.
+#[must_use]
+pub fn stored_label(snapshot: &RepoSnapshot, model: &Model) -> Option<String> {
     if model.variant_label.is_none() && model.hf_filename.is_none() {
-        return Ok(None);
+        return None;
     }
-    let variants = client.list_quantizations(repo_id).await?;
+    let variants = snapshot.variants();
     if let Some(label) = &model.variant_label
         && match_variant(&variants, label).is_ok()
     {
-        return Ok(Some(label.clone()));
+        return Some(label.clone());
     }
     // The variants whose file is the longest end of the stored path: a
     // nested `Q8_0/model.gguf` over a root `model.gguf`.
@@ -178,10 +173,10 @@ pub async fn stored_label(
             })
             .collect();
     }
-    Ok(match found.as_slice() {
+    match found.as_slice() {
         [one] => Some(one.label.clone()),
         _ => None,
-    })
+    }
 }
 
 #[cfg(test)]

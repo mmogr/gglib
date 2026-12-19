@@ -86,19 +86,25 @@ pub(crate) fn build_search_url(config: &HfConfig, query: &HfSearchOptions) -> Ur
     url
 }
 
-/// Build a URL for the model tree endpoint.
-pub(crate) fn build_tree_url(config: &HfConfig, repo: &HfRepoRef, path: Option<&str>) -> Url {
-    let mut url = config.base_url.clone();
-
-    let tree_path = path.map_or_else(
-        || format!("{}/tree/main", repo.id()),
-        |p| format!("{}/tree/main/{p}", repo.id()),
-    );
-
-    let base_path = url.path().trim_end_matches('/');
-    url.set_path(&format!("{base_path}/{tree_path}"));
-
+/// The URL a repository's snapshot is asked at: the model info endpoint
+/// with `blobs=true`, which gives each file's size and LFS SHA-256.
+pub(crate) fn build_snapshot_url(config: &HfConfig, repo: &HfRepoRef) -> Url {
+    let mut url = build_model_info_url(config, repo);
+    url.set_query(Some("blobs=true"));
     url
+}
+
+/// The `owner/name` of the repository an address of the model API names
+/// (`.../api/models/{owner}/{name}/...`), without its query; `None` for an
+/// address outside it.
+pub(crate) fn repo_named_by(url: &str) -> Option<String> {
+    let path = Url::parse(url).map_or_else(
+        |_| url.split(['?', '#']).next().unwrap_or(url).to_owned(),
+        |url| url.path().to_owned(),
+    );
+    let (_, rest) = path.split_once("api/models/")?;
+    let mut parts = rest.split('/').filter(|part| !part.is_empty());
+    Some(format!("{}/{}", parts.next()?, parts.next()?))
 }
 
 /// Build a URL for the model info endpoint.
@@ -111,52 +117,31 @@ pub(crate) fn build_model_info_url(config: &HfConfig, repo: &HfRepoRef) -> Url {
     url
 }
 
-/// Build the URL of the endpoint that looks files up by path, on `main`.
-pub(crate) fn build_paths_info_url(config: &HfConfig, repo: &HfRepoRef) -> Url {
+/// The root of the Hub the client is configured for, under which it serves
+/// every file: the configured API base, less the `/api/models` the API
+/// lives under and any query. The default configuration's is
+/// [`HUB_ROOT`](gglib_core::ports::huggingface::HUB_ROOT).
+pub(crate) fn hub_root(config: &HfConfig) -> String {
     let mut url = config.base_url.clone();
-
-    let base_path = url.path().trim_end_matches('/');
-    url.set_path(&format!("{base_path}/{}/paths-info/main", repo.id()));
-
-    url
-}
-
-/// Build the URL that serves the bytes of `file_path` on `main`, on the Hub
-/// the client is configured for.
-///
-/// The address [`hub_file_url`] gives, which `HfClientPort::file_url`
-/// answers a download by default, with the Hub's root taken from the
-/// configured API base (its path less the `/api/models` the API lives
-/// under), so the default configuration gives exactly that address.
-pub(crate) fn build_resolve_url(config: &HfConfig, repo: &HfRepoRef, file_path: &str) -> Url {
-    let mut url = config.base_url.clone();
-
-    let base_path = url.path().trim_end_matches('/');
-    let root = base_path.strip_suffix("/api/models").unwrap_or(base_path);
-    url.set_path(&format!("{root}/{}/resolve/main/{file_path}", repo.id()));
+    let base_path = url.path().trim_end_matches('/').to_owned();
+    let root = base_path.strip_suffix("/api/models").unwrap_or(&base_path);
+    url.set_path(root);
     url.set_query(None);
-
-    url
+    url.as_str().trim_end_matches('/').to_owned()
 }
 
-/// Build the URL that serves a file's bytes, from a bare `owner/name` repo ID:
-/// [`hub_file_url`], with `None` for `main`.
-///
-/// This is the resolve endpoint: `HuggingFace` answers it with a redirect to the
-/// CDN for LFS objects, and the CDN honours `Range` requests. `revision` may be
-/// a branch, tag, or commit SHA.
-///
-/// Takes the repo ID as a string rather than an [`HfRepoRef`] so a caller
-/// outside this crate, the pattern fallback in `gglib-download`'s
-/// `cli_exec::api`, can reach it without the repo types becoming public API.
-pub fn build_file_url(repo_id: &str, file_path: &str, revision: Option<&str>) -> String {
-    hub_file_url(repo_id, file_path, revision.unwrap_or("main"))
+/// The address the configured Hub serves the bytes of the file at `path` in
+/// repository `repo_id` from, at `revision`: [`hub_file_url`] at
+/// [`hub_root`]. A download fetches a file from it, and a head of the file
+/// is read from it.
+pub(crate) fn file_address(config: &HfConfig, repo_id: &str, path: &str, revision: &str) -> String {
+    hub_file_url(&hub_root(config), repo_id, path, revision)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gglib_core::ports::huggingface::HfModelKind;
+    use gglib_core::ports::huggingface::{HUB_ROOT, HfModelKind};
 
     fn default_config() -> HfConfig {
         HfConfig::default()
@@ -248,9 +233,10 @@ mod tests {
     #[test]
     fn a_later_page_sends_its_cursor_whole() {
         for cursor in ["eyIkb3IiOlt7ImRv==", "a&search=x#y z"] {
-            let query = HfSearchOptions::new()
-                .with_query("qwen")
-                .with_cursor(cursor);
+            let query = HfSearchOptions {
+                cursor: Some(cursor.to_owned()),
+                ..HfSearchOptions::new().with_query("qwen")
+            };
 
             let url = build_search_url(&default_config(), &query);
 
@@ -296,7 +282,11 @@ mod tests {
     #[test]
     fn test_build_search_url_with_sort() {
         let config = default_config();
-        let query = HfSearchOptions::new().with_sort(HfSortField::Likes, true);
+        let query = HfSearchOptions {
+            sort_by: HfSortField::Likes,
+            sort_ascending: true,
+            ..HfSearchOptions::new()
+        };
 
         let url = build_search_url(&config, &query);
         let url_str = url.as_str();
@@ -318,7 +308,10 @@ mod tests {
         ];
 
         for (field, param) in sent {
-            let query = HfSearchOptions::new().with_sort(field, false);
+            let query = HfSearchOptions {
+                sort_by: field,
+                ..HfSearchOptions::new()
+            };
             let url = build_search_url(&default_config(), &query);
             let sort = url
                 .query_pairs()
@@ -348,30 +341,48 @@ mod tests {
         assert!(url.as_str().contains("limit=1"));
     }
 
+    /// A snapshot is the model info asked with `blobs=true`.
     #[test]
-    fn test_build_tree_url_root() {
-        let config = default_config();
-        let repo = HfRepoRef::new("TheBloke", "Llama-2-7B-GGUF");
+    fn a_snapshot_is_the_model_info_with_blobs() {
+        let repo = HfRepoRef::new("ggml-org", "tinygemma3-GGUF");
 
-        let url = build_tree_url(&config, &repo, None);
+        let url = build_snapshot_url(&default_config(), &repo);
 
         assert_eq!(
             url.as_str(),
-            "https://huggingface.co/api/models/TheBloke/Llama-2-7B-GGUF/tree/main"
+            "https://huggingface.co/api/models/ggml-org/tinygemma3-GGUF?blobs=true"
         );
     }
 
+    /// The repository an address names is its owner and name alone: no
+    /// query, no path past them, and none for an address outside the model
+    /// API.
     #[test]
-    fn test_build_tree_url_subdir() {
-        let config = default_config();
-        let repo = HfRepoRef::new("TheBloke", "Llama-2-7B-GGUF");
-
-        let url = build_tree_url(&config, &repo, Some("Q4_K_M"));
-
-        assert_eq!(
-            url.as_str(),
-            "https://huggingface.co/api/models/TheBloke/Llama-2-7B-GGUF/tree/main/Q4_K_M"
-        );
+    fn the_repository_an_address_names_has_no_query() {
+        for (url, named) in [
+            (
+                "https://huggingface.co/api/models/owner/name?blobs=true",
+                Some("owner/name"),
+            ),
+            (
+                "https://huggingface.co/api/models/TheBloke/Llama-2-7B-GGUF/tree/main",
+                Some("TheBloke/Llama-2-7B-GGUF"),
+            ),
+            (
+                "http://127.0.0.1:9/api/models/o/r?blobs=true#x",
+                Some("o/r"),
+            ),
+            ("/api/models/Org/Model", Some("Org/Model")),
+            ("api/models/Org/Model?blobs=true", Some("Org/Model")),
+            ("https://huggingface.co/api/models/", None),
+            (
+                "https://huggingface.co/api/models/only-owner?blobs=true",
+                None,
+            ),
+            ("https://huggingface.co/o/r/resolve/main/m.gguf", None),
+        ] {
+            assert_eq!(repo_named_by(url).as_deref(), named, "{url}");
+        }
     }
 
     #[test]
@@ -387,63 +398,49 @@ mod tests {
         );
     }
 
-    /// A file is looked up by path at the repository's `paths-info` on main.
+    /// The default configuration's Hub is Hugging Face's own, and a file's
+    /// address there is the resolve endpoint at the revision asked, a file
+    /// in a folder included.
     #[test]
-    fn the_paths_info_url_is_the_repositorys_on_main() {
-        let repo = HfRepoRef::new("Comfy-Org", "Qwen-Image-2.1");
-
-        let url = build_paths_info_url(&default_config(), &repo);
-
+    fn the_default_hub_serves_files_from_hugging_faces_root() {
+        assert_eq!(hub_root(&default_config()), HUB_ROOT);
         assert_eq!(
-            url.as_str(),
-            "https://huggingface.co/api/models/Comfy-Org/Qwen-Image-2.1/paths-info/main"
+            file_address(
+                &default_config(),
+                "Comfy-Org/Qwen-Image-2.1",
+                "vae/qwen_image_2.1_vae_bf16.safetensors",
+                "main"
+            ),
+            "https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/vae/qwen_image_2.1_vae_bf16.safetensors"
+        );
+        assert_eq!(
+            file_address(
+                &default_config(),
+                "TheBloke/Llama-2-7B-GGUF",
+                "model.gguf",
+                "abc123"
+            ),
+            "https://huggingface.co/TheBloke/Llama-2-7B-GGUF/resolve/abc123/model.gguf"
         );
     }
 
-    /// A head is read from the very address the native downloader fetches
-    /// the whole file from, a file in a folder included.
-    #[test]
-    fn a_head_is_read_where_the_downloader_reads_the_file() {
-        let repo = HfRepoRef::new("Comfy-Org", "Qwen-Image-2.1");
-        let path = "vae/qwen_image_2.1_vae_bf16.safetensors";
-
-        let url = build_resolve_url(&default_config(), &repo, path);
-
-        assert_eq!(
-            url.as_str(),
-            build_file_url("Comfy-Org/Qwen-Image-2.1", path, None)
-        );
-    }
-
-    /// A Hub at another address is asked at its own root.
+    /// A Hub at another address serves files from its own root.
     #[test]
     fn a_configured_hub_serves_files_from_its_own_root() {
         let config = HfConfig {
-            base_url: Url::parse("http://127.0.0.1:9/api/models").unwrap(),
+            base_url: Url::parse("http://127.0.0.1:9/api/models?x=1").unwrap(),
             ..HfConfig::default()
         };
-        let repo = HfRepoRef::new("leejet", "FLUX.1-schnell-gguf");
 
-        let url = build_resolve_url(&config, &repo, "flux1-schnell-q8_0.gguf");
-
+        assert_eq!(hub_root(&config), "http://127.0.0.1:9");
         assert_eq!(
-            url.as_str(),
+            file_address(
+                &config,
+                "leejet/FLUX.1-schnell-gguf",
+                "flux1-schnell-q8_0.gguf",
+                "main"
+            ),
             "http://127.0.0.1:9/leejet/FLUX.1-schnell-gguf/resolve/main/flux1-schnell-q8_0.gguf"
-        );
-    }
-
-    /// The resolve-endpoint shape the native downloader depends on: `None`
-    /// revision means `main`, and an explicit one is substituted verbatim.
-    #[test]
-    fn test_build_file_url() {
-        assert_eq!(
-            build_file_url("TheBloke/Llama-2-7B-GGUF", "llama-2-7b.Q4_K_M.gguf", None),
-            "https://huggingface.co/TheBloke/Llama-2-7B-GGUF/resolve/main/llama-2-7b.Q4_K_M.gguf"
-        );
-
-        assert_eq!(
-            build_file_url("TheBloke/Llama-2-7B-GGUF", "model.gguf", Some("abc123")),
-            "https://huggingface.co/TheBloke/Llama-2-7B-GGUF/resolve/abc123/model.gguf"
         );
     }
 }

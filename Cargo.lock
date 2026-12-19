@@ -2754,7 +2754,6 @@ dependencies = [
 name = "gglib-ffi"
 version = "0.42.1-rc.1"
 dependencies = [
- "async-trait",
  "chrono",
  "futures-util",
  "getrandom 0.4.4",

@@ -5,16 +5,14 @@
 
 use async_trait::async_trait;
 use gglib_core::ports::huggingface::{
-    HfClientPort, HfFileInfo, HfPortError, HfPortResult, HfQuantInfo, HfRepoInfo, HfSearchOptions,
-    HfSearchResult,
+    HfClientPort, HfPortError, HfPortResult, HfSearchOptions, HfSearchResult, RepoSnapshot,
 };
 
 use crate::client::HfClient;
 use crate::error::HfError;
-use crate::file_roles::to_file_info;
 use crate::http::HttpBackend;
 use crate::models::HfRepoRef;
-use crate::parsing::repo_info_from_json;
+use crate::url::{file_address, repo_named_by};
 
 // ============================================================================
 // Error Mapping
@@ -25,11 +23,10 @@ fn map_error(err: HfError) -> HfPortError {
     match err {
         HfError::ApiRequestFailed { status, url } => {
             if status == 404 {
-                // Extract model ID from URL if possible
-                let model_id = extract_model_id_from_url(&url);
+                let model_id = repo_named_by(&url).unwrap_or(url);
                 HfPortError::ModelNotFound { model_id }
             } else if status == 401 || status == 403 {
-                let model_id = extract_model_id_from_url(&url);
+                let model_id = repo_named_by(&url).unwrap_or(url);
                 HfPortError::AuthRequired { model_id }
             } else {
                 HfPortError::Network {
@@ -42,13 +39,6 @@ fn map_error(err: HfError) -> HfPortError {
         }
         HfError::InvalidResponse { message } => HfPortError::InvalidResponse { message },
         HfError::ModelNotFound { model_id } => HfPortError::ModelNotFound { model_id },
-        HfError::QuantizationNotFound {
-            model_id,
-            quantization,
-        } => HfPortError::QuantizationNotFound {
-            model_id,
-            quantization,
-        },
         HfError::Network(e) => HfPortError::Network {
             message: e.to_string(),
         },
@@ -59,20 +49,6 @@ fn map_error(err: HfError) -> HfPortError {
             message: e.to_string(),
         },
     }
-}
-
-/// Extract model ID from a `HuggingFace` API URL.
-fn extract_model_id_from_url(url: &str) -> String {
-    // URLs look like: https://huggingface.co/api/models/TheBloke/Llama-2-7B-GGUF/...
-    if let Some(models_pos) = url.find("/api/models/") {
-        let after_models = &url[models_pos + 12..];
-        // Take owner/name part (up to next / or end)
-        let parts: Vec<&str> = after_models.splitn(3, '/').collect();
-        if parts.len() >= 2 {
-            return format!("{}/{}", parts[0], parts[1]);
-        }
-    }
-    url.to_string()
 }
 
 // ============================================================================
@@ -97,46 +73,10 @@ impl<B: HttpBackend + Send + Sync> HfClientPort for HfClient<B> {
         self.search_models_page(options).await.map_err(map_error)
     }
 
-    async fn list_quantizations(&self, model_id: &str) -> HfPortResult<Vec<HfQuantInfo>> {
+    async fn snapshot(&self, model_id: &str) -> HfPortResult<RepoSnapshot> {
         let repo = parse_repo(model_id)?;
 
-        self.list_variants(&repo).await.map_err(map_error)
-    }
-
-    async fn list_gguf_files(&self, model_id: &str) -> HfPortResult<Vec<HfFileInfo>> {
-        let repo = parse_repo(model_id)?;
-
-        let files = self.list_all_gguf_files(&repo).await.map_err(map_error)?;
-
-        Ok(files
-            .iter()
-            .map(|f| HfFileInfo {
-                path: f.path.clone(),
-                size: f.size,
-                is_gguf: f.is_gguf(),
-                oid: None, // list_gguf_files doesn't populate OIDs
-            })
-            .collect())
-    }
-
-    async fn get_quantization_files(
-        &self,
-        model_id: &str,
-        quantization: &str,
-    ) -> HfPortResult<Vec<HfFileInfo>> {
-        let repo = parse_repo(model_id)?;
-
-        let files = self
-            .find_variant_files(&repo, quantization)
-            .await
-            .map_err(map_error)?;
-        Ok(files.into_iter().map(to_file_info).collect())
-    }
-
-    async fn get_commit_sha(&self, model_id: &str) -> HfPortResult<String> {
-        let repo = parse_repo(model_id)?;
-
-        self.get_commit_sha(&repo).await.map_err(map_error)
+        self.snapshot(&repo).await.map_err(map_error)
     }
 
     /// Fetch `generation_config.json` from the `resolve` endpoint.
@@ -149,7 +89,7 @@ impl<B: HttpBackend + Send + Sync> HfClientPort for HfClient<B> {
     async fn fetch_generation_config(&self, model_id: &str) -> HfPortResult<Option<String>> {
         parse_repo(model_id)?;
 
-        let raw = crate::url::build_file_url(model_id, "generation_config.json", None);
+        let raw = file_address(&self.config, model_id, "generation_config.json", "main");
         let url = url::Url::parse(&raw).map_err(|e| HfPortError::Configuration {
             message: e.to_string(),
         })?;
@@ -165,14 +105,10 @@ impl<B: HttpBackend + Send + Sync> HfClientPort for HfClient<B> {
         }
     }
 
-    async fn get_model_info(&self, model_id: &str) -> HfPortResult<HfRepoInfo> {
-        let repo = parse_repo(model_id)?;
-
-        let info = self.get_model_info(&repo).await.map_err(map_error)?;
-
-        repo_info_from_json(&info).ok_or_else(|| HfPortError::InvalidResponse {
-            message: format!("the model info for {model_id} names no id"),
-        })
+    /// The configured Hub's address of the file ([`file_address`]), where
+    /// its head is read too.
+    fn file_url(&self, model_id: &str, path: &str, revision: &str) -> String {
+        file_address(&self.config, model_id, path, revision)
     }
 
     async fn read_head(&self, model_id: &str, path: &str, max_bytes: u64) -> HfPortResult<Vec<u8>> {
@@ -196,13 +132,6 @@ impl<B: HttpBackend + Send + Sync> HfClientPort for HfClient<B> {
             .await
             .map_err(map_error)
     }
-
-    async fn file_at(&self, model_id: &str, path: &str) -> HfPortResult<Option<HfFileInfo>> {
-        let repo = parse_repo(model_id)?;
-
-        let file = self.file_at(&repo, path).await.map_err(map_error)?;
-        Ok(file.map(to_file_info))
-    }
 }
 
 #[cfg(test)]
@@ -217,40 +146,34 @@ mod tests {
 
     use super::*;
 
+    /// A repository the Hub does not have is named by its owner and name,
+    /// without the query the request asked it with.
     #[test]
-    fn test_extract_model_id_from_url() {
-        let url = "https://huggingface.co/api/models/TheBloke/Llama-2-7B-GGUF/tree/main";
-        assert_eq!(extract_model_id_from_url(url), "TheBloke/Llama-2-7B-GGUF");
-
-        let url = "https://huggingface.co/api/models/org/model";
-        assert_eq!(extract_model_id_from_url(url), "org/model");
-    }
-
-    #[test]
-    fn test_map_error_404() {
+    fn a_repository_not_found_is_named_without_the_query() {
         let err = HfError::ApiRequestFailed {
             status: 404,
-            url: "https://huggingface.co/api/models/Test/Model".to_string(),
+            url: "https://huggingface.co/api/models/Test/Model?blobs=true".to_string(),
         };
         match map_error(err) {
-            HfPortError::ModelNotFound { model_id } => {
-                assert_eq!(model_id, "Test/Model");
-            }
-            _ => panic!("Expected ModelNotFound"),
+            HfPortError::ModelNotFound { model_id } => assert_eq!(model_id, "Test/Model"),
+            other => panic!("Expected ModelNotFound, got {other:?}"),
         }
     }
 
+    /// A repository the Hub will not show is named as one not found is.
     #[test]
-    fn test_map_error_401() {
-        let err = HfError::ApiRequestFailed {
-            status: 401,
-            url: "https://huggingface.co/api/models/Private/Model".to_string(),
-        };
-        match map_error(err) {
-            HfPortError::AuthRequired { model_id } => {
-                assert_eq!(model_id, "Private/Model");
+    fn a_repository_that_wants_a_token_is_named_without_the_query() {
+        for status in [401, 403] {
+            let err = HfError::ApiRequestFailed {
+                status,
+                url: "https://huggingface.co/api/models/Private/Model?blobs=true".to_string(),
+            };
+            match map_error(err) {
+                HfPortError::AuthRequired { model_id } => {
+                    assert_eq!(model_id, "Private/Model", "{status}");
+                }
+                other => panic!("Expected AuthRequired for {status}, got {other:?}"),
             }
-            _ => panic!("Expected AuthRequired"),
         }
     }
 

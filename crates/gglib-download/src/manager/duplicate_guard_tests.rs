@@ -7,69 +7,15 @@
 use super::*;
 use async_trait::async_trait;
 use gglib_core::RepositoryError;
-use gglib_core::ports::huggingface::{
-    HfClientPort, HfFileInfo, HfPortError, HfPortResult, HfQuantInfo, HfRepoInfo, HfSearchOptions,
-    HfSearchResult,
-};
+use gglib_core::ports::huggingface::fake_hub::{FakeHub, hub_file};
 use gglib_core::ports::{CompletedDownload, ModelRegistrarPort, NoopEmitter, RegisteredDownload};
 
 const REPO: &str = "owner/repo";
 
-/// An HF repo with exactly one single-file `Q8_0` quantization.
-struct OneQuantHf;
-
-#[async_trait]
-impl HfClientPort for OneQuantHf {
-    async fn list_quantizations(&self, _model_id: &str) -> HfPortResult<Vec<HfQuantInfo>> {
-        Ok(vec![HfQuantInfo {
-            label: "Q8_0".to_string(),
-            role: None,
-            total_size: 1_024,
-            file_paths: vec!["model-Q8_0.gguf".to_string()],
-        }])
-    }
-
-    async fn get_quantization_files(
-        &self,
-        _model_id: &str,
-        _quantization: &str,
-    ) -> HfPortResult<Vec<HfFileInfo>> {
-        Ok(vec![HfFileInfo {
-            path: "model-Q8_0.gguf".to_string(),
-            size: 1_024,
-            is_gguf: true,
-            oid: None,
-        }])
-    }
-
-    async fn search(&self, _options: &HfSearchOptions) -> HfPortResult<HfSearchResult> {
-        unimplemented!("not reached by queue_download_smart")
-    }
-    /// The one weights file, as the projector is looked for among them.
-    async fn list_gguf_files(&self, model_id: &str) -> HfPortResult<Vec<HfFileInfo>> {
-        self.get_quantization_files(model_id, "Q8_0").await
-    }
-    async fn get_commit_sha(&self, _model_id: &str) -> HfPortResult<String> {
-        unimplemented!("not reached by queue_download_smart")
-    }
-    async fn get_model_info(&self, _model_id: &str) -> HfPortResult<HfRepoInfo> {
-        unimplemented!("not reached by queue_download_smart")
-    }
-    /// No head is held: the weights are downloaded as a chat model's.
-    async fn read_head(
-        &self,
-        model_id: &str,
-        path: &str,
-        _max_bytes: u64,
-    ) -> HfPortResult<Vec<u8>> {
-        Err(HfPortError::FileNotFound {
-            model_id: model_id.to_string(),
-            path: path.to_string(),
-        })
-    }
-    async fn file_at(&self, _model_id: &str, _path: &str) -> HfPortResult<Option<HfFileInfo>> {
-        unimplemented!("not reached by queue_download_smart")
-    }
+/// A Hub whose [`REPO`] holds exactly one single-file `Q8_0` variant, whose
+/// head is not held: it is downloaded as a chat model's.
+fn one_quant() -> FakeHub {
+    FakeHub::repo(REPO, vec![hub_file("model-Q8_0.gguf", 1_024, "w-oid")])
 }
 
 pub(super) struct NoRegistrar;
@@ -87,7 +33,7 @@ impl ModelRegistrarPort for NoRegistrar {
 fn test_manager() -> DownloadManagerImpl {
     DownloadManagerImpl::new(
         Arc::new(NoRegistrar),
-        Arc::new(OneQuantHf),
+        Arc::new(one_quant()),
         Arc::new(NoopEmitter::new()),
         DownloadManagerConfig::default(),
         Arc::new(gglib_core::ports::NoopGgufParser),

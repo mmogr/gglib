@@ -13,7 +13,7 @@ use gglib_core::ports::NoopEmitter;
 use super::group_registration_tests::RecordingRegistrar;
 use super::test_support::{Started, start_next};
 use super::*;
-use crate::test_hub::{ImageHeadParser, RepoHub};
+use crate::test_hub::{ImageHeadParser, image_hub, repo_hub};
 
 const FLUX_REPO: &str = "leejet/FLUX.1-schnell-gguf";
 const FINETUNE_REPO: &str = "someone/flux-finetune-gguf";
@@ -34,8 +34,9 @@ const COMPANION_ON_DISK: &[u8; 10] = b"safetensor";
 /// size the Hub lists for [`WEIGHTS`] and [`FINETUNE_WEIGHTS`].
 const WEIGHTS_ON_DISK: &[u8; 8] = b"GGUFflux";
 
-/// A manager over a Flux.1 repository holding `weights`, whose downloads
-/// go under `models` (or wherever the directory resolves, with none).
+/// A manager over two Flux.1 repositories, [`FLUX_REPO`] and
+/// [`FINETUNE_REPO`], each holding `weights`, whose downloads go under
+/// `models` (or wherever the directory resolves, with none).
 fn manager(
     weights: &[(&str, u64)],
     models: Option<&Path>,
@@ -45,9 +46,11 @@ fn manager(
         models_directory: models.map(Path::to_path_buf),
         ..DownloadManagerConfig::default()
     };
+    let hub = image_hub(FLUX_REPO, ImageFamily::Flux1, weights, COMPANION_SIZE);
+    let held = hub.repos[0].files.clone();
     let manager = DownloadManagerImpl::new(
         registrar.clone(),
-        Arc::new(RepoHub::image(ImageFamily::Flux1, weights, COMPANION_SIZE)),
+        Arc::new(hub.with_repo(FINETUNE_REPO, held)),
         Arc::new(NoopEmitter::new()),
         config,
         Arc::new(ImageHeadParser),
@@ -165,7 +168,8 @@ async fn an_image_repository_with_none_asked_takes_the_largest_whose_weights_fit
 /// once, though the walk, the projector and the image companions all ask.
 #[tokio::test]
 async fn a_download_chosen_with_none_asked_reads_each_head_once() {
-    let hub = Arc::new(RepoHub::image(
+    let hub = Arc::new(image_hub(
+        FLUX_REPO,
         ImageFamily::Flux1,
         &[
             ("flux1-schnell-q4_k_m.gguf", 600),
@@ -188,7 +192,7 @@ async fn a_download_chosen_with_none_asked_reads_each_head_once() {
         .unwrap();
 
     let asked = hub.heads_asked.lock().unwrap().clone();
-    let mut paths: Vec<&str> = asked.iter().map(|(_, path)| path.as_str()).collect();
+    let mut paths: Vec<&str> = asked.iter().map(|(_, path, _)| path.as_str()).collect();
     let reads = paths.len();
     paths.sort_unstable();
     paths.dedup();
@@ -221,10 +225,10 @@ async fn a_chat_repository_whose_heads_cannot_be_read_takes_its_smallest() {
     let registrar = Arc::new(RecordingRegistrar::default());
     let manager = DownloadManagerImpl::new(
         registrar,
-        Arc::new(RepoHub::new(&[
-            ("zeta.Q8_0.gguf", 1_000),
-            ("zeta.Q4_K_M.gguf", 600),
-        ])),
+        Arc::new(repo_hub(
+            "owner/zeta-GGUF",
+            &[("zeta.Q8_0.gguf", 1_000), ("zeta.Q4_K_M.gguf", 600)],
+        )),
         Arc::new(NoopEmitter::new()),
         DownloadManagerConfig::default(),
         Arc::new(ImageHeadParser),
@@ -467,7 +471,8 @@ async fn the_companions_linked_and_refused_are_announced_at_the_end() {
     let announced = Arc::new(super::test_support::Recorded::default());
     let manager = DownloadManagerImpl::new(
         registrar.clone(),
-        Arc::new(RepoHub::image(
+        Arc::new(image_hub(
+            FLUX_REPO,
             ImageFamily::Flux1,
             &[(WEIGHTS, 8)],
             COMPANION_SIZE,

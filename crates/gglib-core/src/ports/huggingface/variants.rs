@@ -75,7 +75,7 @@ pub fn largest_weights(variants: &[HfQuantInfo]) -> Option<&HfQuantInfo> {
 /// `files`, each a path and a size, grouped into the repository's variants
 /// and labelled, by label. A file that is not a `.gguf` is no variant's.
 ///
-/// Each variant's role is `None`: the listing reads no header.
+/// Each variant's role is `None`: grouping reads no header.
 ///
 /// The label is the variant's file name less the prefix the names share,
 /// cut back to a separator ([`shared_prefix`]), so `model-Q4_K_M` and

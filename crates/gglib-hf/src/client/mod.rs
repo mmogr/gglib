@@ -1,10 +1,8 @@
 #![doc = include_str!("README.md")]
 
 mod one_file;
-#[cfg(test)]
-mod projectors;
-mod repo_files;
 mod search;
+mod snapshot;
 
 use crate::config::HfClientConfig;
 use crate::http::{HttpBackend, ReqwestBackend};

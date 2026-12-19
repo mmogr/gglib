@@ -7,6 +7,7 @@
 use crate::error::{HfError, HfResult};
 use crate::limit::HubLimits;
 use crate::models::HfConfig;
+use crate::url::repo_named_by;
 use async_trait::async_trait;
 use serde::de::DeserializeOwned;
 use std::time::Duration;
@@ -46,14 +47,6 @@ pub trait HttpBackend: Send + Sync {
     /// body instead has the bytes before `start` skipped, and the read
     /// stops at `max_bytes` all the same.
     async fn get_range(&self, url: &Url, start: u64, max_bytes: u64) -> HfResult<Vec<u8>>;
-
-    /// Post `form` to a URL as `application/x-www-form-urlencoded` and
-    /// deserialize the JSON answer.
-    async fn post_form_json<T: DeserializeOwned + Send>(
-        &self,
-        url: &Url,
-        form: &[(&str, &str)],
-    ) -> HfResult<T>;
 }
 
 /// The cursor of the next page a `Link` header names, as the Hub pages: its
@@ -74,23 +67,13 @@ pub(crate) fn next_cursor(link: &str) -> Option<String> {
         .filter(|cursor| !cursor.is_empty())
 }
 
-/// `form` encoded as a URL-encoded form body, in its order.
-pub(crate) fn form_body(form: &[(&str, &str)]) -> String {
-    form.iter()
-        .map(|(key, value)| {
-            format!(
-                "{}={}",
-                urlencoding::encode(key),
-                urlencoding::encode(value)
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("&")
-}
-
 // ============================================================================
 // Reqwest Backend
 // ============================================================================
+
+/// How long one request to the Hub may take, from its start to the last
+/// byte of its answer.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Production HTTP backend using reqwest with retry logic.
 ///
@@ -112,7 +95,7 @@ impl ReqwestBackend {
     /// the Hub's rate limit with `limits`.
     pub fn new(config: &HfConfig, limits: HubLimits) -> Self {
         let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(30))
+            .timeout(REQUEST_TIMEOUT)
             .build()
             .expect("failed to create HTTP client");
 
@@ -179,7 +162,7 @@ impl ReqwestBackend {
 
                     // 404 is a special case
                     if status.as_u16() == 404 {
-                        if let Some(model_id) = extract_model_id_from_path(url.path()) {
+                        if let Some(model_id) = repo_named_by(url.as_str()) {
                             return Err(HfError::ModelNotFound { model_id });
                         }
                     }
@@ -205,18 +188,6 @@ impl ReqwestBackend {
             message: "Unknown error during fetch".to_string(),
         }))
     }
-}
-
-/// Try to extract a model ID from an API path.
-fn extract_model_id_from_path(path: &str) -> Option<String> {
-    let path = path.trim_start_matches('/');
-    if let Some(rest) = path.strip_prefix("api/models/") {
-        let parts: Vec<&str> = rest.splitn(3, '/').collect();
-        if parts.len() >= 2 {
-            return Some(format!("{}/{}", parts[0], parts[1]));
-        }
-    }
-    None
 }
 
 #[async_trait]
@@ -284,23 +255,6 @@ impl HttpBackend for ReqwestBackend {
         }
         Ok(read)
     }
-
-    async fn post_form_json<T: DeserializeOwned + Send>(
-        &self,
-        url: &Url,
-        form: &[(&str, &str)],
-    ) -> HfResult<T> {
-        let body = form_body(form);
-        let response = self
-            .send_with_retry(url, || {
-                self.authorized(self.client.post(url.as_str()))
-                    .header("Content-Type", "application/x-www-form-urlencoded")
-                    .body(body.clone())
-            })
-            .await?;
-        let data: T = response.json().await?;
-        Ok(data)
-    }
 }
 
 // ============================================================================
@@ -340,13 +294,13 @@ pub(crate) mod testing {
         /// A ranged read of a URL from a byte past its start, for at most
         /// this many bytes.
         Range(String, u64, u64),
-        /// A form posted to a URL, as its encoded body.
-        Form(String, String),
     }
 
     /// A fake HTTP backend that returns canned responses.
     pub(crate) struct FakeBackend {
         responses: Arc<Mutex<HashMap<String, CannedResponse>>>,
+        /// The status a JSON request of a URL containing the key fails with.
+        statuses: HashMap<String, u16>,
         default_response: Option<CannedResponse>,
         bodies: HashMap<String, Vec<u8>>,
         asked: Mutex<Vec<Asked>>,
@@ -359,11 +313,19 @@ pub(crate) mod testing {
         pub(crate) fn new() -> Self {
             Self {
                 responses: Arc::new(Mutex::new(HashMap::new())),
+                statuses: HashMap::new(),
                 default_response: None,
                 bodies: HashMap::new(),
                 asked: Mutex::new(Vec::new()),
                 got: Mutex::new(Vec::new()),
             }
+        }
+
+        /// Fail a JSON request of a URL containing `url_contains` with
+        /// `status`, as the Hub refuses one.
+        pub(crate) fn with_status(mut self, url_contains: &str, status: u16) -> Self {
+            self.statuses.insert(url_contains.to_string(), status);
+            self
         }
 
         /// Serve `body` to a ranged read of a URL containing `url_contains`.
@@ -372,7 +334,7 @@ pub(crate) mod testing {
             self
         }
 
-        /// The ranged reads and posted forms asked of it, oldest first.
+        /// The ranged reads asked of it, oldest first.
         pub(crate) fn asked(&self) -> Vec<Asked> {
             self.asked.lock().unwrap().clone()
         }
@@ -421,6 +383,16 @@ pub(crate) mod testing {
     impl HttpBackend for FakeBackend {
         async fn get_json<T: DeserializeOwned + Send>(&self, url: &Url) -> HfResult<T> {
             self.got.lock().unwrap().push(url.to_string());
+            if let Some((_, status)) = self
+                .statuses
+                .iter()
+                .find(|(pattern, _)| url.as_str().contains(pattern.as_str()))
+            {
+                return Err(HfError::ApiRequestFailed {
+                    status: *status,
+                    url: url.to_string(),
+                });
+            }
             let response =
                 self.find_response(url.as_str())
                     .ok_or_else(|| HfError::ApiRequestFailed {
@@ -465,45 +437,12 @@ pub(crate) mod testing {
             let cap = usize::try_from(max_bytes).unwrap_or(usize::MAX);
             Ok(body[from..body.len().min(from.saturating_add(cap))].to_vec())
         }
-
-        async fn post_form_json<T: DeserializeOwned + Send>(
-            &self,
-            url: &Url,
-            form: &[(&str, &str)],
-        ) -> HfResult<T> {
-            self.asked
-                .lock()
-                .unwrap()
-                .push(Asked::Form(url.to_string(), form_body(form)));
-            self.get_json(url).await
-        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_extract_model_id_from_path() {
-        assert_eq!(
-            extract_model_id_from_path("/api/models/TheBloke/Llama-2-7B-GGUF"),
-            Some("TheBloke/Llama-2-7B-GGUF".to_string())
-        );
-
-        assert_eq!(
-            extract_model_id_from_path("/api/models/TheBloke/Llama-2-7B-GGUF/tree/main"),
-            Some("TheBloke/Llama-2-7B-GGUF".to_string())
-        );
-
-        assert_eq!(
-            extract_model_id_from_path("api/models/Org/Model"),
-            Some("Org/Model".to_string())
-        );
-
-        assert_eq!(extract_model_id_from_path("/api/models/"), None);
-        assert_eq!(extract_model_id_from_path("/other/path"), None);
-    }
 
     #[test]
     fn test_reqwest_backend_creation() {

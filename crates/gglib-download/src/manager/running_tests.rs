@@ -7,17 +7,21 @@ use gglib_core::ports::NoopEmitter;
 use super::super::duplicate_guard_tests::NoRegistrar;
 use super::super::test_support::{End, run_next};
 use super::super::*;
-use crate::test_hub::RepoHub;
+use crate::test_hub::repo_hub;
 
-/// A manager over a hub where every repository is one weights file and a
-/// projector, so each download is two files.
+/// A manager over a hub where repositories `owner/a`, `owner/b` and
+/// `owner/c` are each one weights file and a projector, so each download is
+/// two files.
 fn manager() -> DownloadManagerImpl {
+    let files = [("mmproj-F16.gguf", 300), ("zeta.Q8_0.gguf", 1_000)];
+    let mut hub = repo_hub("owner/a", &files);
+    let held = hub.repos[0].files.clone();
+    hub = hub
+        .with_repo("owner/b", held.clone())
+        .with_repo("owner/c", held);
     DownloadManagerImpl::new(
         Arc::new(NoRegistrar),
-        Arc::new(RepoHub::new(&[
-            ("mmproj-F16.gguf", 300),
-            ("zeta.Q8_0.gguf", 1_000),
-        ])),
+        Arc::new(hub),
         Arc::new(NoopEmitter::new()),
         DownloadManagerConfig::default(),
         Arc::new(crate::test_hub::ImageHeadParser),

@@ -12,7 +12,7 @@ use gglib_core::ports::{CompletedDownload, ModelRegistrarPort, RegisteredDownloa
 
 use super::test_support::{Started, start_next};
 use super::*;
-use crate::test_hub::RepoHub;
+use crate::test_hub::repo_hub;
 
 const REPO: &str = "owner/zeta-GGUF";
 const FILES: [(&str, u64); 2] = [("mmproj-F16.gguf", 300), ("zeta.Q8_0.gguf", 1_000)];
@@ -102,7 +102,7 @@ fn manager() -> Fixture {
     };
     let manager = DownloadManagerImpl::new(
         registrar.clone(),
-        Arc::new(RepoHub::new(&FILES)),
+        Arc::new(repo_hub(REPO, &FILES)),
         updated.clone(),
         config,
         Arc::new(crate::test_hub::ImageHeadParser),

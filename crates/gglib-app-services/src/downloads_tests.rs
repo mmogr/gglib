@@ -4,12 +4,15 @@ use std::sync::{Arc, Mutex};
 
 use super::*;
 use crate::error::GuiError;
-use crate::test_support::{MockDownloadManager, MockHfClient};
+use crate::test_support::{MockDownloadManager, listed_hub};
 
 fn make_ops(mgr: MockDownloadManager) -> DownloadOps {
     DownloadOps::new(DownloadDeps {
         downloads: Arc::new(mgr),
-        hf: Arc::new(MockHfClient),
+        hf: Arc::new(listed_hub(&[
+            "NousResearch/Hermes-3-Llama-3.1-8B-GGUF",
+            "owner/plain-chat-GGUF",
+        ])),
         gguf_parser: Arc::new(gglib_core::ports::NoopGgufParser),
         models_directory: None,
         core: None,

@@ -9,18 +9,21 @@ use gglib_core::ports::NoopEmitter;
 use super::duplicate_guard_tests::NoRegistrar;
 use super::test_support::{reading, size_of};
 use super::*;
-use crate::test_hub::RepoHub;
+use crate::test_hub::repo_hub;
 
 const REPO: &str = "owner/zeta-GGUF";
 
 /// A manager over a repository of three `Q8_0` shards and an `F16` projector.
 fn manager() -> DownloadManagerImpl {
-    let hub = RepoHub::new(&[
-        ("mmproj-F16.gguf", 300),
-        ("zeta.Q8_0-00001-of-00003.gguf", 1_000),
-        ("zeta.Q8_0-00002-of-00003.gguf", 1_000),
-        ("zeta.Q8_0-00003-of-00003.gguf", 500),
-    ]);
+    let hub = repo_hub(
+        REPO,
+        &[
+            ("mmproj-F16.gguf", 300),
+            ("zeta.Q8_0-00001-of-00003.gguf", 1_000),
+            ("zeta.Q8_0-00002-of-00003.gguf", 1_000),
+            ("zeta.Q8_0-00003-of-00003.gguf", 500),
+        ],
+    );
     DownloadManagerImpl::new(
         Arc::new(NoRegistrar),
         Arc::new(hub),
@@ -28,6 +31,39 @@ fn manager() -> DownloadManagerImpl {
         DownloadManagerConfig::default(),
         Arc::new(crate::test_hub::ImageHeadParser),
     )
+}
+
+// ── What is asked of the Hub ─────────────────────────────────────────────
+
+/// A download chosen with no quantization asked, then resolved, as the
+/// manager queues one, asks for the repository once: the choice and the
+/// resolve read one snapshot through the manager's cache.
+#[tokio::test]
+async fn a_download_chosen_then_resolved_asks_for_the_repository_once() {
+    let hub = Arc::new(repo_hub(
+        REPO,
+        &[
+            ("mmproj-F16.gguf", 300),
+            ("zeta.Q8_0.gguf", 1_000),
+            ("zeta.Q4_K_M.gguf", 600),
+            ("dflash-zeta-Q4_K_M.gguf", 50),
+        ],
+    ));
+    let manager = DownloadManagerImpl::new(
+        Arc::new(NoRegistrar),
+        Arc::clone(&hub) as _,
+        Arc::new(NoopEmitter::new()),
+        DownloadManagerConfig::default(),
+        Arc::new(crate::test_hub::ImageHeadParser),
+    );
+
+    let queued = manager
+        .queue_download_smart(REPO, None, Some(u64::MAX))
+        .await
+        .unwrap();
+
+    assert!(queued.quantization().is_some());
+    assert_eq!(hub.snapshots_of(REPO), 1);
 }
 
 // ── What is queued ───────────────────────────────────────────────────────

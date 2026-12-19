@@ -1,93 +1,26 @@
 //! The Hub search and the lookup by ID: what the Hub is asked, and the
 //! summary the browser is answered with.
 
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::Arc;
 
-use async_trait::async_trait;
-use gglib_core::hub_limit::HubBucket;
-use gglib_core::ports::{
-    HfFileInfo, HfModelKind, HfPortError, HfQuantInfo, HfRepoInfo, HfSearchResult, HfSortField,
-};
+use gglib_core::ports::huggingface::fake_hub::FakeHub;
+use gglib_core::ports::{HfModelKind, HfRepoInfo, HfSortField};
 
 use super::*;
 use crate::error::GuiError;
-use crate::test_support::{MockDownloadManager, MockHfClient};
+use crate::test_support::{MockDownloadManager, listed_hub};
 
-/// A Hub that answers every search with one page of `hits`, and keeps what
-/// each search asked for and which repos' model info was asked. A `limited`
-/// one refuses every search.
-#[derive(Default)]
-struct SearchedHub {
-    hits: Vec<HfRepoInfo>,
-    limited: bool,
-    asked: Mutex<Vec<HfSearchOptions>>,
-    looked_up: Mutex<Vec<String>>,
+/// A Hub that answers every search with one page of `hits`, each held as
+/// a repository of one `Q4_K_M` variant and a projector.
+fn searched(hits: Vec<HfRepoInfo>) -> FakeHub {
+    let ids: Vec<&str> = hits.iter().map(|hit| hit.model_id.as_str()).collect();
+    let hub = listed_hub(&ids).searching(hits.clone());
+    hits.into_iter().fold(hub, FakeHub::with_info)
 }
 
-impl SearchedHub {
-    /// What each search made so far asked for, oldest first.
-    fn asked(&self) -> Vec<HfSearchOptions> {
-        self.asked.lock().unwrap().clone()
-    }
-}
-
-#[async_trait]
-impl HfClientPort for SearchedHub {
-    async fn search(&self, options: &HfSearchOptions) -> Result<HfSearchResult, HfPortError> {
-        self.asked.lock().unwrap().push(options.clone());
-        if self.limited {
-            return Err(HfPortError::RateLimited {
-                bucket: HubBucket::Api,
-                resets_in: Duration::from_secs(134),
-            });
-        }
-        Ok(HfSearchResult {
-            items: self.hits.clone(),
-            next_cursor: Some(format!(
-                "after-{}",
-                options.cursor.as_deref().unwrap_or("first")
-            )),
-        })
-    }
-    async fn get_model_info(&self, model_id: &str) -> Result<HfRepoInfo, HfPortError> {
-        self.looked_up.lock().unwrap().push(model_id.to_owned());
-        let hit = self.hits.iter().find(|hit| hit.model_id == model_id);
-        hit.cloned().ok_or_else(|| HfPortError::ModelNotFound {
-            model_id: model_id.to_string(),
-        })
-    }
-    async fn list_quantizations(&self, model_id: &str) -> Result<Vec<HfQuantInfo>, HfPortError> {
-        MockHfClient.list_quantizations(model_id).await
-    }
-    async fn list_gguf_files(&self, _: &str) -> Result<Vec<HfFileInfo>, HfPortError> {
-        unimplemented!("a search and a lookup are all this hub answers")
-    }
-    async fn get_quantization_files(
-        &self,
-        _: &str,
-        _: &str,
-    ) -> Result<Vec<HfFileInfo>, HfPortError> {
-        unimplemented!("a search and a lookup are all this hub answers")
-    }
-    async fn get_commit_sha(&self, _: &str) -> Result<String, HfPortError> {
-        unimplemented!("a search and a lookup are all this hub answers")
-    }
-    async fn read_head(
-        &self,
-        _model_id: &str,
-        _path: &str,
-        _max_bytes: u64,
-    ) -> Result<Vec<u8>, HfPortError> {
-        unimplemented!("a search and a lookup are all this hub answers")
-    }
-    async fn file_at(
-        &self,
-        _model_id: &str,
-        _path: &str,
-    ) -> Result<Option<HfFileInfo>, HfPortError> {
-        unimplemented!("a search and a lookup are all this hub answers")
-    }
+/// What each search `hub` was asked so far asked for, oldest first.
+fn asked(hub: &FakeHub) -> Vec<HfSearchOptions> {
+    hub.searches.lock().unwrap().clone()
 }
 
 /// The second hit of the search recorded in `gglib-hf`'s `search_fixture.json`,
@@ -110,7 +43,7 @@ fn recorded_hit() -> HfRepoInfo {
     }
 }
 
-fn ops_over(hub: Arc<SearchedHub>) -> DownloadOps {
+fn ops_over(hub: Arc<FakeHub>) -> DownloadOps {
     DownloadOps::new(DownloadDeps {
         downloads: Arc::new(MockDownloadManager::new()),
         hf: hub,
@@ -131,7 +64,7 @@ async fn a_search_asks_the_hub_for_exactly_what_the_request_names() {
         HfSortField::Created,
         HfSortField::Alphabetical,
     ] {
-        let hub = SearchedHub::default();
+        let hub = FakeHub::default();
         let request = HfSearchRequest {
             query: Some("phi-4 mini".to_string()),
             min_params_b: Some(1.5),
@@ -149,7 +82,7 @@ async fn a_search_asks_the_hub_for_exactly_what_the_request_names() {
             (found.next_cursor.as_deref(), found.total_count),
             (Some("after-c2"), None)
         );
-        let asked = hub.asked();
+        let asked = asked(&hub);
         let [options] = asked.as_slice() else {
             panic!("one search was made: {asked:?}");
         };
@@ -174,11 +107,11 @@ async fn a_request_that_names_no_kind_asks_for_chat_models() {
     )
     .expect("a request without a kind");
     assert_eq!(request.kind, HfModelKind::Chat);
-    let hub = SearchedHub::default();
+    let hub = FakeHub::default();
 
     search_hf_models(&hub, request).await.expect("a page");
 
-    let asked = hub.asked();
+    let asked = asked(&hub);
     assert_eq!(asked.len(), 1);
     assert_eq!(asked[0].kind, HfModelKind::Chat);
     assert_eq!(asked[0].cursor, None);
@@ -204,10 +137,7 @@ const RECORDED_HIT_ON_THE_WIRE: &str = r#"{
 /// browser shows.
 #[tokio::test]
 async fn the_browsers_search_is_the_shared_search_over_its_own_hub() {
-    let hub = Arc::new(SearchedHub {
-        hits: vec![recorded_hit()],
-        ..SearchedHub::default()
-    });
+    let hub = Arc::new(searched(vec![recorded_hit()]));
     let ops = ops_over(Arc::clone(&hub));
     let request = || HfSearchRequest {
         query: Some("phi-4 mini".to_string()),
@@ -233,8 +163,7 @@ async fn the_browsers_search_is_the_shared_search_over_its_own_hub() {
     );
     assert_eq!(wire(&from_the_browser), wire(&from_the_cli));
     // Both asked the Hub for the request, and so for the same thing.
-    let asked: Vec<_> = hub
-        .asked()
+    let asked: Vec<_> = asked(&hub)
         .into_iter()
         .map(|o| (o.query, o.limit, o.sort_by))
         .collect();
@@ -246,10 +175,7 @@ async fn the_browsers_search_is_the_shared_search_over_its_own_hub() {
 /// answers it as.
 #[tokio::test]
 async fn a_repository_looked_up_by_its_id_is_the_summary_a_search_gives() {
-    let hub = Arc::new(SearchedHub {
-        hits: vec![recorded_hit()],
-        ..SearchedHub::default()
-    });
+    let hub = Arc::new(searched(vec![recorded_hit()]));
     let ops = ops_over(hub);
 
     let looked_up = ops
@@ -265,7 +191,7 @@ async fn a_repository_looked_up_by_its_id_is_the_summary_a_search_gives() {
 /// is answered otherwise.
 #[tokio::test]
 async fn a_repository_the_hub_does_not_hold_is_not_found() {
-    let ops = ops_over(Arc::new(SearchedHub::default()));
+    let ops = ops_over(Arc::new(FakeHub::default()));
 
     let missing = ops.get_model_summary("nobody/nothing").await;
 
@@ -280,10 +206,7 @@ async fn a_repository_the_hub_does_not_hold_is_not_found() {
 /// reason.
 #[tokio::test]
 async fn a_search_the_hub_refuses_says_why() {
-    let hub = SearchedHub {
-        limited: true,
-        ..SearchedHub::default()
-    };
+    let hub = FakeHub::default().api_limited();
 
     let refused = search_hf_models(&hub, HfSearchRequest::default()).await;
 
@@ -302,10 +225,7 @@ async fn a_search_says_which_hits_call_tools_without_asking_for_their_model_info
     let mut tooled = recorded_hit();
     tooled.model_id = "owner/tooled-GGUF".to_string();
     tooled.chat_template = Some("{% if tools %}{{ tools | tojson }}{% endif %}".to_string());
-    let hub = Arc::new(SearchedHub {
-        hits: vec![recorded_hit(), tooled],
-        ..SearchedHub::default()
-    });
+    let hub = Arc::new(searched(vec![recorded_hit(), tooled]));
 
     let ops = ops_over(Arc::clone(&hub));
 
@@ -314,5 +234,5 @@ async fn a_search_says_which_hits_call_tools_without_asking_for_their_model_info
     let models = found.expect("a page").models;
     let calls: Vec<_> = models.iter().map(|m| m.supports_tool_calls).collect();
     assert_eq!(calls, [false, true]);
-    assert_eq!(*hub.looked_up.lock().unwrap(), Vec::<String>::new());
+    assert!(hub.snapshots_asked.lock().unwrap().is_empty());
 }

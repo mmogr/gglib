@@ -15,7 +15,7 @@ use crate::download_feed::DownloadFeed;
 use crate::library::{Library, LibraryDirs, config_for};
 use crate::reading::DeviceReading;
 use crate::runtime::runtime;
-use crate::test_hub::TestHub;
+use gglib_core::ports::huggingface::fake_hub::FakeHub;
 
 const GIB: u64 = 1 << 30;
 
@@ -43,7 +43,7 @@ pub(crate) fn dirs_in(root: &TempDir) -> LibraryDirs {
 
 /// A library in `root`'s folders over `hub`, built by the composition root
 /// as [`crate::open_library`] builds one.
-pub(crate) fn library_over(hub: TestHub, root: &TempDir) -> Arc<Library> {
+pub(crate) fn library_over(hub: FakeHub, root: &TempDir) -> Arc<Library> {
     let hub: Arc<dyn HfClientPort> = Arc::new(hub);
     wait(async {
         let (config, models_dir) = config_for(&dirs_in(root), None).expect("the folders");

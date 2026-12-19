@@ -578,19 +578,19 @@ mod tests {
         assert_eq!(listed_pick(&shipped, false, 0, Some(32 << 30)).await, None);
         let typed_past_the_head =
             |path: &str, file_type: u8| (path.to_owned(), vec![file_type; 70 << 10]);
-        let hub = FakeHub {
-            weights: vec![
+        let mut hub = FakeHub::repo(
+            "o/r",
+            vec![
                 hub_file("m-Q4_K_M.gguf", 4 << 30, "a"),
                 hub_file("m-Q8_0.gguf", 7 << 30, "b"),
                 hub_file("m-BF16.gguf", 8 << 30, "c"),
             ],
-            heads: vec![
-                typed_past_the_head("m-Q4_K_M.gguf", 15),
-                typed_past_the_head("m-Q8_0.gguf", 7),
-                typed_past_the_head("m-BF16.gguf", 32),
-            ],
-            ..FakeHub::default()
-        };
+        );
+        hub.heads = vec![
+            typed_past_the_head("m-Q4_K_M.gguf", 15),
+            typed_past_the_head("m-Q8_0.gguf", 7),
+            typed_past_the_head("m-BF16.gguf", 32),
+        ];
         let read_further = gglib_download::download_pick(
             Arc::new(hub),
             Arc::new(TypedPastTheHead),
@@ -653,12 +653,12 @@ mod tests {
     #[tokio::test]
     async fn the_listing_served_reads_the_repository_projectors() {
         use crate::downloads::{DownloadDeps, DownloadOps};
-        use crate::test_support::{MockDownloadManager, MockHfClient};
+        use crate::test_support::{MockDownloadManager, listed_hub};
         gglib_core::paths::isolate_data_root();
 
         let ops = DownloadOps::new(DownloadDeps {
             downloads: Arc::new(MockDownloadManager::new()),
-            hf: Arc::new(MockHfClient),
+            hf: Arc::new(listed_hub(&["o/r"])),
             gguf_parser: Arc::new(gglib_core::ports::huggingface::fake_hub::RoleParser),
             models_directory: None,
             core: None,

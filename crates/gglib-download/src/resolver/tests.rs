@@ -7,18 +7,18 @@ use gglib_core::download::GgufFileRole;
 
 use super::*;
 use crate::quant_selector::QuantizationSelector;
-use crate::test_hub::{ImageHeadParser, RepoHub};
+use crate::test_hub::{ImageHeadParser, image_hub, repo_hub};
 use crate::variant_reader::HubSource;
 
 const REPO: &str = "owner/zeta-GGUF";
 
 fn resolver(files: &[(&str, u64)]) -> HfQuantizationResolver {
-    HfQuantizationResolver::new(Arc::new(RepoHub::new(files)), Arc::new(ImageHeadParser))
+    HfQuantizationResolver::new(Arc::new(repo_hub(REPO, files)), Arc::new(ImageHeadParser))
 }
 
 /// A selector over a repository of `files`, read through one hub.
 fn selector(files: &[(&str, u64)]) -> QuantizationSelector {
-    let hub = Arc::new(RepoHub::new(files));
+    let hub = Arc::new(repo_hub(REPO, files));
     let parser = Arc::new(ImageHeadParser);
     QuantizationSelector::new(
         Arc::new(HfQuantizationResolver::new(hub.clone(), parser.clone())),
@@ -218,7 +218,8 @@ const FLUX_REPO: &str = "leejet/FLUX.1-schnell-gguf";
 /// group's size; the weights are still one unsharded file.
 #[tokio::test]
 async fn an_image_models_companions_follow_its_weights_from_their_own_repositories() {
-    let hub = RepoHub::image(
+    let hub = image_hub(
+        FLUX_REPO,
         ImageFamily::Flux1,
         &[("flux1-schnell-q8_0.gguf", 1_000)],
         10,
@@ -268,7 +269,8 @@ async fn an_image_models_companions_follow_its_weights_from_their_own_repositori
 /// weights and the companions.
 #[tokio::test]
 async fn the_companions_come_after_the_projector() {
-    let hub = RepoHub::image(
+    let hub = image_hub(
+        "leejet/Qwen-Image-2.1-GGUF",
         ImageFamily::QwenImage21,
         &[("qwen_image_2.1-Q8_0.gguf", 1_000), ("mmproj-F16.gguf", 5)],
         10,
@@ -296,7 +298,8 @@ async fn the_companions_come_after_the_projector() {
 #[tokio::test]
 async fn a_z_image_download_brings_the_flux_vae_and_qwen3_4b() {
     const REPO: &str = "leejet/Z-Image-Turbo-GGUF";
-    let hub = RepoHub::image(
+    let hub = image_hub(
+        REPO,
         ImageFamily::ZImage,
         &[
             ("z_image_turbo-Q4_0.gguf", 600),
@@ -339,7 +342,8 @@ async fn a_z_image_download_brings_the_flux_vae_and_qwen3_4b() {
 #[tokio::test]
 async fn a_flux3_klein_download_brings_the_flux2_vae_and_qwen3_vl_4b() {
     const REPO: &str = "leejet/flux-3-image-klein-GGUF";
-    let hub = RepoHub::image(
+    let hub = image_hub(
+        REPO,
         ImageFamily::Flux3Klein,
         &[
             ("flux3-image-klein-Q4_K.gguf", 600),
@@ -382,7 +386,8 @@ async fn a_flux3_klein_download_brings_the_flux2_vae_and_qwen3_vl_4b() {
 #[tokio::test]
 async fn a_flux2_klein_download_brings_the_flux2_vae_and_qwen3_4b() {
     const REPO: &str = "leejet/FLUX.2-klein-4B-GGUF";
-    let hub = RepoHub::image(
+    let hub = image_hub(
+        REPO,
         ImageFamily::Flux2Klein,
         &[
             ("flux-2-klein-4b-Q4_0.gguf", 600),
@@ -425,7 +430,7 @@ async fn a_flux2_klein_download_brings_the_flux2_vae_and_qwen3_4b() {
 /// the repository's projector is looked for, and for its family.
 #[tokio::test]
 async fn a_chat_models_download_has_no_family_and_no_companion() {
-    let hub = Arc::new(RepoHub::new(&THREE_SHARDS));
+    let hub = Arc::new(repo_hub(REPO, &THREE_SHARDS));
     let resolver = HfQuantizationResolver::new(Arc::clone(&hub) as _, Arc::new(ImageHeadParser));
 
     let resolution = resolver.resolve(REPO, "Q8_0").await.unwrap();
@@ -437,14 +442,22 @@ async fn a_chat_models_download_has_no_family_and_no_companion() {
         REPO.to_string(),
         "zeta.Q8_0-00001-of-00003.gguf".to_string(),
     );
-    assert_eq!(*hub.heads_asked.lock().unwrap(), [first.clone(), first]);
+    let asked: Vec<_> = hub
+        .heads_asked
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(repo, path, _)| (repo.clone(), path.clone()))
+        .collect();
+    assert_eq!(asked, [first.clone(), first]);
 }
 
 /// A resolver of the repository's own files, as an upgrade and a forced
 /// update use, brings the projector and no image companion.
 #[tokio::test]
 async fn an_own_files_resolver_brings_the_projector_and_no_companion() {
-    let hub = Arc::new(RepoHub::image(
+    let hub = Arc::new(image_hub(
+        FLUX_REPO,
         ImageFamily::Flux1,
         &[("flux1-schnell-q8_0.gguf", 1_000), ("mmproj-F16.gguf", 30)],
         10,

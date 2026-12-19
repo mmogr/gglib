@@ -2,10 +2,7 @@
 
 use std::time::Duration;
 
-use async_trait::async_trait;
-use gglib_core::ports::huggingface::HfPortResult;
 use gglib_core::ports::huggingface::fake_hub::FakeHub;
-use gglib_core::ports::{HfFileInfo, HfQuantInfo, HfRepoInfo, HfSearchOptions, HfSearchResult};
 
 use super::*;
 use crate::executor::native::tests::{Reply, TestServer, body_of, sha256_of};
@@ -155,41 +152,6 @@ fn test_percent_encode_revision() {
     assert_eq!(percent_encode_revision("café"), "caf%C3%A9");
 }
 
-/// A Hub that sends every file's download to one address. The worker asks
-/// it nothing else.
-struct ServedAt(String);
-
-#[async_trait]
-impl HfClientPort for ServedAt {
-    async fn search(&self, _: &HfSearchOptions) -> HfPortResult<HfSearchResult> {
-        unreachable!("the worker fetches by address alone")
-    }
-    async fn list_quantizations(&self, _: &str) -> HfPortResult<Vec<HfQuantInfo>> {
-        unreachable!("the worker fetches by address alone")
-    }
-    async fn list_gguf_files(&self, _: &str) -> HfPortResult<Vec<HfFileInfo>> {
-        unreachable!("the worker fetches by address alone")
-    }
-    async fn get_quantization_files(&self, _: &str, _: &str) -> HfPortResult<Vec<HfFileInfo>> {
-        unreachable!("the worker fetches by address alone")
-    }
-    async fn get_commit_sha(&self, _: &str) -> HfPortResult<String> {
-        unreachable!("the worker fetches by address alone")
-    }
-    async fn get_model_info(&self, _: &str) -> HfPortResult<HfRepoInfo> {
-        unreachable!("the worker fetches by address alone")
-    }
-    async fn read_head(&self, _: &str, _: &str, _: u64) -> HfPortResult<Vec<u8>> {
-        unreachable!("the worker fetches by address alone")
-    }
-    fn file_url(&self, _: &str, _: &str, _: &str) -> String {
-        self.0.clone()
-    }
-    async fn file_at(&self, _: &str, _: &str) -> HfPortResult<Option<HfFileInfo>> {
-        unreachable!("the worker fetches by address alone")
-    }
-}
-
 /// A cancel is answered once the bytes that arrived are in the `.part`
 /// file, so what the manager announces as cancelled is already resumable.
 /// The transfer's sink buffers megabytes before it writes, and only a
@@ -220,7 +182,7 @@ async fn a_cancel_is_answered_once_the_part_holds_what_arrived() {
     };
     let deps = WorkerDeps {
         config: DownloadManagerConfig::default(),
-        hub: Arc::new(ServedAt(server.url())),
+        hub: Arc::new(FakeHub::default().served_at(&server.url())),
     };
 
     let fetch = execute_download(&job, &deps);
@@ -287,7 +249,7 @@ async fn a_job_run_again_carries_on_from_the_part() {
     std::fs::write(&part, &body[..kept]).unwrap();
     let deps = WorkerDeps {
         config: DownloadManagerConfig::default(),
-        hub: Arc::new(ServedAt(server.url())),
+        hub: Arc::new(FakeHub::default().served_at(&server.url())),
     };
 
     tokio::time::timeout(Duration::from_secs(10), execute_download(&job, &deps))
@@ -345,7 +307,7 @@ async fn an_upgrade_run_again_carries_on_from_its_own_commits_part() {
     std::fs::write(dir.join("up.gguf.1111.part"), b"an older upgrade's start").unwrap();
     let deps = WorkerDeps {
         config: DownloadManagerConfig::default(),
-        hub: Arc::new(ServedAt(server.url())),
+        hub: Arc::new(FakeHub::default().served_at(&server.url())),
     };
 
     tokio::time::timeout(Duration::from_secs(10), execute_download(&job, &deps))
@@ -395,7 +357,7 @@ async fn a_rate_limit_wait_is_shown_on_the_row_until_bytes_arrive() {
     };
     let deps = WorkerDeps {
         config: DownloadManagerConfig::default(),
-        hub: Arc::new(ServedAt(server.resolve_url())),
+        hub: Arc::new(FakeHub::default().served_at(&server.resolve_url())),
     };
     let waiting = gglib_core::hub_limit::waiting_sentence(Duration::from_secs(1));
     let shown = async {
@@ -463,7 +425,7 @@ async fn a_job_waits_on_the_managers_gate_before_asking() {
             hub_gate: gate,
             ..DownloadManagerConfig::default()
         },
-        hub: Arc::new(ServedAt(server.resolve_url())),
+        hub: Arc::new(FakeHub::default().served_at(&server.resolve_url())),
     };
     let cancel_once_shown = async {
         progress_rx

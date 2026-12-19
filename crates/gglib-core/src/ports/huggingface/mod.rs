@@ -6,18 +6,20 @@ mod error;
 pub mod fake_hub;
 mod hub_count;
 mod image_companions;
+mod snapshot;
 mod types;
 mod variant_heads;
 mod variant_match;
 mod variants;
 
-pub use client::{HfClientPort, SNIFF_HEAD_BYTES, hub_file_url};
-pub use download_group::{DownloadGroup, download_group, largest_projector, repository_projector};
+pub use client::{HUB_ROOT, HfClientPort, SNIFF_HEAD_BYTES, hub_file_url};
+pub use download_group::{DownloadGroup, download_group, largest_projector};
 pub use error::{HfPortError, HfPortResult};
 pub use hub_count::{
     largest_named, named_parameters_b, names_contradict, plausible_total, sized_parameters_b,
 };
 pub use image_companions::{Companion, companions_of, image_companions, image_family_of};
+pub use snapshot::{RepoSnapshot, no_sha256_refusal};
 pub use types::{
     HfFileInfo, HfModelKind, HfQuantInfo, HfRepoInfo, HfSearchOptions, HfSearchResult, HfSortField,
 };

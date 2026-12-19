@@ -45,9 +45,10 @@ pub(super) async fn download(
         Arc::clone(&request.gate),
     ));
     let commit_sha = hub
-        .get_commit_sha(&request.model_id)
+        .snapshot(&request.model_id)
         .await
-        .map_err(|e| anyhow!("Failed to get repo info: {e}"))?;
+        .map_err(|e| anyhow!("Failed to get repo info: {e}"))?
+        .commit;
     gglib_core::telemetry::console_println(&format!("Found repository, commit SHA: {commit_sha}"));
 
     // Resolve files using the HuggingFace resolver
@@ -201,17 +202,18 @@ pub async fn check_update(
     .await
 }
 
-/// [`check_update`] against a given hub. Fails when the hub answers with no
-/// commit.
+/// [`check_update`] against a given hub. Fails when the hub cannot answer
+/// with the repository's commit.
 async fn check_update_with(
     hub: &dyn HfClientPort,
     repo_id: &str,
     current_sha: Option<&str>,
 ) -> Result<UpdateCheckResult> {
     let latest_sha = hub
-        .get_commit_sha(repo_id)
+        .snapshot(repo_id)
         .await
-        .map_err(|e| anyhow!("Failed to get repo info: {e}"))?;
+        .map_err(|e| anyhow!("Failed to get repo info: {e}"))?
+        .commit;
     let has_update = current_sha.is_none_or(|s| s != latest_sha);
 
     Ok(UpdateCheckResult {

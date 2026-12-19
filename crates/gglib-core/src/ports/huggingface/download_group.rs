@@ -6,9 +6,9 @@
 
 use super::client::HfClientPort;
 use super::error::HfPortResult;
+use super::snapshot::RepoSnapshot;
 use super::types::{HfFileInfo, HfQuantInfo};
 use super::variant_heads::read_roles;
-use super::variants::variants_of;
 use crate::download::GgufFileRole;
 use crate::ports::GgufParserPort;
 
@@ -28,51 +28,45 @@ impl DownloadGroup {
     }
 }
 
-/// The files a download of the variant labelled `label` from `model_id`
-/// fetches.
+/// The files a download of the variant labelled `label` of `snapshot`'s
+/// repository fetches, each with its size and SHA-256.
 ///
 /// They are the variant's weights, and the repository's projector
-/// ([`repository_projector`]), read with `parser`. With no parser no head
-/// can be read, and no projector is fetched.
+/// ([`repository_projector`]), whose heads are read through `client` with
+/// `parser`. Nothing else is asked of the Hub.
 ///
 /// # Errors
 ///
-/// Whatever the client answers for either listing; a label the repository
-/// has no variant of is the client's `QuantizationNotFound`.
+/// [`super::HfPortError::QuantizationNotFound`] for a label the repository
+/// has no variant of, and a rate limit that refused a head.
 pub async fn download_group(
     client: &dyn HfClientPort,
-    parser: Option<&dyn GgufParserPort>,
-    model_id: &str,
+    parser: &dyn GgufParserPort,
+    snapshot: &RepoSnapshot,
     label: &str,
 ) -> HfPortResult<DownloadGroup> {
-    let weights = client.get_quantization_files(model_id, label).await?;
-    let projector = match parser {
-        Some(parser) => repository_projector(client, parser, model_id).await?,
-        None => None,
-    };
+    let weights = snapshot.variant_files(label)?;
+    let projector = repository_projector(client, parser, snapshot).await?;
     Ok(DownloadGroup { weights, projector })
 }
 
-/// The projector every download of `model_id` fetches: the largest of its
-/// files whose head, read with `parser`, says it is a projector. `None` when
-/// none does.
+/// The projector every download of `snapshot`'s repository fetches: the
+/// largest of its files whose head, read with `parser`, says it is a
+/// projector, with its size and SHA-256. `None` when none does.
 ///
 /// Each variant's first file has its head read, four at once.
 ///
 /// # Errors
 ///
-/// Whatever the client answers for the repository's listing, and a rate
-/// limit that refused a head ([`read_roles`]).
-pub async fn repository_projector(
+/// A rate limit that refused a head ([`read_roles`]).
+async fn repository_projector(
     client: &dyn HfClientPort,
     parser: &dyn GgufParserPort,
-    model_id: &str,
+    snapshot: &RepoSnapshot,
 ) -> HfPortResult<Option<HfFileInfo>> {
-    let files = client.list_gguf_files(model_id).await?;
-    let variants = variants_of(files.iter().map(|file| (file.path.as_str(), file.size)));
-    let variants = read_roles(client, parser, model_id, variants).await?;
+    let variants = read_roles(client, parser, snapshot.model_id(), snapshot.variants()).await?;
     let first = largest_projector(&variants).and_then(|projector| projector.file_paths.first());
-    Ok(first.and_then(|path| files.into_iter().find(|file| &file.path == path)))
+    Ok(first.and_then(|path| snapshot.file(path)).cloned())
 }
 
 /// The projector a download fetches among `variants`, whose roles are read:

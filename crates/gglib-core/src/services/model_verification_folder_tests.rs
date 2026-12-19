@@ -47,11 +47,11 @@ fn service(
     let mut new = NewModel::new("zeta".to_owned(), dir.join(FIRST), Some(27.0), Utc::now());
     new.hf_repo_id = Some(REPO.to_owned());
     new.variant_label = Some("BF16".to_owned());
-    let hub = FakeHub {
-        weights: vec![hub_file(FIRST, 1, "a"), hub_file(SECOND, 1, "b")],
-        projectors: vec![hub_file(PROJECTOR, 1, "p")],
-        ..Default::default()
-    };
+    let hub = FakeHub::repo(
+        REPO,
+        vec![hub_file(FIRST, 1, "a"), hub_file(SECOND, 1, "b")],
+    )
+    .with_projector(REPO, hub_file(PROJECTOR, 1, "p"));
     ModelVerificationService::new(
         Arc::new(OneModelRepo(Mutex::new(Model::stored(1, &new)))),
         Arc::new(Rows(rows)),

@@ -398,7 +398,7 @@ mod tests {
         );
         // Refused without a request: no Hub is reached from a test.
         let client = DefaultHfClient::new(&holders.client_config);
-        let refused = client.get_commit_sha("owner/repo").await;
+        let refused = client.snapshot("owner/repo").await;
 
         assert!(
             matches!(
