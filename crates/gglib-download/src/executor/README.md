@@ -68,9 +68,10 @@ The native path (`native.rs`) is responsible for:
   connection of a download that has had nothing ends the download when it
   fails, spending no reconnects, and its error names the cause (`could not
   connect to <host>: …`).
-- **One file, not two spliced.** The first connection's digest and size are
-  kept, and a later connection that gives another is of a changed file: the
-  part is removed and the file started over, once, with a note on the row.
+- **One file, not two spliced.** A digest other than the download's own is
+  refused at the walk (below). The first connection's size is kept, and a
+  later connection that gives another is of a changed file: the part is
+  removed and the file started over, once, with a note on the row.
   Across two runs the part's name and the final check below protect.
 - **Checksum verification.** SHA-256 is computed while streaming and compared
   with the plan's, the one the download was resolved with, whatever the

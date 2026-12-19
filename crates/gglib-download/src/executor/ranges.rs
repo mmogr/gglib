@@ -30,7 +30,7 @@ use reqwest::StatusCode;
 use reqwest::header::CONTENT_RANGE;
 use tokio::time::{Instant, MissedTickBehavior};
 
-use super::address::{Address, Located};
+use super::address::Address;
 use super::feed::{Feed, cancelled, next_bytes};
 use super::native::{NativeDownload, NativeError, unchanged};
 use super::source::refusal;
@@ -99,7 +99,7 @@ impl RangePlan {
     }
 }
 
-/// Fetch the file `there`, `size` bytes long, from the feed's front edge
+/// Fetch the file, `size` bytes long, from the feed's front edge
 /// to its end, over `plan`, from the address `address` remembers, handing
 /// each chunk to `feed` in order.
 ///
@@ -115,7 +115,6 @@ pub(super) async fn fetch(
     address: &Address<'_>,
     req: &NativeDownload<'_>,
     plan: RangePlan,
-    there: &Located,
     size: u64,
     feed: &mut Feed<'_>,
 ) -> Result<(), NativeError> {
@@ -123,7 +122,6 @@ pub(super) async fn fetch(
     let asker = Asker {
         address,
         req,
-        there,
         size,
         chunks: Chunks::new(feed.written(), size, plan.chunk_bytes),
         arrived: &arrived,
@@ -278,8 +276,6 @@ impl Chunks {
 struct Asker<'a> {
     address: &'a Address<'a>,
     req: &'a NativeDownload<'a>,
-    /// The file's address, digest and size as the lookup gave them.
-    there: &'a Located,
     /// The file's size, which every answer must agree with.
     size: u64,
     chunks: Chunks,
@@ -315,12 +311,9 @@ impl Asker<'_> {
     /// brings exactly that many.
     async fn bytes(&self, first: u64, last: u64) -> Result<Bytes, NativeError> {
         let answer = self.address.range(first, last).await?;
-        // A lookup after a lapse can find a changed file: its answer is of
-        // that file, whatever it says.
-        unchanged(
-            (self.there.digest.as_deref(), Some(self.size)),
-            (answer.digest.as_deref(), answer.size),
-        )?;
+        // A lookup after a lapse can find a file of another size: its
+        // answer is of that file, whatever it says.
+        unchanged(Some(self.size), answer.size)?;
         let mut response = answer.response;
         let status = response.status();
         if status == StatusCode::OK {

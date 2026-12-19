@@ -317,7 +317,6 @@ async fn ranges_that_meet_a_lapse_together_look_it_up_once() {
     let Found::There(there) = address.find(0).await.expect("the lookup answers") else {
         panic!("the file is on the CDN");
     };
-    assert_eq!(there.digest.as_deref(), Some(pair.sha256()));
     assert_eq!(there.size, Some(LEN as u64));
     assert!(there.url.as_str().starts_with(pair.cdn_origin()));
     assert_eq!((pair.resolves(), pair.cdn_count()), (1, 0));
@@ -331,7 +330,6 @@ async fn ranges_that_meet_a_lapse_together_look_it_up_once() {
     for (i, answer) in answers.into_iter().enumerate() {
         let answer = answer.expect("the range is answered");
         assert_eq!(answer.response.status(), StatusCode::PARTIAL_CONTENT);
-        assert_eq!(answer.digest.as_deref(), Some(pair.sha256()));
         let start = i * 1000;
         let bytes = answer.response.bytes().await.unwrap();
         assert_eq!(bytes, file[start..start + 1000]);

@@ -452,29 +452,18 @@ struct Carry {
     received: u64,
     /// The furthest the part has reached.
     furthest: u64,
-    /// The file's digest, as the first connection that gave one gave it.
-    digest: Option<String>,
     /// The file's size, as the first connection that gave one gave it.
     total: Option<u64>,
-    /// A connection has answered with the file.
-    answered: bool,
 }
 
 impl Carry {
-    /// Take what this connection says of the file, or refuse it when that is
-    /// not what an earlier connection said: the file changed on the server.
-    fn same_file(
-        &mut self,
-        digest: Option<&String>,
-        total: Option<u64>,
-    ) -> Result<(), NativeError> {
-        unchanged(
-            (self.digest.as_deref(), self.total),
-            (digest.map(String::as_str), total),
-        )?;
-        self.digest = self.digest.take().or_else(|| digest.cloned());
+    /// Take the size this connection says the file is, or refuse it when it
+    /// is not what an earlier connection said: the file changed on the
+    /// server. A changed digest never gets here: the walk refuses any digest
+    /// other than the download's own.
+    fn same_file(&mut self, total: Option<u64>) -> Result<(), NativeError> {
+        unchanged(self.total, total)?;
         self.total = self.total.or(total);
-        self.answered = true;
         Ok(())
     }
 
@@ -485,21 +474,11 @@ impl Carry {
     }
 }
 
-/// Refuse what an answer says of the file, its digest and size, when it is
-/// not what was said before (`was`): the file changed on the server. Each
-/// is compared only when both say it.
-pub(super) fn unchanged(
-    was: (Option<&str>, Option<u64>),
-    now: (Option<&str>, Option<u64>),
-) -> Result<(), NativeError> {
-    if let (Some(was), Some(now)) = (was.0, now.0) {
-        if !was.eq_ignore_ascii_case(now) {
-            return Err(NativeError::Changed(
-                "the file changed on the server".to_string(),
-            ));
-        }
-    }
-    if let (Some(was), Some(now)) = (was.1, now.1) {
+/// Refuse the size an answer says the file is when it is not the size said
+/// before (`was`): the file changed on the server. It is compared only when
+/// both say it.
+pub(super) fn unchanged(was: Option<u64>, now: Option<u64>) -> Result<(), NativeError> {
+    if let (Some(was), Some(now)) = (was, now) {
         if was != now {
             return Err(NativeError::Changed(format!(
                 "the file on the server is now {now} bytes, not {was}"
@@ -636,7 +615,7 @@ async fn stream_to_part(
         Pass::Whole => return finish_without_transfer(req, part_path).await,
         Pass::Feed(placed) => placed,
     };
-    carry.same_file(placed.digest.as_ref(), placed.total)?;
+    carry.same_file(placed.total)?;
     let total = placed.total.or(req.expected_size);
     let appending = placed.start_at > 0;
 
@@ -655,9 +634,7 @@ async fn stream_to_part(
 
     let ended = match placed.feeder {
         Feeder::One(response) => one_connection::feed(response, req, &mut feed).await,
-        Feeder::Ranges { there, size } => {
-            ranges::fetch(address, req, plan, &there, size, &mut feed).await
-        }
+        Feeder::Ranges { size } => ranges::fetch(address, req, plan, size, &mut feed).await,
     };
 
     if matches!(ended, Err(NativeError::Cancelled)) {
