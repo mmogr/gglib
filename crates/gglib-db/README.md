@@ -59,6 +59,7 @@ This crate is in the **Infrastructure Layer** — it implements the repository p
 - **`loop_guard_trip_writer.rs`** — The loop guard's batched writer: the sink the proxy records into, and the task that writes and prunes the log
 - **`schema.sql`** — Every table and index of a library, as a new one is made
 - **`setup.rs`** — The open: a new file is given `schema.sql` and its stamp in one transaction, a file of this generation is opened as it is, any other is refused and left as it was
+- **`setup_aside.rs`** — The open an app on a phone asks for: an older library renamed to `<db>.old`, its `-shm` and `-wal` first, and a new one made, one process-wide lock around it
 - **`setup_generation.rs`** — The schema generation, one number in its own `schema_generation` table that says which build's schema a file carries, and the two refusals, `NewerLibrary` and `OlderLibrary`
 - **`sqlite_init.rs`** — `SQLite` initialised once, on one thread, before `setup_database` or `setup_test_database` opens a pool
 - **`repositories/`** — `SQLite` implementations of all repository ports
@@ -112,8 +113,10 @@ the file holds before it writes anything:
 A refused file is left as it was. What it holds is read first as an immutable
 file, read-only and with no lock, so nothing is written to it or beside it, its
 `-wal` and `-shm` included; a file that reading finds new or of this generation
-is read again by a read-write connection before anything is made. No library
-is converted from one generation to another;
+is read again by a read-write connection before anything is made. An app on a
+phone, where nobody can move a file, opens with `setup_database_setting_aside()`
+instead, which renames an older library to `<db>.old` and makes a new one. No
+library is converted from one generation to another;
 until 1.0.0 a change to the schema makes a new library. `schema_snapshot.sql`,
 which a test compares against a new library, fails until `SCHEMA_GENERATION`
 is raised with the change.

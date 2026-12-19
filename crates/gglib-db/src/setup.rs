@@ -1,7 +1,8 @@
 //! Opening the library: a new one is made from `schema.sql`, one of this
 //! build's generation is opened as it is, and any other is refused.
 //!
-//! Entry points call [`setup_database`] with the resolved database path.
+//! Entry points call [`setup_database`] with the resolved database path, or
+//! an app on a phone [`setup_database_setting_aside`].
 
 use anyhow::Result;
 use sqlx::{
@@ -11,9 +12,12 @@ use sqlx::{
 use std::path::Path;
 use std::time::Duration;
 
+pub use aside::setup_database_setting_aside;
 use generation::{Holds, holds};
 pub use generation::{NewerLibrary, OlderLibrary, SCHEMA_GENERATION};
 
+#[path = "setup_aside.rs"]
+mod aside;
 #[path = "setup_generation.rs"]
 mod generation;
 

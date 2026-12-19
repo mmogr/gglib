@@ -38,6 +38,8 @@ pub use loop_guard_trip_writer::{LoopGuardTripWriter, TripWriterLimits};
 pub use daemon_startup::repair_at_daemon_start;
 
 // Re-export setup functions for convenient access
-pub use setup::{NewerLibrary, OlderLibrary, SCHEMA_GENERATION, setup_database};
+pub use setup::{
+    NewerLibrary, OlderLibrary, SCHEMA_GENERATION, setup_database, setup_database_setting_aside,
+};
 #[cfg(any(test, feature = "test-utils"))]
 pub use setup::{setup_test_database, write_newer_database, write_older_database};

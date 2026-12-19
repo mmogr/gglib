@@ -13,9 +13,10 @@ use gglib_core::hub_limit::OnLimit;
 /// strategies.
 ///
 /// Every caller builds from [`BootstrapConfig::for_db`]: no models
-/// directory, no token of its own, and one connection per file. The daemon
-/// and the CLI also ask for the desktop's connections. An app on a phone
-/// names the folder it keeps its models in and its token.
+/// directory, no token of its own, one connection per file, and an older
+/// library refused. The daemon and the CLI also ask for the desktop's
+/// connections. An app on a phone names the folder it keeps its models in
+/// and its token, and has an older library set aside.
 #[derive(Clone)]
 pub struct BootstrapConfig {
     /// Absolute path to the `SQLite` database file.
@@ -47,13 +48,28 @@ pub struct BootstrapConfig {
     /// `DESKTOP_DOWNLOAD_CONNECTIONS` where the daemon and the CLI ask for
     /// it. An upgrade fetched off the queue uses the same.
     pub download_connections: usize,
+    /// What opening the database does with a library an older gglib made:
+    /// refuse it in [`BootstrapConfig::for_db`].
+    pub on_older_library: OnOlderLibrary,
+}
+
+/// What opening the database does with a library an older gglib made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OnOlderLibrary {
+    /// Refuses it and leaves it as it was (`gglib_db::setup_database`): on
+    /// the desktop, whose owner is told how to move it aside.
+    Refuse,
+    /// Sets it aside under `<db>.old` and opens a new library
+    /// (`gglib_db::setup_database_setting_aside`): on a phone, where nobody
+    /// can move a file.
+    SetAside,
 }
 
 impl BootstrapConfig {
     /// The database at `db_path`, with no models directory and no token: the
     /// download manager asks for the directory as each download starts, and
-    /// the token is the environment's. The Hub's rate limit is surfaced,
-    /// and a file is fetched over one connection.
+    /// the token is the environment's. The Hub's rate limit is surfaced, a
+    /// file is fetched over one connection, and an older library is refused.
     #[must_use]
     pub const fn for_db(db_path: PathBuf) -> Self {
         Self {
@@ -62,6 +78,7 @@ impl BootstrapConfig {
             hf_token: None,
             on_hub_limit: OnLimit::Surface,
             download_connections: 1,
+            on_older_library: OnOlderLibrary::Refuse,
         }
     }
 }
@@ -74,6 +91,7 @@ impl fmt::Debug for BootstrapConfig {
             .field("has_hf_token", &self.hf_token.is_some())
             .field("on_hub_limit", &self.on_hub_limit)
             .field("download_connections", &self.download_connections)
+            .field("on_older_library", &self.on_older_library)
             .finish()
     }
 }
@@ -101,6 +119,14 @@ mod tests {
         let config = BootstrapConfig::for_db(PathBuf::from("/data/gglib.db"));
 
         assert_eq!(config.download_connections, 1);
+    }
+
+    /// The desktop refuses an older library unless a caller asks otherwise.
+    #[test]
+    fn a_config_for_a_database_refuses_an_older_library() {
+        let config = BootstrapConfig::for_db(PathBuf::from("/data/gglib.db"));
+
+        assert_eq!(config.on_older_library, OnOlderLibrary::Refuse);
     }
 
     #[test]

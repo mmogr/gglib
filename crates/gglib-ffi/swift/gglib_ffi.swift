@@ -3649,7 +3649,9 @@ public func buildInfo() -> BuildInfo  {
  *
  * With `None` it asks with the `HF_TOKEN` the process started with, which
  * an app on a phone has none of, so there it asks as nobody. Each folder is
- * made if it is missing.
+ * made if it is missing. A database an older gglib made is renamed with
+ * `.old` after its name, its `-wal` and `-shm` with it, and a new library is
+ * made in its place; the models folder is not touched.
  *
  * # Errors
  *
@@ -3689,7 +3691,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_gglib_ffi_checksum_func_build_info() != 38321) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_gglib_ffi_checksum_func_open_library() != 55536) {
+    if (uniffi_gglib_ffi_checksum_func_open_library() != 1500) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_gglib_ffi_checksum_method_downloadwatch_cancel() != 62065) {

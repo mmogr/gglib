@@ -37,6 +37,17 @@ fn a_library_opened_again_is_the_same_library() {
     assert!(again.is_ok());
 }
 
+/// The phone's library sets an older one aside rather than refusing it:
+/// nobody can move a file there.
+#[test]
+fn the_config_sets_an_older_library_aside() {
+    let root = TempDir::new().unwrap();
+
+    let (config, _) = config_for(&dirs_in(&root), None).expect("the folders");
+
+    assert_eq!(config.on_older_library, OnOlderLibrary::SetAside);
+}
+
 #[test]
 fn a_library_cannot_be_opened_where_a_folder_cannot_be_made() {
     let root = TempDir::new().unwrap();

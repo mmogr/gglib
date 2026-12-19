@@ -11,7 +11,7 @@ use gglib_core::ports::{
 };
 use gglib_core::services::AppCore;
 use gglib_core::{ModelRegistrar, hf_token};
-use gglib_db::{CoreFactory, setup_database};
+use gglib_db::{CoreFactory, setup_database, setup_database_setting_aside};
 use gglib_download::{DownloadManagerDeps, build_download_manager};
 // GGUF_BOOTSTRAP_EXCEPTION: Parser injected at composition root only
 use gglib_gguf::GgufParser;
@@ -19,7 +19,7 @@ use gglib_hf::{DefaultHfClient, HfClientConfig};
 use sqlx::SqlitePool;
 
 use crate::built::BuiltCore;
-use crate::config::BootstrapConfig;
+use crate::config::{BootstrapConfig, OnOlderLibrary};
 
 /// What `build` makes from the config's models directory and the Hub token,
 /// one for each thing that holds the token. All three keep the Hub's rate
@@ -107,9 +107,9 @@ impl CoreBootstrap {
     /// # Errors
     ///
     /// Returns an error if the database cannot be opened, as when another
-    /// generation of gglib wrote it (`gglib_db::NewerLibrary`,
-    /// `gglib_db::OlderLibrary`), or any infrastructure component cannot be
-    /// initialized.
+    /// generation of gglib wrote it (`gglib_db::NewerLibrary`, and
+    /// `gglib_db::OlderLibrary` unless the config has it set aside), or any
+    /// infrastructure component cannot be initialized.
     pub async fn build(
         config: BootstrapConfig,
         emitter: Arc<dyn AppEventEmitter>,
@@ -159,7 +159,10 @@ impl CoreBootstrap {
         hf_client: Arc<dyn HfClientPort>,
         emitter: Arc<dyn AppEventEmitter>,
     ) -> Result<BuiltCore> {
-        let pool = setup_database(&config.db_path).await?;
+        let pool = match config.on_older_library {
+            OnOlderLibrary::Refuse => setup_database(&config.db_path).await?,
+            OnOlderLibrary::SetAside => setup_database_setting_aside(&config.db_path).await?,
+        };
         // The GGUF parser, shared: the model registrar reads headers with it,
         // as do the download manager's head read of an image model's
         // weights, capability detection, and what verification reads each of
@@ -441,3 +444,7 @@ mod repair_tests;
 #[cfg(test)]
 #[path = "builder_limit_tests.rs"]
 mod limit_tests;
+
+#[cfg(test)]
+#[path = "builder_older_library_tests.rs"]
+mod older_library_tests;
