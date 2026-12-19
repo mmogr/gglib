@@ -76,7 +76,7 @@ async fn unreadable_template_caps_reads_as_none() {
 }
 
 /// Each lenient column, holding text this build cannot read.
-const UNREADABLE: [(&str, &str); 9] = [
+const UNREADABLE: [(&str, &str); 7] = [
     ("tags", "not json"),
     ("metadata", r#"{"general.name":1}"#),
     ("inference_defaults", r#"{"temperature":"warm"}"#),
@@ -84,8 +84,6 @@ const UNREADABLE: [(&str, &str); 9] = [
     ("server_defaults", "not json"),
     ("template_caps", "not json"),
     ("image_family", "flux9"),
-    ("download_date", "yesterday"),
-    ("last_update_check", "yesterday"),
 ];
 
 #[tokio::test]
@@ -157,8 +155,7 @@ async fn a_new_value_replaces_unreadable_text() {
     assert_eq!(read.template_caps, Some(caps));
 }
 
-/// The rest of the nine take a new value too, each on its own: changing one
-/// date leaves the other's text alone.
+/// The rest of the seven take a new value too.
 #[tokio::test]
 async fn a_new_value_replaces_unreadable_text_in_each_other_column() {
     let repo = repo().await;
@@ -166,8 +163,6 @@ async fn a_new_value_replaces_unreadable_text_in_each_other_column() {
     for (column, text) in [
         ("metadata", r#"{"general.name":1}"#),
         ("image_family", "flux9"),
-        ("download_date", "yesterday"),
-        ("last_update_check", "yesterday"),
     ] {
         plant(&repo, id, column, text).await;
     }
@@ -175,22 +170,11 @@ async fn a_new_value_replaces_unreadable_text_in_each_other_column() {
     let mut model = repo.get_by_id(id).await.unwrap();
     model.metadata = HashMap::from([("general.name".to_string(), "Omicron".to_string())]);
     model.image_family = Some(ImageFamily::Sdxl);
-    model.download_date = Some(Utc::now());
     repo.update(&model).await.unwrap();
 
     let read = repo.get_by_id(id).await.unwrap();
     assert_eq!(read.metadata, model.metadata);
     assert_eq!(read.image_family, Some(ImageFamily::Sdxl));
-    assert_eq!(read.download_date, model.download_date);
-    assert_eq!(
-        stored(&repo, id, "last_update_check").await.as_deref(),
-        Some("yesterday")
-    );
-
-    model.last_update_check = Some(Utc::now());
-    repo.update(&model).await.unwrap();
-    let read = repo.get_by_id(id).await.unwrap();
-    assert_eq!(read.last_update_check, model.last_update_check);
 }
 
 #[tokio::test]

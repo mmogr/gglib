@@ -19,7 +19,6 @@ fn job(file: &str) -> CompletedJob {
         all_paths: vec![dir().join(file)],
         repo_id: "owner/zeta-GGUF".to_string(),
         variant_label: Some("Q8_0".to_owned()),
-        files: vec![file.to_string()],
     }
 }
 
@@ -231,14 +230,6 @@ fn the_projectors_job_computes_the_metadata_of_the_weights() {
     let from_projector = GroupMetadata::of(&job("mmproj-F16.gguf"), &resolution(entries, &[]));
 
     assert_eq!(from_weights, from_projector);
-    assert_eq!(from_projector.primary_filename, "zeta.Q8_0.gguf");
-}
-
-#[test]
-fn the_primary_filename_of_a_sharded_group_has_no_shard_number() {
-    let metadata = GroupMetadata::of(&job(THREE[1]), &resolution(group(&THREE, true), &[]));
-
-    assert_eq!(metadata.primary_filename, "zeta.Q8_0.gguf");
 }
 
 #[test]

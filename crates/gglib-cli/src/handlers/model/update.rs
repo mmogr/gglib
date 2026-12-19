@@ -107,7 +107,7 @@ pub(crate) async fn execute(ctx: &CliContext, ops: &ModelOps, args: UpdateArgs) 
     // `ModelOps::update` writes with.
     let request = build_request(&existing_model, &args)?;
     let mut updated_model = existing_model.clone();
-    request.apply_to(&mut updated_model);
+    request.apply_to(&mut updated_model)?;
 
     // A level the flag stores that the template rejects or does not list is
     // noted and stored as given. Read from the row the request leaves, since a clear in

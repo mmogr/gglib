@@ -31,7 +31,8 @@ pub mod update_check_fixture;
 pub use app_core::AppCore;
 pub use attachments::{AttachmentService, checked_image};
 pub use catalog::{
-    CatalogPortImpl, model_to_launch_spec, resident_bytes, total_model_bytes, weights_paths,
+    CatalogPortImpl, first_shard_path, model_to_launch_spec, resident_bytes, total_model_bytes,
+    weights_paths,
 };
 pub use chat_history::{ChangeError, ChatHistoryService};
 pub use component_choices::component_choices;

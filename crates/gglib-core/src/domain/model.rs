@@ -30,7 +30,8 @@ pub struct Model {
     pub id: i64,
     /// Human-readable name for the model.
     pub name: String,
-    /// Canonical deduplication key (e.g., `hf:repo@sha#file`).
+    /// Canonical deduplication key: `hf:<repo>#<label>` for a model
+    /// downloaded from the Hub, `local:` and a hash of its path otherwise.
     #[serde(default)]
     pub model_key: String,
     /// Absolute path to the GGUF file on the filesystem.
@@ -73,14 +74,6 @@ pub struct Model {
     pub added_at: DateTime<Utc>,
     /// `HuggingFace` repository ID (e.g., "`TheBloke/Llama-2-7B-GGUF`").
     pub hf_repo_id: Option<String>,
-    /// Git commit SHA from `HuggingFace` Hub.
-    pub hf_commit_sha: Option<String>,
-    /// Original filename on `HuggingFace` Hub.
-    pub hf_filename: Option<String>,
-    /// Timestamp of when this model was downloaded from `HuggingFace`.
-    pub download_date: Option<DateTime<Utc>>,
-    /// Last time we checked for updates on `HuggingFace`.
-    pub last_update_check: Option<DateTime<Utc>>,
     /// User-defined tags for organizing models.
     pub tags: Vec<String>,
     /// Model capabilities inferred from chat template analysis.
@@ -179,18 +172,8 @@ pub struct NewModel {
     pub added_at: DateTime<Utc>,
     /// `HuggingFace` repository ID (e.g., "`TheBloke/Llama-2-7B-GGUF`").
     pub hf_repo_id: Option<String>,
-    /// Git commit SHA from `HuggingFace` Hub.
-    pub hf_commit_sha: Option<String>,
-    /// Original filename on `HuggingFace` Hub.
-    pub hf_filename: Option<String>,
-    /// Timestamp of when this model was downloaded from `HuggingFace`.
-    pub download_date: Option<DateTime<Utc>>,
-    /// Last time we checked for updates on `HuggingFace`.
-    pub last_update_check: Option<DateTime<Utc>>,
     /// User-defined tags for organizing models.
     pub tags: Vec<String>,
-    /// Ordered list of all file paths for sharded models (None for single-file models).
-    pub file_paths: Option<Vec<PathBuf>>,
     /// Model capabilities inferred from chat template analysis.
     #[serde(default)]
     pub capabilities: ModelCapabilities,
@@ -336,12 +319,7 @@ impl NewModel {
             metadata: HashMap::new(),
             added_at,
             hf_repo_id: None,
-            hf_commit_sha: None,
-            hf_filename: None,
-            download_date: None,
-            last_update_check: None,
             tags: Vec::new(),
-            file_paths: None,
             capabilities: ModelCapabilities::default(),
             inference_defaults: None,
             defaults_origin: None,

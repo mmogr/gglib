@@ -288,17 +288,16 @@ impl ModelService {
         //
         //    `build_new_model` was handed `ModelOrigin::LocalFile`, so it
         //    carries no HuggingFace metadata and the row would be keyed
-        //    `local:<hash>`. A downloaded model is keyed `hf:<repo>@<sha>#<file>`.
+        //    `local:<hash>`. A downloaded model is keyed `hf:<repo>#<label>`.
         //    Nothing would conflict, `file_path` carries no unique index, and
         //    `--reimport` on a downloaded model would append a *second* row for
         //    one file.
         //
-        //    Carrying the stored provenance forward keeps the computed key
-        //    equal to the existing row's, so the upsert updates it.
+        //    Carrying the repository and the label forward keeps the computed
+        //    key equal to the existing row's, so the upsert updates it.
         if let Some(existing) = &existing {
             new_model.hf_repo_id.clone_from(&existing.hf_repo_id);
-            new_model.hf_commit_sha.clone_from(&existing.hf_commit_sha);
-            new_model.hf_filename.clone_from(&existing.hf_filename);
+            new_model.variant_label.clone_from(&existing.variant_label);
         }
 
         // 7. Persist to repository
@@ -582,7 +581,7 @@ mod tests {
             // NOTE: this double keys on `file_path`; `SqliteModelRepository`
             // keys on `model_key`. They agree for a plain local add and
             // diverge whenever the key is derived from something else — a
-            // downloaded model keyed `hf:<repo>@<sha>#<file>`, most of all. A
+            // downloaded model keyed `hf:<repo>#<label>`, most of all. A
             // test written here will therefore report "one row, id kept" for
             // input the real repository would have duplicated, so anything
             // turning on key identity belongs in a test against the real

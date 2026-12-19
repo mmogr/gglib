@@ -93,25 +93,26 @@ async fn the_check_names_a_changed_file_from_one_request() {
     assert_eq!(hub.snapshots_of(UPGRADE_REPO), 1);
 }
 
-/// A model that did not come from the Hub, or names no variant there, is a
-/// conflict in the check's own words, and the Hub is not asked.
+/// A model that did not come from the Hub is a conflict in the check's own
+/// words, and the Hub is not asked.
 #[tokio::test]
 async fn a_model_not_from_the_hub_is_a_conflict_and_the_hub_is_not_asked() {
     let hub = current();
     let (core, ops, _) = library_over(&hub, None).await;
-    let local = another_model(&core, |model| model.hf_repo_id = None).await;
-    let unlabelled = another_model(&core, |model| model.variant_label = None).await;
+    let local = another_model(&core, |model| {
+        model.hf_repo_id = None;
+        model.variant_label = None;
+    })
+    .await;
 
-    for id in [local, unlabelled] {
-        let refused = ops.check_update(id).await.unwrap_err();
+    let refused = ops.check_update(local).await.unwrap_err();
 
-        assert!(
-            matches!(&refused, GuiError::Conflict(why)
-                if why == "'other' did not come from HuggingFace, so there is nothing to \
-                           compare its files with"),
-            "{refused}"
-        );
-    }
+    assert!(
+        matches!(&refused, GuiError::Conflict(why)
+            if why == "'other' did not come from HuggingFace, so there is nothing to \
+                       compare its files with"),
+        "{refused}"
+    );
     assert_eq!(hub.snapshots_of(UPGRADE_REPO), 0);
 }
 
@@ -238,36 +239,14 @@ async fn an_upgrade_downloads_with_the_cores_token() {
     }
 }
 
-/// A second model of [`UPGRADE_REPO`], as `edit` leaves it.
+/// Another variant of [`UPGRADE_REPO`], as `edit` leaves it.
 async fn another_model(core: &AppCore, edit: impl FnOnce(&mut NewModel)) -> i64 {
     let path = PathBuf::from("/models/other/other.gguf");
     let mut model = NewModel::new("other".to_string(), path, Some(8.0), chrono::Utc::now());
     model.hf_repo_id = Some(UPGRADE_REPO.to_string());
-    model.variant_label = Some("Q8_0".to_string());
+    model.variant_label = Some("Q4_K_M".to_string());
     edit(&mut model);
     core.models().add(model).await.expect("a model").id
-}
-
-/// A model with no label is refused an upgrade before the Hub is asked.
-#[tokio::test]
-async fn a_model_with_no_label_is_refused_an_upgrade_before_the_hub_is_asked() {
-    let hub = changed();
-    let (core, ops, _) = library_over(&hub, None).await;
-    let id = another_model(&core, |model| model.variant_label = None).await;
-
-    let download = |_, _| -> std::future::Ready<anyhow::Result<CliDownloadResult>> {
-        panic!("a model with no label was downloaded")
-    };
-    let refused = ops
-        .apply_upgrade_with(id, None, download)
-        .await
-        .unwrap_err();
-
-    assert!(
-        matches!(&refused, GuiError::ValidationFailed(why) if why.contains("HuggingFace")),
-        "{refused}"
-    );
-    assert_eq!(hub.snapshots_of(UPGRADE_REPO), 0);
 }
 
 /// What a llama-server serving the model has open.

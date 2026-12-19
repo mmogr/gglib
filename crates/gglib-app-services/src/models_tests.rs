@@ -136,8 +136,8 @@ async fn forcing_a_downloaded_model_refreshes_it_rather_than_duplicating_it() {
     let gguf_path = dir.path().join("Qwen3-8B-Q4_K_M.gguf");
     fs::write(&gguf_path, b"placeholder").await.unwrap();
 
-    // Registered the way a completed download registers it: with HF
-    // provenance, and therefore an `hf:` model key.
+    // Registered the way a completed download registers it: with its
+    // repository and label, and therefore an `hf:` model key.
     let mut downloaded = NewModel::new(
         "Qwen3-8B".to_string(),
         gguf_path.clone(),
@@ -145,8 +145,7 @@ async fn forcing_a_downloaded_model_refreshes_it_rather_than_duplicating_it() {
         chrono::Utc::now(),
     );
     downloaded.hf_repo_id = Some("Qwen/Qwen3-8B-GGUF".to_string());
-    downloaded.hf_commit_sha = Some("abc123".to_string());
-    downloaded.hf_filename = Some("Qwen3-8B-Q4_K_M.gguf".to_string());
+    downloaded.variant_label = Some("Q4_K_M".to_string());
     let original = core
         .models()
         .add(downloaded)
@@ -172,8 +171,8 @@ async fn forcing_a_downloaded_model_refreshes_it_rather_than_duplicating_it() {
 
 /// **A refresh must not repoint a sharded model at the wrong file.**
 ///
-/// `find_by_path` matches a sharded model through its sibling paths, so
-/// `--reimport` on shard 2 finds the row keyed to shard 1. Landing on it and
+/// `find_by_path` finds a sharded model by its later shards' names, so
+/// `--reimport` on shard 2 finds the row holding shard 1. Landing on it and
 /// assigning `file_path = excluded.file_path` would repoint the model at
 /// the shard-2 file — which llama.cpp cannot open a split GGUF from, so
 /// the model would stop launching. Appending a stray row (the behaviour
@@ -193,21 +192,19 @@ async fn forcing_from_a_sibling_shard_refuses_rather_than_repointing() {
     fs::write(&first, b"placeholder").await.unwrap();
     fs::write(&second, b"placeholder").await.unwrap();
 
-    // Seeded with HuggingFace provenance, because that is the only way the
-    // product ever produces a sharded row — `file_paths` is set by the
-    // download path alone. A local sharded model would give the mutation a
-    // `local:` key to collide with and demonstrate a duplicate rather than
-    // the repoint this guard exists to prevent.
+    // Seeded with HuggingFace provenance: its `hf:` key is one shard 2's
+    // re-import shares, so the refresh would land on this row. A local
+    // sharded model would give the mutation a `local:` key of shard 2's own
+    // and demonstrate a duplicate rather than the repoint this guard exists
+    // to prevent.
     let mut sharded = NewModel::new(
         "Qwen3-30B".to_string(),
         first.clone(),
         Some(30.0),
         chrono::Utc::now(),
     );
-    sharded.file_paths = Some(vec![first.clone(), second.clone()]);
     sharded.hf_repo_id = Some("Qwen/Qwen3-30B-GGUF".to_string());
-    sharded.hf_commit_sha = Some("abc123".to_string());
-    sharded.hf_filename = Some("Qwen3-30B-00001-of-00002.gguf".to_string());
+    sharded.variant_label = Some("Q8_0".to_string());
     let original = core.models().add(sharded).await.expect("register");
 
     let err = core

@@ -21,8 +21,6 @@ pub(crate) struct GroupMetadata {
     /// The label of the variant downloaded; `None` when the download named
     /// none.
     pub variant_label: Option<String>,
-    /// Primary filename (first shard filename).
-    pub primary_filename: String,
     /// The tags of the download's own repository, as it was resolved.
     pub hf_tags: Vec<String>,
     /// Every file of the group as it was resolved, with its size and

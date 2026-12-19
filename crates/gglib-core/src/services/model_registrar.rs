@@ -177,8 +177,8 @@ impl ModelRegistrarPort for ModelRegistrar {
     /// revision, on the model the library holds, and answer it as stored.
     ///
     /// The model keeps its id, its row and every field its owner set: it is
-    /// read afresh, and only its file, its revision and the time it was last
-    /// checked are rewritten. A projector or a companion that came with the
+    /// read afresh, and only its file and what its header says are
+    /// rewritten. A projector or a companion that came with the
     /// download is linked by the rule a registration links by: a model with
     /// no link gets one, and a link already held is kept. Each file's
     /// `model_files` record takes the download's size and SHA-256.
@@ -187,7 +187,7 @@ impl ModelRegistrarPort for ModelRegistrar {
     ///
     /// When model `model_id` cannot be read or written, or its records
     /// cannot be. The records are written before the row: when they cannot
-    /// be, the row keeps the commit it had.
+    /// be, the row keeps the file it had.
     async fn upgrade_model(
         &self,
         model_id: i64,
@@ -195,8 +195,6 @@ impl ModelRegistrarPort for ModelRegistrar {
     ) -> Result<RegisteredDownload, RepositoryError> {
         let mut model = self.model_repo.get_by_id(model_id).await?;
         model.file_path = download.db_path().to_path_buf();
-        model.hf_commit_sha = Some(download.commit_sha.clone());
-        model.last_update_check = Some(Utc::now());
 
         // The new revision's files may be a new quantization of the same
         // name; what their headers say replaces what the old ones said.
@@ -766,7 +764,6 @@ mod tests {
         let model = result.unwrap().model;
         assert_eq!(model.name, "model");
         assert_eq!(model.hf_repo_id, Some("test/model".to_string()));
-        assert_eq!(model.hf_commit_sha, Some("abc123".to_string()));
         assert_eq!(model.variant_label.as_deref(), Some("Q4_K_M"));
         assert_eq!(
             model.file_type, None,

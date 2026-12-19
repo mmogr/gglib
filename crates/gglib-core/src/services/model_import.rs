@@ -260,10 +260,6 @@ pub fn build_new_model(
             // `Model::quant_label`, only when it asked for none.
             model.variant_label.clone_from(&hf.variant_label);
             model.hf_repo_id = Some(hf.repo_id.to_string());
-            model.hf_commit_sha = Some(hf.commit_sha.to_string());
-            model.hf_filename = Some(file_path.file_name().unwrap().to_string_lossy().to_string());
-            model.download_date = Some(Utc::now());
-            model.file_paths = hf.file_paths.map(<[PathBuf]>::to_vec);
             model.tags = merge_tags(gguf_tags, hf.hf_tags);
         }
     }

@@ -19,6 +19,12 @@
 -- it. `image_family` is the image family a model's tensor names say it draws
 -- as, by its wire name. `file_type` and `bits_per_weight` come from the
 -- file's header; `variant_label` is what its uploader called it.
+--
+-- A model downloaded from the Hub has its repository in `hf_repo_id` and the
+-- label of its variant there in `variant_label`, which is how it is found on
+-- the Hub again; its key is `hf:<repo>#<label>`. A model added from disk has
+-- neither, and its key is `local:` and a hash of its path. A sharded model's
+-- `file_path` is its first shard; the later shards follow from that name.
 CREATE TABLE models (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
@@ -39,16 +45,12 @@ CREATE TABLE models (
     metadata TEXT,
     added_at TEXT NOT NULL,
     hf_repo_id TEXT,
-    hf_commit_sha TEXT,
-    hf_filename TEXT,
-    download_date TEXT,
-    last_update_check TEXT,
     tags TEXT DEFAULT '[]',
     model_key TEXT NOT NULL,
-    file_paths_json TEXT,
     capabilities INTEGER DEFAULT 0,
     template_caps TEXT,
-    image_family TEXT
+    image_family TEXT,
+    CHECK (hf_repo_id IS NULL OR (variant_label IS NOT NULL AND variant_label <> ''))
 );
 
 CREATE INDEX idx_models_file_path ON models(file_path);

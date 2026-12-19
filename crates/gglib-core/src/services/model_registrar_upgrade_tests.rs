@@ -84,17 +84,16 @@ async fn an_upgrade_reads_the_new_files_type_and_bits_and_keeps_the_label() {
 }
 
 /// An upgrade whose file records cannot be written fails, and the model's
-/// row keeps the commit it had: the records are written before the row.
+/// row keeps the file it had: the records are written before the row.
 #[tokio::test]
-async fn an_upgrade_whose_records_are_refused_keeps_the_old_commit() {
+async fn an_upgrade_whose_records_are_refused_keeps_the_old_file() {
     let repo = Arc::new(MockModelRepo::new());
-    let mut held = NewModel::new(
+    let held = NewModel::new(
         "model".to_owned(),
         PathBuf::from("/models/old.gguf"),
         Some(8.0),
         Utc::now(),
     );
-    held.hf_commit_sha = Some("1".repeat(40));
     let id = repo.insert(&held).await.unwrap().id;
     let registrar = ModelRegistrar::new(
         repo.clone(),
@@ -122,9 +121,5 @@ async fn an_upgrade_whose_records_are_refused_keeps_the_old_commit() {
         "{refused:?}"
     );
     let stored = repo.get_by_id(id).await.unwrap();
-    assert_eq!(
-        stored.hf_commit_sha.as_deref(),
-        Some("1".repeat(40).as_str())
-    );
     assert_eq!(stored.file_path, PathBuf::from("/models/old.gguf"));
 }

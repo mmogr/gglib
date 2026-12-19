@@ -286,7 +286,7 @@ impl ModelOps {
         self.link_projector(id, &request).await?;
         self.link_components(id, &request).await?;
         let mut model = crate::helpers::resolve_model(self.deps.core.models(), id).await?;
-        request.apply_to(&mut model);
+        request.apply_to(&mut model)?;
         self.deps.core.models().update(&model).await?;
 
         // Answer with the row as stored, not as sent. `update` canonicalises

@@ -134,7 +134,6 @@ async fn a_download_with_nothing_left_waiting_is_not_active() {
         repo_id: "owner/a".to_string(),
         commit_sha: "abc123".to_string(),
         variant_label: Some("Q8_0".to_owned()),
-        primary_filename: "zeta.Q8_0.gguf".to_string(),
         hf_tags: vec![],
         file_entries: vec![],
     };

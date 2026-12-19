@@ -123,9 +123,8 @@ pub trait ModelRegistrarPort: Send + Sync {
     /// Record `download`, model `model_id`'s files fetched again at a newer
     /// revision, on the model the library holds, and answer it as stored.
     ///
-    /// The model keeps its id and every field its owner set; registering
-    /// the upgrade instead would add a second model, since the library's
-    /// key for a downloaded model holds its revision.
+    /// The model keeps its id and every field its owner set, and its row is
+    /// rewritten in place, whatever its key.
     ///
     /// A registrar that keeps no library refuses, and records nothing.
     async fn upgrade_model(

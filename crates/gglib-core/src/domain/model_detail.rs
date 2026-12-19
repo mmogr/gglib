@@ -3,8 +3,6 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::revision::Revision;
-
 use super::Model;
 use super::image_family::{ComponentRole, ImageFamily};
 // Named as the adapters name it: the doc comments below are copied verbatim
@@ -104,27 +102,6 @@ pub struct ModelDetailDto {
     #[cfg_attr(feature = "ts-bindings", ts(optional))]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hf_repo_id: Option<String>,
-    /// Original filename on `HuggingFace` Hub.
-    #[cfg_attr(feature = "ts-bindings", ts(optional))]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub hf_filename: Option<String>,
-    /// What the download recorded: a commit sha, or a ref under a `rev:`
-    /// mark. Read it through [`Self::revision`].
-    #[cfg_attr(feature = "ts-bindings", ts(optional))]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub hf_commit_sha: Option<String>,
-    /// [`Self::hf_commit_sha`] told apart: a sha shown short, a ref whole.
-    #[cfg_attr(feature = "ts-bindings", ts(optional))]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub revision: Option<Revision>,
-    /// When the model was downloaded from `HuggingFace` (`"%Y-%m-%d %H:%M:%S"`).
-    #[cfg_attr(feature = "ts-bindings", ts(optional))]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub download_date: Option<String>,
-    /// Last time an update check was performed (`"%Y-%m-%d %H:%M:%S"`).
-    #[cfg_attr(feature = "ts-bindings", ts(optional))]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_update_check: Option<String>,
     // ── Organisation ──────────────────────────────────────────────────────────
     /// User-defined and auto-generated tags.
     #[serde(default)]
@@ -255,15 +232,6 @@ impl ModelDetailDto {
             expert_used_count: model.expert_used_count,
             expert_shared_count: model.expert_shared_count,
             hf_repo_id: model.hf_repo_id,
-            hf_filename: model.hf_filename,
-            revision: model.hf_commit_sha.as_deref().map(Revision::parse),
-            hf_commit_sha: model.hf_commit_sha,
-            download_date: model
-                .download_date
-                .map(|d| d.format("%Y-%m-%d %H:%M:%S").to_string()),
-            last_update_check: model
-                .last_update_check
-                .map(|d| d.format("%Y-%m-%d %H:%M:%S").to_string()),
             tags: model.tags,
             capabilities: model.capabilities,
             inference_defaults: model.inference_defaults,

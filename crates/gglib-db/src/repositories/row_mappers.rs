@@ -8,7 +8,7 @@ use sqlx::Row;
 use std::path::Path;
 
 /// Shared SELECT column list for model queries (no table alias required).
-pub(crate) const MODEL_SELECT_COLUMNS: &str = "id, name, file_path, projector_path, param_count_b, architecture, variant_label, file_type, bits_per_weight, context_length, expert_count, expert_used_count, expert_shared_count, metadata, added_at, hf_repo_id, hf_commit_sha, hf_filename, download_date, last_update_check, tags, capabilities, inference_defaults, defaults_origin, server_defaults, model_key, template_caps, image_family";
+pub(crate) const MODEL_SELECT_COLUMNS: &str = "id, name, file_path, projector_path, param_count_b, architecture, variant_label, file_type, bits_per_weight, context_length, expert_count, expert_used_count, expert_shared_count, metadata, added_at, hf_repo_id, tags, capabilities, inference_defaults, defaults_origin, server_defaults, model_key, template_caps, image_family";
 
 /// Additional columns to SELECT when the model query includes a LEFT JOIN
 /// with `model_benchmark_summaries s`. All columns are aliased with an `s_`
@@ -53,10 +53,6 @@ const fn context_length_from_column(column: i64) -> u64 {
 }
 
 /// Parse a database row into a Model.
-#[expect(
-    clippy::too_many_lines,
-    reason = "one field read per column of the model row, in column order; splitting it would split the row"
-)]
 pub(crate) fn row_to_model(row: &sqlx::sqlite::SqliteRow) -> Result<Model, RepositoryError> {
     let context_length: Option<u64> = row
         .try_get::<Option<i64>, _>("context_length")
@@ -73,14 +69,6 @@ pub(crate) fn row_to_model(row: &sqlx::sqlite::SqliteRow) -> Result<Model, Repos
 
     let added_at_str: Option<String> = row
         .try_get("added_at")
-        .map_err(|e| RepositoryError::Storage(e.to_string()))?;
-
-    let download_date_str: Option<String> = row
-        .try_get("download_date")
-        .map_err(|e| RepositoryError::Storage(e.to_string()))?;
-
-    let last_update_check_str: Option<String> = row
-        .try_get("last_update_check")
         .map_err(|e| RepositoryError::Storage(e.to_string()))?;
 
     let inference_defaults: Option<InferenceConfig> = row
@@ -146,14 +134,6 @@ pub(crate) fn row_to_model(row: &sqlx::sqlite::SqliteRow) -> Result<Model, Repos
         hf_repo_id: row
             .try_get("hf_repo_id")
             .map_err(|e| RepositoryError::Storage(e.to_string()))?,
-        hf_commit_sha: row
-            .try_get("hf_commit_sha")
-            .map_err(|e| RepositoryError::Storage(e.to_string()))?,
-        hf_filename: row
-            .try_get("hf_filename")
-            .map_err(|e| RepositoryError::Storage(e.to_string()))?,
-        download_date: parse_datetime(download_date_str),
-        last_update_check: parse_datetime(last_update_check_str),
         tags: serde_json::from_str(&tags_json).unwrap_or_default(),
         capabilities: row
             .try_get::<u32, _>("capabilities")
@@ -252,16 +232,6 @@ fn try_read_summary(row: &sqlx::sqlite::SqliteRow) -> Option<ModelBenchmarkSumma
 /// file"; see [`gglib_core::paths::canonical_model_path`].
 pub(crate) fn normalized_file_path_string(path: &Path) -> String {
     gglib_core::paths::canonical_model_path_string(path)
-}
-
-/// A shard path list as the `file_paths_json` column stores it: each path
-/// normalised as [`normalized_file_path_string`] does.
-pub(crate) fn path_list_json(paths: &[std::path::PathBuf]) -> Option<String> {
-    let normalized: Vec<String> = paths
-        .iter()
-        .map(|path| normalized_file_path_string(path))
-        .collect();
-    serde_json::to_string(&normalized).ok()
 }
 
 /// Parse a database row into a `ModelFile`. A role no record is written

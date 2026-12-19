@@ -5,24 +5,22 @@ use sqlx::SqlitePool;
 use std::path::Path;
 
 use gglib_core::domain::{ImageFamily, ModelCapabilities};
-use gglib_core::utils::shard_filename::base_shard_filename;
+use gglib_core::services::first_shard_path;
 use gglib_core::{Model, ModelRepository, NewModel, RepositoryError};
 
 use super::model_component_rows;
 use super::row_mappers::{
     BENCHMARK_SUMMARY_COLUMNS, MODEL_SELECT_COLUMNS, context_length_column,
-    normalized_file_path_string, path_list_json, row_to_model,
+    normalized_file_path_string, row_to_model,
 };
 
 /// Compute a canonical model key for deduplication.
 ///
-/// For `HuggingFace` models: `hf:<repo_id>#<base_filename>`, with no
-/// commit, so downloading the same model again after its repository gained
-/// a commit finds its row rather than adding one.
-/// For local models: `local:<file_path_hash>`
-///
-/// The filename is normalized to remove shard suffixes, ensuring all shards
-/// in a group compute the same `model_key` for proper UPSERT deduplication.
+/// For a model from the Hub: `hf:<repo_id>#<variant_label>`, its
+/// repository and the label of its variant there, so downloading the same
+/// variant again finds its row, and two variants of one repository are two
+/// models whatever their files are called.
+/// For any other model: `local:<file_path_hash>`
 ///
 /// The local key hashes the *canonical* path — the very value bound to the
 /// `file_path` column a few lines below — rather than the raw path it was
@@ -44,11 +42,8 @@ use super::row_mappers::{
 /// also makes it impossible for the key and the column to be derived from two
 /// different resolutions of the same path.
 fn compute_model_key(model: &NewModel, canonical_path: &str) -> String {
-    match (&model.hf_repo_id, &model.hf_filename) {
-        (Some(repo), Some(filename)) => {
-            let base = base_shard_filename(filename);
-            format!("hf:{repo}#{base}")
-        }
+    match (&model.hf_repo_id, &model.variant_label) {
+        (Some(repo), Some(label)) => format!("hf:{repo}#{label}"),
         _ => local_model_key_for(canonical_path),
     }
 }
@@ -96,17 +91,10 @@ const UPSERT_MODEL: &str = concat!(
     r"INSERT INTO models (
         id, name, file_path, projector_path, param_count_b, architecture,
         variant_label, file_type, bits_per_weight, context_length, expert_count, expert_used_count, expert_shared_count,
-        metadata, added_at, hf_repo_id, hf_commit_sha, hf_filename, download_date, last_update_check, tags, model_key, file_paths_json, capabilities, inference_defaults, defaults_origin, server_defaults, image_family
-    ) VALUES ((SELECT id FROM models WHERE model_key = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        metadata, added_at, hf_repo_id, tags, model_key, capabilities, inference_defaults, defaults_origin, server_defaults, image_family
+    ) VALUES ((SELECT id FROM models WHERE model_key = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(model_key) DO UPDATE SET
         file_path = excluded.file_path,
-        -- Coalesced, not assigned. A re-registration that carries no
-        -- shard list is a local re-import, which never populates one;
-        -- assigning would erase the sibling paths a download recorded
-        -- and silently disable the sharded-duplicate lookup for that
-        -- model. A download always supplies the list, so it still
-        -- wins when there is one.
-        file_paths_json = COALESCE(excluded.file_paths_json, models.file_paths_json),
         projector_path = COALESCE(excluded.projector_path, models.projector_path),
         -- Coalesced as the projector is: a re-registration whose
         -- table read no family never erases the one stored.
@@ -121,20 +109,12 @@ const UPSERT_MODEL: &str = concat!(
         expert_count = COALESCE(excluded.expert_count, models.expert_count),
         expert_used_count = COALESCE(excluded.expert_used_count, models.expert_used_count),
         expert_shared_count = COALESCE(excluded.expert_shared_count, models.expert_shared_count),
-        -- Coalesced for the same reason: a local re-import sets
-        -- neither, and erasing them would make a downloaded model
-        -- read as never-downloaded and never-update-checked, which
-        -- the update-check workflow keys on.
-        download_date = COALESCE(excluded.download_date, models.download_date),
-        last_update_check = COALESCE(excluded.last_update_check, models.last_update_check),
         -- Merged, not assigned: each key the file's header has is read
         -- afresh, so `--reimport` refreshes it, and a key only the owner
         -- added (`model update --metadata`) stays. An empty map, from a
         -- download whose header the reader refused, changes nothing.
         metadata = json_patch(COALESCE(models.metadata, '{}'), excluded.metadata),
         tags = excluded.tags,
-        -- The commit a download of the same file again was fetched at.
-        hf_commit_sha = excluded.hf_commit_sha,
         -- Re-guessed, but for the tool bit (the two binds after the
         -- values) when the row holds llama-server's own answer,
         -- `template_caps.supports_tool_calls` (ADR 0007): the bit is that
@@ -230,21 +210,24 @@ impl ModelRepository for SqliteModelRepository {
         // test rather than a scan that re-resolves every row, which keeps a
         // blocking `canonicalize` syscall per library row out of an async fn.
         //
-        // The `json_each` arm catches sharded models: shard 2 of a group
-        // already registered is the same duplicate as shard 1, but only
-        // shard 1's path lives in `file_path` — the rest are in
-        // `file_paths_json`, which every write fills from `path_list_json`.
+        // The second arm catches a sharded model's later shards: a split
+        // model's row holds its first shard, and shard 2 of it is the same
+        // model, found by the first shard's name ([`first_shard_path`]).
+        // The exact path is preferred when both match.
+        let exact = path.to_string_lossy().into_owned();
+        let first = first_shard_path(path).map_or_else(
+            || exact.clone(),
+            |first| first.to_string_lossy().into_owned(),
+        );
         let query = format!(
             "SELECT {MODEL_SELECT_COLUMNS} FROM models \
-             WHERE models.file_path = ?1 \
-                OR (models.file_paths_json IS NOT NULL \
-                    AND EXISTS (SELECT 1 FROM json_each(models.file_paths_json) \
-                                WHERE json_each.value = ?1)) \
-             ORDER BY models.id LIMIT 1"
+             WHERE models.file_path IN (?1, ?2) \
+             ORDER BY models.file_path = ?1 DESC, models.id LIMIT 1"
         );
 
         let row = sqlx::query(&query)
-            .bind(path.to_string_lossy().as_ref())
+            .bind(&exact)
+            .bind(&first)
             .fetch_optional(&self.pool)
             .await
             .map_err(|e| RepositoryError::Storage(e.to_string()))?;
@@ -284,13 +267,6 @@ impl ModelRepository for SqliteModelRepository {
         // Compute model key for deduplication
         let model_key = compute_model_key(model, &file_path_string);
 
-        // Serialize file_paths if present, normalised the same way as
-        // `file_path` above. `find_by_path`'s sibling arm compares a resolved
-        // query path against these entries, so storing them as handed in
-        // would make that arm match only when the caller happened to pass
-        // already-resolved siblings — which the download path does not.
-        let file_paths_json = model.file_paths.as_deref().and_then(path_list_json);
-
         // The bit the upsert keeps when the row holds llama-server's answer.
         let tool_bit = i64::from(ModelCapabilities::SUPPORTS_TOOL_CALLS.bits());
 
@@ -318,23 +294,8 @@ impl ModelRepository for SqliteModelRepository {
             .bind(&metadata_json)
             .bind(model.added_at.to_string())
             .bind(&model.hf_repo_id)
-            .bind(&model.hf_commit_sha)
-            .bind(&model.hf_filename)
-            .bind(
-                model
-                    .download_date
-                    .as_ref()
-                    .map(std::string::ToString::to_string),
-            )
-            .bind(
-                model
-                    .last_update_check
-                    .as_ref()
-                    .map(std::string::ToString::to_string),
-            )
             .bind(&tags_json)
             .bind(&model_key)
-            .bind(&file_paths_json)
             .bind(i64::from(model.capabilities.bits()))
             .bind(&inference_defaults_json)
             .bind(&defaults_origin_str)
@@ -360,8 +321,9 @@ impl ModelRepository for SqliteModelRepository {
         self.with_components(stored).await
     }
 
-    /// The nine columns read leniently, from `tags` to `last_update_check`,
-    /// keep their stored text unless the edit changes their value, so text
+    /// The seven columns read leniently, `metadata`, `tags` and the five
+    /// from `inference_defaults` to `image_family`, keep their stored text
+    /// unless the edit changes their value, so text
     /// this build cannot read survives an edit to another field. Clearing such
     /// a value keeps it too; it already reads as none. `capabilities` is still
     /// written whole, so bits this build doesn't know are dropped.
@@ -403,7 +365,7 @@ impl ModelRepository for SqliteModelRepository {
         let held = held_row(&mut tx, model.id).await?;
         let defaults_changed = model.inference_defaults != held.inference_defaults;
         sqlx::query(
-            "UPDATE models SET name = ?, file_path = ?, projector_path = ?, param_count_b = ?, architecture = ?, variant_label = ?, file_type = ?, bits_per_weight = ?, context_length = ?, metadata = IIF(?, ?, metadata), hf_repo_id = ?, hf_commit_sha = ?, hf_filename = ?, download_date = IIF(?, ?, download_date), last_update_check = IIF(?, ?, last_update_check), tags = IIF(?, ?, tags), capabilities = ?, inference_defaults = IIF(?, ?, inference_defaults), defaults_origin = IIF(?, ?, defaults_origin), server_defaults = IIF(?, ?, server_defaults), template_caps = IIF(?, ?, template_caps), image_family = IIF(?, ?, image_family) WHERE id = ?"
+            "UPDATE models SET name = ?, file_path = ?, projector_path = ?, param_count_b = ?, architecture = ?, variant_label = ?, file_type = ?, bits_per_weight = ?, context_length = ?, metadata = IIF(?, ?, metadata), hf_repo_id = ?, tags = IIF(?, ?, tags), capabilities = ?, inference_defaults = IIF(?, ?, inference_defaults), defaults_origin = IIF(?, ?, defaults_origin), server_defaults = IIF(?, ?, server_defaults), template_caps = IIF(?, ?, template_caps), image_family = IIF(?, ?, image_family) WHERE id = ?"
         )
             .bind(&model.name)
             // Normalised exactly as `insert` does. `find_by_path` is a plain
@@ -422,12 +384,6 @@ impl ModelRepository for SqliteModelRepository {
             .bind(model.metadata != held.metadata)
             .bind(&metadata_json)
             .bind(&model.hf_repo_id)
-            .bind(&model.hf_commit_sha)
-            .bind(&model.hf_filename)
-            .bind(model.download_date != held.download_date)
-            .bind(model.download_date.as_ref().map(std::string::ToString::to_string))
-            .bind(model.last_update_check != held.last_update_check)
-            .bind(model.last_update_check.as_ref().map(std::string::ToString::to_string))
             .bind(model.tags != held.tags)
             .bind(&tags_json)
             .bind(i64::from(model.capabilities.bits()))
@@ -517,29 +473,60 @@ mod tests {
 
     // ── Tests ─────────────────────────────────────────────────────────────────
 
-    /// A model downloaded again after its repository gained a commit is the
-    /// same model: its key names no commit, so the second download finds
-    /// its row, adds none, and the row records the newer commit.
-    #[tokio::test]
-    async fn a_second_download_after_a_commit_keeps_one_row_at_the_newer_commit() {
-        let repo = repo().await;
-        let downloaded = |commit: &str| {
-            let mut model = make_model("Zeta");
-            model.hf_repo_id = Some("owner/zeta-GGUF".to_owned());
-            model.hf_filename = Some("zeta.Q8_0.gguf".to_owned());
-            model.hf_commit_sha = Some(commit.to_owned());
-            model
-        };
+    /// `name` downloaded from `owner/zeta-GGUF` as `label`, its file in
+    /// that label's folder.
+    fn downloaded(name: &str, label: &str) -> NewModel {
+        let mut model = NewModel::new(
+            name.to_owned(),
+            PathBuf::from(format!("/models/owner_zeta-GGUF/{label}/model.gguf")),
+            Some(7.0),
+            Utc::now(),
+        );
+        model.hf_repo_id = Some("owner/zeta-GGUF".to_owned());
+        model.variant_label = Some(label.to_owned());
+        model
+    }
 
-        let first = repo.insert(&downloaded(&"1".repeat(40))).await.unwrap();
-        let again = repo.insert(&downloaded(&"2".repeat(40))).await.unwrap();
+    /// A model's key is its repository and its label: the same variant
+    /// downloaded again is its one row, and two variants whose files share
+    /// a name in two folders are two models.
+    #[tokio::test]
+    async fn a_hub_model_is_keyed_by_its_repository_and_label() {
+        let repo = repo().await;
+
+        let first = repo.insert(&downloaded("Zeta", "Q8_0")).await.unwrap();
+        let again = repo.insert(&downloaded("Zeta", "Q8_0")).await.unwrap();
+        let other = repo.insert(&downloaded("Zeta", "Q4_K_M")).await.unwrap();
 
         assert_eq!(again.id, first.id);
-        let rows = repo.list().await.unwrap();
-        assert_eq!(rows.len(), 1);
+        assert_ne!(other.id, first.id);
+        assert_eq!(first.model_key, "hf:owner/zeta-GGUF#Q8_0");
+        assert_eq!(repo.list().await.unwrap().len(), 2);
+    }
+
+    /// A row with a repository and no label, or an empty one, is refused by
+    /// the schema: the label is how a Hub model is found again.
+    #[tokio::test]
+    async fn the_schema_refuses_a_hub_row_without_a_label() {
+        let repo = repo().await;
+        let id = repo.insert(&downloaded("Zeta", "Q8_0")).await.unwrap().id;
+
+        let mut unlabelled = make_model("Unlabelled");
+        unlabelled.hf_repo_id = Some("owner/zeta-GGUF".to_owned());
+        let refused = repo.insert(&unlabelled).await.unwrap_err();
+        let mut model = repo.get_by_id(id).await.unwrap();
+        model.variant_label = Some(String::new());
+        let emptied = repo.update(&model).await.unwrap_err();
+
+        for refused in [refused, emptied] {
+            assert!(
+                matches!(&refused, RepositoryError::Storage(why) if why.contains("CHECK constraint failed")),
+                "{refused:?}"
+            );
+        }
         assert_eq!(
-            rows[0].hf_commit_sha.as_deref(),
-            Some("2".repeat(40).as_str())
+            repo.get_by_id(id).await.unwrap().variant_label.as_deref(),
+            Some("Q8_0")
         );
     }
 
@@ -777,53 +764,6 @@ mod tests {
         );
     }
 
-    /// A refresh must not erase what only a download knows.
-    ///
-    /// A local re-import populates none of `file_paths_json`, `download_date`
-    /// and `last_update_check`, so a plain assignment of them in
-    /// `DO UPDATE SET` would make `--reimport` wipe a downloaded model's shard
-    /// list (taking the sibling lookup with it) and make it read as
-    /// never-downloaded and never-update-checked, which the update-check
-    /// workflow keys on.
-    #[tokio::test]
-    async fn a_refresh_keeps_the_shard_list_and_download_provenance() {
-        let repo = repo().await;
-
-        let dir = tempfile::tempdir().unwrap();
-        let first = dir.path().join("m-00001-of-00002.gguf");
-        let second = dir.path().join("m-00002-of-00002.gguf");
-        std::fs::File::create(&first).unwrap();
-        std::fs::File::create(&second).unwrap();
-
-        let mut downloaded =
-            NewModel::new("Sharded".to_string(), first.clone(), Some(7.0), Utc::now());
-        downloaded.file_paths = Some(vec![first.clone(), second.clone()]);
-        downloaded.download_date = Some(Utc::now());
-        downloaded.last_update_check = Some(Utc::now());
-        let original = repo.insert(&downloaded).await.unwrap();
-
-        // A local re-import of the same file: no shard list, no dates.
-        let reimport = NewModel::new("Sharded".to_string(), first.clone(), Some(7.0), Utc::now());
-        let refreshed = repo.insert(&reimport).await.unwrap();
-
-        assert_eq!(refreshed.id, original.id, "same row");
-        assert!(
-            refreshed.download_date.is_some(),
-            "a refresh must not erase download_date"
-        );
-        assert!(
-            refreshed.last_update_check.is_some(),
-            "a refresh must not erase last_update_check"
-        );
-        assert!(
-            repo.find_by_path(&gglib_core::paths::canonical(&second).unwrap())
-                .await
-                .unwrap()
-                .is_some(),
-            "the shard list must survive a refresh, or the sibling lookup dies with it"
-        );
-    }
-
     /// A re-registration replaces the stored header with the one it read, so
     /// `--reimport` refreshes a row a parser stored lossily; one that read no
     /// header (a download whose header was refused) keeps the stored one.
@@ -852,36 +792,83 @@ mod tests {
         assert_eq!((kept.id, kept.metadata), (id, with_note("[16, 4]")));
     }
 
-    /// Adding shard 2 of a group already registered is the same duplicate as
-    /// adding shard 1. Only the first shard's path reaches `file_path`; the
-    /// siblings live in `file_paths_json`, so a lookup that reads only the
-    /// column would wave the rest through.
+    /// Adding shard 2 of a model already registered is the same duplicate as
+    /// adding shard 1: the row holds the first shard, and the later ones are
+    /// found by its name, for a downloaded split and one added from disk.
     #[tokio::test]
-    async fn find_by_path_matches_a_sharded_sibling() {
+    async fn find_by_path_finds_a_later_shard_as_its_model() {
         let repo = repo().await;
 
         let dir = tempfile::tempdir().unwrap();
-        let first = dir.path().join("model-00001-of-00002.gguf");
-        let second = dir.path().join("model-00002-of-00002.gguf");
+        let shards = |name: &str| {
+            let [first, second] =
+                [1, 2].map(|i| dir.path().join(format!("{name}-0000{i}-of-00002.gguf")));
+            std::fs::File::create(&first).unwrap();
+            std::fs::File::create(&second).unwrap();
+            (first, second)
+        };
+        let (downloaded_first, downloaded_second) = shards("down");
+        let (local_first, local_second) = shards("local");
+
+        let mut model = NewModel::new("Down".to_owned(), downloaded_first, Some(7.0), Utc::now());
+        model.hf_repo_id = Some("owner/down-GGUF".to_owned());
+        model.variant_label = Some("Q8_0".to_owned());
+        let downloaded = repo.insert(&model).await.unwrap();
+        let local = repo
+            .insert(&NewModel::new(
+                "Local".to_owned(),
+                local_first,
+                Some(7.0),
+                Utc::now(),
+            ))
+            .await
+            .unwrap();
+
+        for (second, row) in [(downloaded_second, downloaded.id), (local_second, local.id)] {
+            let found = repo
+                .find_by_path(&gglib_core::paths::canonical(&second).unwrap())
+                .await
+                .unwrap()
+                .expect("a later shard belongs to the model already present");
+            assert_eq!(found.id, row);
+        }
+    }
+
+    /// A file whose own path is a row's is that row, though its name also
+    /// names another row's first shard.
+    #[tokio::test]
+    async fn find_by_path_prefers_the_row_at_the_exact_path() {
+        let repo = repo().await;
+        let dir = tempfile::tempdir().unwrap();
+        let first = dir.path().join("m-00001-of-00002.gguf");
+        let second = dir.path().join("m-00002-of-00002.gguf");
         std::fs::File::create(&first).unwrap();
         std::fs::File::create(&second).unwrap();
-
-        // Handed in exactly as the download path hands them in: unresolved.
-        // Canonicalising these here would have the test normalise on the
-        // repository's behalf and pass whether or not `insert` does its job —
-        // on macOS a tempdir sits behind `/private`, so raw and resolved
-        // genuinely differ and the sibling arm would never match in
-        // production.
-        let mut model = NewModel::new("Sharded".to_string(), first.clone(), Some(7.0), Utc::now());
-        model.file_paths = Some(vec![first.clone(), second.clone()]);
-        let inserted = repo.insert(&model).await.unwrap();
+        repo.insert(&NewModel::new(
+            "First".to_owned(),
+            first,
+            Some(7.0),
+            Utc::now(),
+        ))
+        .await
+        .unwrap();
+        let at_second = repo
+            .insert(&NewModel::new(
+                "Second".to_owned(),
+                second.clone(),
+                Some(7.0),
+                Utc::now(),
+            ))
+            .await
+            .unwrap();
 
         let found = repo
             .find_by_path(&gglib_core::paths::canonical(&second).unwrap())
             .await
             .unwrap()
-            .expect("the sibling shard belongs to a model already present");
-        assert_eq!(found.id, inserted.id);
+            .unwrap();
+
+        assert_eq!(found.id, at_second.id);
     }
 
     /// `update` writes `file_path` too, and `find_by_path` is a plain equality

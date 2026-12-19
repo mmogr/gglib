@@ -160,27 +160,3 @@ async fn a_served_model_is_refused_and_nothing_is_queued() {
     assert!(library.calls().is_empty(), "{:?}", library.calls());
     assert_eq!(library.snapshots(), 0);
 }
-
-/// A model with no label is refused before the Hub is asked, though its
-/// header names a type: `Q8_0` from the header could be a download of
-/// `UD-Q8_K_XL`, and an upgrade would fetch other files.
-#[tokio::test]
-async fn a_model_with_no_label_is_refused_and_its_header_type_is_not_asked_for() {
-    let library = changed().await;
-    let mut model = crate::helpers::resolve_model(library.core.models(), library.id)
-        .await
-        .unwrap();
-    model.variant_label = None;
-    model.file_type = Some(gglib_core::domain::FileType(7));
-    library.core.models().update(&model).await.unwrap();
-    let ops = library.ops(Arc::new(NoopModelRuntime));
-
-    let refused = ops.queue_upgrade(library.id).await.unwrap_err();
-
-    assert!(
-        matches!(&refused, GuiError::ValidationFailed(why) if why.contains("not from HuggingFace")),
-        "{refused}"
-    );
-    assert!(library.calls().is_empty(), "{:?}", library.calls());
-    assert_eq!(library.snapshots(), 0);
-}
