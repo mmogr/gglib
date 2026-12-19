@@ -2493,6 +2493,7 @@ dependencies = [
  "gglib-build-info",
  "gglib-core",
  "gglib-proxy",
+ "gglib-test-proc",
  "gtk",
  "ksni",
  "libloading",

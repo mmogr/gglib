@@ -196,12 +196,15 @@ describe("the window while the desktop app's launch of gglib is in flight", () =
   const DOWN = "gglib isn't running, so nothing can be served.";
   const WHY = 'the gglib daemon did not come up within 15s';
 
-  /** The app's lookup of the daemon's address: out until `settle`, as the launch is. */
-  function launchInFlight() {
+  /**
+   * The app's lookup of the daemon's address: out until `settle`, as the
+   * launch is, which fails, when it does, saying `why`.
+   */
+  function launchInFlight(why = WHY) {
     let outcome: { ok: true } | { ok: false } | null = null;
     const waiting: Array<() => void> = [];
     const answer = () =>
-      outcome!.ok ? Promise.resolve({ port: 9887, token: 'minted' }) : Promise.reject(WHY);
+      outcome!.ok ? Promise.resolve({ port: 9887, token: 'minted' }) : Promise.reject(why);
     (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = bridge(() => {
       if (outcome) return answer();
       return new Promise((resolve, reject) => waiting.push(() => void answer().then(resolve, reject)));
@@ -247,6 +250,31 @@ describe("the window while the desktop app's launch of gglib is in flight", () =
     expect(screen.getByText(WHY)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start gglib' })).toBeInTheDocument();
     expect(screen.queryByText(STARTING)).not.toBeInTheDocument();
+  });
+
+  it('shows a launch failure of several sentences whole, in a column narrow enough to wrap it', async () => {
+    // What the app's wait says of a daemon refused an older library.
+    const refused =
+      'the gglib daemon stopped as it started, and said: Error: this gglib library was made by an older ' +
+      'gglib (schema generation 11; this gglib makes 12), and it is not converted. Nothing has been ' +
+      'changed. To keep using it, run the gglib that made it. To start a new library with this gglib: ' +
+      'quit the gglib desktop app, run `gglib daemon stop`, then move /Users/someone/Library/Application ' +
+      'Support/gglib/data/gglib.db aside, and /Users/someone/Library/Application Support/gglib/data/' +
+      'gglib.db-wal and /Users/someone/Library/Application Support/gglib/data/gglib.db-shm with it if ' +
+      'they are beside it. gglib then makes a new library, without the old one\'s chats, settings, tool ' +
+      'servers, paired devices, or benchmark, compare and tune history. The model files are not ' +
+      'touched: add your models to the new library again.';
+    const settle = launchInFlight(refused);
+    daemon.up = false;
+    await renderGate();
+
+    await settle(false);
+    const said = await screen.findByRole('alert');
+
+    expect(said.textContent).toBe(refused);
+    expect(said.className).toMatch(/\bmax-w-\[/);
+    expect(said.className).not.toMatch(/\b(truncate|line-clamp-\d+|whitespace-nowrap|overflow-hidden)\b/);
+    expect(screen.getByRole('button', { name: 'Start gglib' })).toBeInTheDocument();
   });
 
   it('keeps the failed launch\'s sentence up, the same node, while every probe asks again', async () => {
