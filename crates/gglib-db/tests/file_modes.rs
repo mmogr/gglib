@@ -65,12 +65,12 @@ async fn the_data_directory_is_not_listable_by_other_users() {
     assert_eq!(mode(&data) & 0o077, 0, "{:o}", mode(&data));
 }
 
-/// What an older build left: everything readable, and a `-wal` and `-shm`
+/// A library whose files were left readable by all, with a `-wal` and `-shm`
 /// with content in them, as they have while a daemon holds the database open.
 /// `SQLite` sets the mode of a `-wal` or `-shm` it creates or finds empty and
 /// never of one with content, so these are gglib's to tighten.
 #[tokio::test]
-async fn a_database_an_older_build_left_readable_is_tightened_with_its_wal_and_shm() {
+async fn a_database_left_readable_is_tightened_with_its_wal_and_shm() {
     let root = tempfile::tempdir().expect("tempdir");
     let data = root.path().join("data");
     let db = data.join("gglib.db");

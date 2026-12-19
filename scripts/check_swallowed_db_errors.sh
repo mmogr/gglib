@@ -47,11 +47,13 @@
 #
 # ── Known limits, stated rather than implied ─────────────────────────────────
 #
-# `row.try_get("col").ok()` in `repositories/row_mappers.rs` is not flagged and
-# is not a bug: reading a column a query did not select as `None` is how a
-# model row is read with or without its benchmark summary joined, and that
-# decision is made per column, with a type that says so. This guard is about statement-level discards of a query's
-# outcome, not about every `Result` sqlx can produce.
+# `row.try_get("col").ok()` in `repositories/row_mappers.rs` is not flagged.
+# For the benchmark summary's columns it reads a column a query did not select
+# as `None`, which is how a model row is read with or without its summary
+# joined. For a model's own columns it reads a value that cannot be decoded as
+# `None`, a decision made per column, with a type that says so. This guard is
+# about statement-level discards of a query's outcome, not about every `Result`
+# sqlx can produce.
 #
 # A discard split across more than four lines, or laundered through a variable
 # (`let q = sqlx::query(…); let _ = q.execute(p).await;`), evades it. Nothing

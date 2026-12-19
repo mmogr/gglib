@@ -80,7 +80,7 @@ impl SqliteModelRepository {
         Ok(model)
     }
 
-    /// Get a reference to the underlying pool (for testing/migration only).
+    /// Get a reference to the underlying pool (for testing only).
     #[cfg(test)]
     pub fn pool(&self) -> &SqlitePool {
         &self.pool

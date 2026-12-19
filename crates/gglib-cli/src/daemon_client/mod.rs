@@ -15,7 +15,7 @@ use gglib_core::utils::process::{cmd, detached};
 const PROBE_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// How long to wait for an auto-launched daemon to come up. Startup includes
-/// DB migration and the orphan sweep, so this is generous.
+/// the orphan sweep, so this is generous.
 const LAUNCH_WAIT: Duration = Duration::from_secs(10);
 
 /// The daemon's base URL, on the port `gglib_core::daemon_port` names.
