@@ -601,14 +601,16 @@ cargo run -p gglib-cli -- config set proxy-port 8081
 cargo run -p gglib-cli -- up
 ```
 
-A change to the database schema, or to the form of what a row stores,
-raises `SCHEMA_GENERATION` in
-`crates/gglib-db/src/setup_generation.rs` and rewrites the snapshot with
+The whole schema is `crates/gglib-db/src/schema.sql`, and a new library is
+made from it. A change to it, or to the form of what a row stores, raises
+`SCHEMA_GENERATION` in `crates/gglib-db/src/setup_generation.rs` and
+rewrites the snapshot with
 `GGLIB_UPDATE_SCHEMA_SNAPSHOT=1 cargo test -p gglib-db schema_snapshot`; the
-`schema_snapshot` test fails until both are done. An older gglib then
-refuses the upgraded library instead of writing to it. The upgrade first
-copies the library to `gglib.db.gen<N>.bak` beside it (`gglib config paths`
-shows it), and the older gglib's refusal prints the commands that put it back.
+`schema_snapshot` test fails until both are done. Nothing converts a library
+from one generation to the next: until 1.0.0 a schema change makes a new
+library. A build refuses a library of any other generation and leaves it as
+it was, so a build of your change refuses the library your installed gglib
+uses; give it a folder of its own, as above.
 
 ### Working on the frontend
 
