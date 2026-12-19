@@ -23,6 +23,7 @@ async fn readings(reply: Reply, on_disk: &[u8], body: &[u8]) -> Vec<RawProgress>
         url: &url,
         dest: &fx.dest,
         sha256: sha256_of(body),
+        replace_guard: None,
         token: None,
         expected_size: Some(body.len() as u64),
         progress: Some(Arc::new(move |raw| sink.lock().unwrap().push(raw))),

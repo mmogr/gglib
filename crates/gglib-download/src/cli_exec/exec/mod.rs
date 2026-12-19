@@ -168,6 +168,7 @@ where
             cancel: None,
             gate: transfer.gate,
             connections: transfer.connections,
+            replace_guard: None,
         })
     };
     fetch_solo(id, files, rows, PROGRESS_TICK, fetch).await

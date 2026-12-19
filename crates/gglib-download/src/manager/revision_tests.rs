@@ -8,7 +8,9 @@ use async_trait::async_trait;
 use gglib_core::RepositoryError;
 use gglib_core::domain::{Model, NewModel};
 use gglib_core::ports::huggingface::fake_hub::{FakeHub, commit_of, served_file, sha256_hex};
-use gglib_core::ports::{CompletedDownload, NoopEmitter, RegisteredDownload};
+use gglib_core::ports::{
+    CompletedDownload, NoopEmitter, RegisteredDownload, ServedFilesPort, ServedModel,
+};
 
 use super::test_support::start_next;
 use super::*;
@@ -195,4 +197,61 @@ async fn a_download_onto_matching_files_fetches_nothing_and_registers_them() {
         ]
     );
     assert!(download.projector_path.is_some());
+}
+
+/// Says every file is used by the model it names.
+struct Serving(ServedModel);
+
+#[async_trait]
+impl ServedFilesPort for Serving {
+    async fn served_model_using(&self, _path: &std::path::Path) -> Option<ServedModel> {
+        Some(self.0.clone())
+    }
+}
+
+/// A file of other bytes on disk, which a model being served uses, is not
+/// replaced once the manager has been told what is served: the download
+/// fails naming the file, the model and its port, and the file stays.
+#[tokio::test]
+async fn a_file_a_served_model_uses_is_not_replaced() {
+    gglib_core::paths::isolate_data_root();
+    let weights = bytes(6, 5000);
+    let hub = FakeHub::repo(REPO, vec![served_file("zeta.Q8_0.gguf", &weights)]);
+    let models = tempfile::tempdir().unwrap();
+    let folder = models.path().join("owner_repo");
+    std::fs::create_dir_all(&folder).unwrap();
+    let old = bytes(7, 5000);
+    std::fs::write(folder.join("zeta.Q8_0.gguf"), &old).unwrap();
+    let manager = DownloadManagerImpl::new(
+        Arc::new(Kept::default()),
+        Arc::new(hub),
+        Arc::new(NoopEmitter::new()),
+        DownloadManagerConfig {
+            models_directory: Some(models.path().to_path_buf()),
+            ..DownloadManagerConfig::default()
+        },
+        Arc::new(crate::test_hub::ImageHeadParser),
+    );
+    manager.bind_served_files(Arc::new(Serving(ServedModel {
+        name: "Zeta".to_owned(),
+        port: 9000,
+    })));
+    manager
+        .queue_download_smart(REPO, Some("Q8_0".to_string()), None)
+        .await
+        .unwrap();
+
+    let started = start_next(&manager).await;
+    let (progress_tx, _) = watch::channel(ProgressUpdate::default());
+    let refused = manager
+        .fetch(&started.item, started.cancel.clone(), progress_tx)
+        .await;
+
+    let said = "zeta.Q8_0.gguf is used by model 'Zeta', which is being served on port 9000. \
+                Stop its server first.";
+    assert!(
+        matches!(&refused, Err(e) if e.to_string() == said),
+        "{refused:?}"
+    );
+    assert_eq!(std::fs::read(folder.join("zeta.Q8_0.gguf")).unwrap(), old);
 }

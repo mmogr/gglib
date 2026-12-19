@@ -148,6 +148,11 @@ pub(crate) enum NativeError {
     #[error("download cancelled by user")]
     Cancelled,
 
+    /// The file at the destination may not be replaced now, as this says:
+    /// a model being served uses it. The verified part is kept.
+    #[error("{0}")]
+    InUse(String),
+
     /// A server on another origin than the one asked, a CDN, refused a
     /// request for now (429), or failed a request for a range (5xx), one of
     /// thousands a large file is asked in. It is not the Hub's rate limit:
@@ -220,6 +225,9 @@ pub(crate) struct NativeDownload<'a> {
     /// The file's SHA-256, as the download was resolved with it: every byte
     /// is checked against it.
     pub sha256: String,
+    /// Asked just before the verified part is renamed over a file already
+    /// at `dest`; a refusal keeps the part.
+    pub replace_guard: Option<super::ReplaceGuard>,
     /// Bearer token for private repositories.
     pub token: Option<&'a str>,
     /// Expected size from `HuggingFace` metadata, when known.
@@ -291,8 +299,7 @@ pub(crate) async fn download_gated(
     }
 
     if whole_and_verified(req, &part_path).await? {
-        std::fs::rename(&part_path, req.dest).map_err(|e| NativeError::io("rename", &e))?;
-        return Ok(());
+        return put_in_place(req, &part_path).await;
     }
 
     let mut carry = Carry {
@@ -380,9 +387,18 @@ pub(crate) async fn download_gated(
 
     verify(&part_path, req.expected_size, &req.sha256, &outcome.actual)?;
 
-    std::fs::rename(&part_path, req.dest).map_err(|e| NativeError::io("rename", &e))?;
+    put_in_place(req, &part_path).await
+}
 
-    Ok(())
+/// Rename the verified part over `req.dest`, after asking the replace guard
+/// when a file is there already. A refusal leaves the part where it is.
+async fn put_in_place(req: &NativeDownload<'_>, part_path: &Path) -> Result<(), NativeError> {
+    if req.dest.exists() {
+        super::may_replace(req.replace_guard.as_ref(), req.dest)
+            .await
+            .map_err(NativeError::InUse)?;
+    }
+    std::fs::rename(part_path, req.dest).map_err(|e| NativeError::io("rename", &e))
 }
 
 /// Whether the part at `part_path` holds the whole file, verified: as long

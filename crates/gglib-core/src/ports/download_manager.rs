@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 use crate::download::{DownloadError, DownloadId, QueueSnapshot};
 use crate::hub_limit::HubGate;
+use crate::ports::ServedFilesPort;
 
 /// The connections a file is fetched over by the daemon and the CLI.
 ///
@@ -150,6 +151,14 @@ pub trait DownloadManagerPort: Send + Sync {
         quantization: String,
         model_id: i64,
     ) -> Result<DownloadId, DownloadError>;
+
+    /// Hand over what tells whether a model being served uses a file, which
+    /// a download asks before it replaces one. Once, where the runtime that
+    /// serves models is built; until then nothing is served. A manager that
+    /// replaces no file ignores it.
+    fn bind_served_files(&self, served: Arc<dyn ServedFilesPort>) {
+        let _ = served;
+    }
 
     /// Get a snapshot of the current queue state.
     ///

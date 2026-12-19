@@ -45,7 +45,7 @@ use gglib_core::download::{
 use gglib_core::events::AppEvent;
 use gglib_core::ports::{
     AppEventEmitter, DownloadManagerConfig, DownloadManagerPort, GgufParserPort, HfClientPort,
-    ModelRegistrarPort, QuantizationResolver,
+    ModelRegistrarPort, QuantizationResolver, ServedFilesPort,
 };
 
 use crate::cached_hub::CachedHub;
@@ -302,6 +302,10 @@ pub struct DownloadManagerImpl {
     /// The models directory of each download that has started, kept from
     /// file to file until the download ends. See `paths.rs`.
     directories: std::sync::Mutex<HashMap<DownloadId, std::path::PathBuf>>,
+    /// What says whether a model being served uses a file, once it is
+    /// handed over ([`DownloadManagerPort::bind_served_files`]); until then
+    /// nothing is served.
+    served: std::sync::OnceLock<Arc<dyn ServedFilesPort>>,
 }
 
 impl DownloadManagerImpl {
@@ -336,6 +340,7 @@ impl DownloadManagerImpl {
             prev_is_drained: Mutex::new(true), // Start in drained state
             meters: std::sync::Mutex::new(HashMap::new()),
             directories: std::sync::Mutex::new(HashMap::new()),
+            served: std::sync::OnceLock::new(),
         }
     }
 
@@ -448,6 +453,7 @@ impl DownloadManagerImpl {
         let deps = WorkerDeps {
             config: self.config.clone(),
             hub: Arc::clone(&self.hf_client),
+            served: self.served.get().cloned(),
         };
         worker::run_job(job, &deps).await
     }
@@ -957,6 +963,11 @@ impl DownloadManagerPort for DownloadManagerImpl {
             .await?;
         self.ensure_runner();
         Ok(id)
+    }
+
+    /// Kept once; a second hand-over is ignored.
+    fn bind_served_files(&self, served: Arc<dyn ServedFilesPort>) {
+        let _ = self.served.set(served);
     }
 
     async fn get_queue_snapshot(&self) -> Result<QueueSnapshot, DownloadError> {

@@ -9,7 +9,9 @@ mod progress;
 mod ranges;
 mod source;
 
-use std::path::Path;
+use std::future::Future;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
 
 use reqwest::Client;
@@ -32,6 +34,21 @@ pub use progress::{FileProgress, NoticeCallback, ProgressCallback, RawCallback, 
 fn http_client() -> &'static Client {
     static CLIENT: OnceLock<Client> = OnceLock::new();
     CLIENT.get_or_init(native::build_client)
+}
+
+/// Asked before a file already at a destination is replaced, with its path:
+/// `Err` holds the sentence the replacement is refused with, as when a model
+/// being served uses the file.
+pub(crate) type ReplaceGuard =
+    Arc<dyn Fn(PathBuf) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send>> + Send + Sync>;
+
+/// Ask `guard`, when there is one, whether the file at `dest` may be
+/// replaced.
+pub(crate) async fn may_replace(guard: Option<&ReplaceGuard>, dest: &Path) -> Result<(), String> {
+    match guard {
+        Some(guard) => guard(dest.to_path_buf()).await,
+        None => Ok(()),
+    }
 }
 
 /// One file to fetch into a directory.
@@ -64,6 +81,9 @@ pub(crate) struct DownloadPlan<'a> {
     /// How many connections the native transport fetches a large file over
     /// at once (`ranges.rs`); one, or zero, fetches it over one.
     pub connections: usize,
+    /// Asked before a file of other bytes at the destination is fetched
+    /// again, and again just before the verified copy is renamed over it.
+    pub replace_guard: Option<ReplaceGuard>,
 }
 
 /// What became of a file a plan named.
@@ -85,8 +105,11 @@ pub(crate) enum Landed {
 /// `url`, the address the Hub the download was resolved on gives for it
 /// (`HfClientPort::file_url`), and a file of other bytes stays where it is
 /// until the verified copy is renamed over it ([`Landed::Fetched`]). The
-/// caller sees the file's count reach its size only here, once the file is
-/// in place.
+/// plan's replace guard is asked before such a file is fetched again, and
+/// again before the rename; a refusal at the rename leaves the verified
+/// part, which the next fetch puts in place with nothing asked of the Hub.
+/// The caller sees the file's count reach its size only here, once the file
+/// is in place.
 pub(crate) async fn download_file(
     plan: &DownloadPlan<'_>,
     url: &str,
@@ -96,6 +119,11 @@ pub(crate) async fn download_file(
     let landed = if on_disk_already(plan, &dest).await? {
         Landed::Adopted
     } else {
+        if dest.exists() {
+            may_replace(plan.replace_guard.as_ref(), &dest)
+                .await
+                .map_err(DownloadError::other)?;
+        }
         run_native(plan, &dest, url, &counter).await?;
         Landed::Fetched
     };
@@ -142,6 +170,7 @@ async fn run_native(
         url,
         dest,
         sha256: plan.sha256.to_owned(),
+        replace_guard: plan.replace_guard.clone(),
         token: plan.token,
         expected_size: known_size(Some(plan.size)),
         progress: Some(counter.raw_callback()),
@@ -196,6 +225,7 @@ fn to_download_error(e: NativeError) -> DownloadError {
             DownloadError::integrity_failed(format!("{expected} bytes"), format!("{actual} bytes"))
         }
         NativeError::Io { operation, message } => DownloadError::io(operation, message),
+        NativeError::InUse(why) => DownloadError::other(why),
         NativeError::TooManyRedirects(url) => {
             DownloadError::network(format!("too many redirects for {url}"))
         }

@@ -59,6 +59,7 @@ fn a_jobs_file_is_fetched_from_the_repository_it_comes_from() {
     let deps = WorkerDeps {
         config: DownloadManagerConfig::default(),
         hub: Arc::new(FakeHub::default()),
+        served: None,
     };
 
     let plan = plan_for(
@@ -100,6 +101,7 @@ fn a_jobs_file_is_fetched_over_the_managers_connections() {
             ..DownloadManagerConfig::default()
         },
         hub: Arc::new(FakeHub::default()),
+        served: None,
     };
 
     let plan = plan_for(
@@ -141,6 +143,7 @@ async fn a_cancel_is_answered_once_the_part_holds_what_arrived() {
     let deps = WorkerDeps {
         config: DownloadManagerConfig::default(),
         hub: Arc::new(FakeHub::default().served_at(&server.url())),
+        served: None,
     };
 
     let fetch = execute_download(&job, &deps);
@@ -214,6 +217,7 @@ async fn a_job_run_again_carries_on_from_the_part() {
     let deps = WorkerDeps {
         config: DownloadManagerConfig::default(),
         hub: Arc::new(FakeHub::default().served_at(&server.url())),
+        served: None,
     };
 
     tokio::time::timeout(Duration::from_secs(10), execute_download(&job, &deps))
@@ -262,6 +266,7 @@ async fn a_rate_limit_wait_is_shown_on_the_row_until_bytes_arrive() {
     let deps = WorkerDeps {
         config: DownloadManagerConfig::default(),
         hub: Arc::new(FakeHub::default().served_at(&server.resolve_url())),
+        served: None,
     };
     let waiting = gglib_core::hub_limit::waiting_sentence(Duration::from_secs(1));
     let shown = async {
@@ -330,6 +335,7 @@ async fn a_job_waits_on_the_managers_gate_before_asking() {
             ..DownloadManagerConfig::default()
         },
         hub: Arc::new(FakeHub::default().served_at(&server.resolve_url())),
+        served: None,
     };
     let cancel_once_shown = async {
         progress_rx

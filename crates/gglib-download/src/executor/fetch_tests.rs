@@ -38,6 +38,7 @@ fn plan<'a>(dir: &'a Path, size: u64, sha256: &'a str) -> (DownloadPlan<'a>, See
         cancel: None,
         gate: &GATE,
         connections: 1,
+        replace_guard: None,
     };
     (plan, seen)
 }
@@ -323,4 +324,103 @@ async fn a_plans_connections_reach_the_native_transport() {
 
     assert_eq!(std::fs::read(dir.path().join("model.gguf")).unwrap(), body);
     assert_eq!(pair.cdn_ranges(), [None]);
+}
+
+/// A guard that answers `refusals` in turn, `Some` refusing with its words,
+/// and then allows every replacement; it counts what it was asked.
+fn guard(refusals: Vec<Option<&'static str>>) -> (ReplaceGuard, Arc<Mutex<usize>>) {
+    let asked = Arc::new(Mutex::new(0));
+    let counted = Arc::clone(&asked);
+    let refusals = Arc::new(Mutex::new(refusals.into_iter()));
+    let guard: ReplaceGuard = Arc::new(move |_path| {
+        *counted.lock().unwrap() += 1;
+        let answer = refusals.lock().unwrap().next().flatten();
+        Box::pin(async move { answer.map_or(Ok(()), |why| Err(why.to_owned())) })
+    });
+    (guard, asked)
+}
+
+/// A file of other bytes a model being served uses is not fetched again:
+/// the refusal comes before any request, in the guard's words, and the file
+/// stays as it is.
+#[tokio::test]
+async fn a_replacement_the_guard_refuses_is_not_fetched() {
+    let body = body_of(4096);
+    let sha256 = sha256_of(&body);
+    let server = TestServer::start(vec![Reply::File {
+        body: body.clone(),
+        etag: None,
+    }])
+    .await;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("model.gguf");
+    let old = other_bytes(4096);
+    std::fs::write(&dest, &old).unwrap();
+    let (mut plan, _) = plan(dir.path(), 4096, &sha256);
+    let in_use = "model.gguf is used by model 'Zeta', which is being served on port 9000. Stop \
+                  its server first.";
+    let (refusing, asked) = guard(vec![Some(in_use)]);
+    plan.replace_guard = Some(refusing);
+
+    let refused = download_file(&plan, &server.url()).await;
+
+    assert!(
+        matches!(&refused, Err(e) if e.to_string() == in_use),
+        "{refused:?}"
+    );
+    assert_eq!(server.request_count(), 0, "nothing is fetched");
+    assert_eq!(*asked.lock().unwrap(), 1);
+    assert_eq!(std::fs::read(&dest).unwrap(), old);
+}
+
+/// A model started while the replacement was fetched refuses it at the
+/// rename: the old file stays and the verified part with it, and the next
+/// fetch, the model stopped, only renames it, asking nothing of the Hub.
+#[tokio::test]
+async fn a_replacement_refused_at_the_rename_keeps_its_verified_part() {
+    let body = body_of(4096);
+    let sha256 = sha256_of(&body);
+    let server = TestServer::start(vec![Reply::File {
+        body: body.clone(),
+        etag: None,
+    }])
+    .await;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("model.gguf");
+    let old = other_bytes(4096);
+    std::fs::write(&dest, &old).unwrap();
+    let (mut plan, _) = plan(dir.path(), 4096, &sha256);
+    let (refusing, asked) = guard(vec![None, Some("served now")]);
+    plan.replace_guard = Some(refusing);
+
+    let refused = download_file(&plan, &server.url()).await;
+
+    assert!(
+        matches!(&refused, Err(e) if e.to_string() == "served now"),
+        "{refused:?}"
+    );
+    assert_eq!(
+        *asked.lock().unwrap(),
+        2,
+        "before the fetch and at the rename"
+    );
+    assert_eq!(std::fs::read(&dest).unwrap(), old, "the old file stays");
+    let part = dir
+        .path()
+        .join(format!("model.gguf.{}.part", &sha256[..16]));
+    assert_eq!(
+        std::fs::read(&part).unwrap(),
+        body,
+        "the verified part stays"
+    );
+    assert_eq!(server.request_count(), 1);
+
+    let landed = download_file(&plan, &server.url())
+        .await
+        .expect("the part is put in place");
+
+    assert_eq!(landed, Landed::Fetched);
+    assert_eq!(std::fs::read(&dest).unwrap(), body);
+    assert_eq!(server.request_count(), 1, "nothing more is asked");
+    assert_eq!(left(dir.path()), ["model.gguf"]);
 }

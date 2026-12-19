@@ -18,9 +18,11 @@ use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
 use gglib_core::download::{DownloadError, DownloadId};
-use gglib_core::ports::{DownloadManagerConfig, HfClientPort, ResolvedFile};
+use gglib_core::ports::{
+    DownloadManagerConfig, HfClientPort, ResolvedFile, ServedFilesPort, served_refusal,
+};
 
-use crate::executor::{DownloadPlan, FileProgress, download_file};
+use crate::executor::{DownloadPlan, FileProgress, ReplaceGuard, download_file};
 
 use super::paths::DownloadDestination;
 
@@ -36,6 +38,9 @@ pub(crate) struct WorkerDeps {
     /// The Hub the download was resolved on, which says where each of its
     /// files is fetched from ([`HfClientPort::file_url`]).
     pub hub: Arc<dyn HfClientPort>,
+    /// What says whether a model being served uses a file, when the manager
+    /// has been handed it: a file one uses is not replaced.
+    pub served: Option<Arc<dyn ServedFilesPort>>,
 }
 
 /// A download job to be executed by the worker.
@@ -193,8 +198,9 @@ async fn execute_download(job: &DownloadJob, deps: &WorkerDeps) -> Result<(), Do
 /// The plan that fetches `file` of `job`: from the repository the file
 /// comes from, which is the download's own or an image model's companion's,
 /// at the commit it was resolved at, into the job's destination, checked
-/// against its SHA-256. The Hub's rate limit is kept in the manager's gate,
-/// the one its Hub client keeps.
+/// against its SHA-256. A file of other bytes there is replaced only while
+/// no model being served uses it ([`replace_guard`]). The Hub's rate limit
+/// is kept in the manager's gate, the one its Hub client keeps.
 pub(super) fn plan_for<'a>(
     job: &'a DownloadJob,
     file: &'a str,
@@ -215,7 +221,26 @@ pub(super) fn plan_for<'a>(
         cancel: Some(job.cancel.clone()),
         gate: &deps.config.hub_gate,
         connections: deps.config.download_connections,
+        replace_guard: deps.served.clone().map(replace_guard),
     }
+}
+
+/// The guard a replacement asks `served`: a file a model being served uses
+/// is refused, in the words [`served_refusal`] gives.
+fn replace_guard(served: Arc<dyn ServedFilesPort>) -> ReplaceGuard {
+    Arc::new(move |path: PathBuf| {
+        let served = Arc::clone(&served);
+        Box::pin(async move {
+            let Some(model) = served.served_model_using(&path).await else {
+                return Ok(());
+            };
+            let file = path.file_name().map_or_else(
+                || path.display().to_string(),
+                |n| n.to_string_lossy().into_owned(),
+            );
+            Err(served_refusal(&file, &model))
+        })
+    })
 }
 
 #[cfg(test)]

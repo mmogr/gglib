@@ -192,6 +192,12 @@ pub async fn build_service_graph(params: ServiceGraphParams) -> anyhow::Result<A
     ));
     let runtime: Arc<dyn ModelRuntimePort> =
         Arc::new(RuntimePortImpl::new(Arc::clone(&process_manager)));
+    // A download asks the runtime what is served before it replaces a file.
+    downloads.bind_served_files(Arc::new(crate::served_files::ServedFiles {
+        runtime: Arc::clone(&runtime),
+        models: model_repo.clone(),
+        model_files: repos.model_files.clone(),
+    }));
     let images: Arc<dyn ImageGenerationPort> = Arc::new(SdImageDriver::new(
         Arc::clone(&catalog),
         repos.settings.clone(),

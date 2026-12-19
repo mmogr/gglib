@@ -39,6 +39,7 @@ pub(crate) mod remote_gateway;
 pub(crate) mod residency_observer;
 pub(crate) mod retry_observer;
 pub(crate) mod runs;
+pub(crate) mod served_files;
 pub(crate) mod server_health;
 #[cfg(any(test, feature = "test-utils"))]
 mod settings_fixture;
@@ -121,6 +122,7 @@ pub use retry_observer::RetryObserver;
 pub use runs::{
     Created, RunEvent, RunEvents, RunScope, RunsError, RunsPort, THINKING_EVENT, thinking_data,
 };
+pub use served_files::{ServedFilesPort, ServedModel, served_refusal};
 pub use server_health::ServerHealthStatus;
 #[cfg(any(test, feature = "test-utils"))]
 pub use settings_fixture::InMemorySettings;

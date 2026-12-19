@@ -63,6 +63,16 @@ pub fn files_on_disk(model: &Model, records: &[ModelFile]) -> Vec<FileOnDisk> {
     files
 }
 
+/// Whether `model`, whose records are `records`, uses the file at `path`
+/// ([`files_on_disk`]), the two compared as they resolve.
+#[must_use]
+pub fn uses_file(model: &Model, records: &[ModelFile], path: &std::path::Path) -> bool {
+    let wanted = resolved_or_literal(path);
+    files_on_disk(model, records)
+        .iter()
+        .any(|file| file.resolved == wanted)
+}
+
 #[cfg(test)]
 #[path = "model_files_on_disk_tests.rs"]
 mod tests;
