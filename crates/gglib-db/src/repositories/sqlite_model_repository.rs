@@ -630,6 +630,28 @@ mod tests {
         assert_eq!(kept.model_key, "hf:owner/zeta-GGUF#old");
     }
 
+    /// A model added from disk has no repository, so a download that lands
+    /// on the same file does not take its row: they stay two models.
+    #[tokio::test]
+    async fn a_model_added_from_disk_at_that_path_is_not_taken_over() {
+        let repo = repo().await;
+        let path = "/models/owner_zeta-GGUF/zeta-Q8_0.gguf";
+        let mut from_disk = make_model("From disk");
+        from_disk.file_path = PathBuf::from(path);
+        let added = repo.insert(&from_disk).await.unwrap();
+
+        let landed = repo
+            .insert(&downloaded_at("Zeta", "Q8_0", path))
+            .await
+            .unwrap();
+
+        assert_ne!(landed.id, added.id);
+        let kept = repo.get_by_id(added.id).await.unwrap();
+        assert_eq!(kept.hf_repo_id, None);
+        assert_eq!(kept.model_key, added.model_key);
+        assert_eq!(repo.list().await.unwrap().len(), 2);
+    }
+
     /// A row with a repository and no label, or an empty one, is refused by
     /// the schema: the label is how a Hub model is found again.
     #[tokio::test]
