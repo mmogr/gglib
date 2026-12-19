@@ -157,17 +157,17 @@ impl QuantizationResolver for HfQuantizationResolver {
         let weights = group
             .weights
             .into_iter()
-            .map(|file| ResolvedFile::with_size_and_oid(file.path, file.size, file.oid));
+            .map(|file| ResolvedFile::with_size_and_oid(file.path, file.size, file.sha256));
         let projector = group
             .projector
-            .map(|file| ResolvedFile::projector(file.path, file.size, file.oid));
+            .map(|file| ResolvedFile::projector(file.path, file.size, file.sha256));
         let companions = companions.into_iter().map(|companion| {
             ResolvedFile::companion(
                 companion.role,
                 companion.repo,
                 companion.file.path,
                 companion.file.size,
-                companion.file.oid,
+                companion.file.sha256,
             )
         });
 

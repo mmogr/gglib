@@ -7,6 +7,7 @@
 use crate::error::{HfError, HfResult};
 use crate::limit::HubLimits;
 use crate::models::HfConfig;
+use crate::url::repo_named_by;
 use async_trait::async_trait;
 use serde::de::DeserializeOwned;
 use std::time::Duration;
@@ -179,7 +180,7 @@ impl ReqwestBackend {
 
                     // 404 is a special case
                     if status.as_u16() == 404 {
-                        if let Some(model_id) = extract_model_id_from_path(url.path()) {
+                        if let Some(model_id) = repo_named_by(url.as_str()) {
                             return Err(HfError::ModelNotFound { model_id });
                         }
                     }
@@ -205,18 +206,6 @@ impl ReqwestBackend {
             message: "Unknown error during fetch".to_string(),
         }))
     }
-}
-
-/// Try to extract a model ID from an API path.
-fn extract_model_id_from_path(path: &str) -> Option<String> {
-    let path = path.trim_start_matches('/');
-    if let Some(rest) = path.strip_prefix("api/models/") {
-        let parts: Vec<&str> = rest.splitn(3, '/').collect();
-        if parts.len() >= 2 {
-            return Some(format!("{}/{}", parts[0], parts[1]));
-        }
-    }
-    None
 }
 
 #[async_trait]
@@ -347,6 +336,8 @@ pub(crate) mod testing {
     /// A fake HTTP backend that returns canned responses.
     pub(crate) struct FakeBackend {
         responses: Arc<Mutex<HashMap<String, CannedResponse>>>,
+        /// The status a JSON request of a URL containing the key fails with.
+        statuses: HashMap<String, u16>,
         default_response: Option<CannedResponse>,
         bodies: HashMap<String, Vec<u8>>,
         asked: Mutex<Vec<Asked>>,
@@ -359,11 +350,19 @@ pub(crate) mod testing {
         pub(crate) fn new() -> Self {
             Self {
                 responses: Arc::new(Mutex::new(HashMap::new())),
+                statuses: HashMap::new(),
                 default_response: None,
                 bodies: HashMap::new(),
                 asked: Mutex::new(Vec::new()),
                 got: Mutex::new(Vec::new()),
             }
+        }
+
+        /// Fail a JSON request of a URL containing `url_contains` with
+        /// `status`, as the Hub refuses one.
+        pub(crate) fn with_status(mut self, url_contains: &str, status: u16) -> Self {
+            self.statuses.insert(url_contains.to_string(), status);
+            self
         }
 
         /// Serve `body` to a ranged read of a URL containing `url_contains`.
@@ -421,6 +420,16 @@ pub(crate) mod testing {
     impl HttpBackend for FakeBackend {
         async fn get_json<T: DeserializeOwned + Send>(&self, url: &Url) -> HfResult<T> {
             self.got.lock().unwrap().push(url.to_string());
+            if let Some((_, status)) = self
+                .statuses
+                .iter()
+                .find(|(pattern, _)| url.as_str().contains(pattern.as_str()))
+            {
+                return Err(HfError::ApiRequestFailed {
+                    status: *status,
+                    url: url.to_string(),
+                });
+            }
             let response =
                 self.find_response(url.as_str())
                     .ok_or_else(|| HfError::ApiRequestFailed {
@@ -483,27 +492,6 @@ pub(crate) mod testing {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_extract_model_id_from_path() {
-        assert_eq!(
-            extract_model_id_from_path("/api/models/TheBloke/Llama-2-7B-GGUF"),
-            Some("TheBloke/Llama-2-7B-GGUF".to_string())
-        );
-
-        assert_eq!(
-            extract_model_id_from_path("/api/models/TheBloke/Llama-2-7B-GGUF/tree/main"),
-            Some("TheBloke/Llama-2-7B-GGUF".to_string())
-        );
-
-        assert_eq!(
-            extract_model_id_from_path("api/models/Org/Model"),
-            Some("Org/Model".to_string())
-        );
-
-        assert_eq!(extract_model_id_from_path("/api/models/"), None);
-        assert_eq!(extract_model_id_from_path("/other/path"), None);
-    }
 
     #[test]
     fn test_reqwest_backend_creation() {

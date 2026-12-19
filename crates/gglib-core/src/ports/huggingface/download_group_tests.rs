@@ -35,7 +35,7 @@ async fn the_group_is_the_weights_then_the_largest_projector() {
         ]
     );
     let projector = group.projector.expect("the largest projector");
-    assert_eq!(projector.oid.as_deref(), Some("pb"));
+    assert_eq!(projector.sha256.as_deref(), Some("pb"));
 }
 
 /// A file named as a projector whose head says weights is not fetched as

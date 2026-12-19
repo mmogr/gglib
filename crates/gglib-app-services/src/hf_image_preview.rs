@@ -73,8 +73,7 @@ pub(crate) async fn image_look(
     let first = HfFileInfo {
         path: path.clone(),
         size: quant.total_size,
-        is_gguf: true,
-        oid: None,
+        sha256: None,
     };
     let Some(family) = image_family_of(client, parser, model_id, &first).await? else {
         return Ok(none);

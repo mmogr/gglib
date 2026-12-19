@@ -85,6 +85,10 @@ impl HfClientPort for FakeHub {
         })
     }
 
+    async fn snapshot(&self, model_id: &str) -> HfPortResult<RepoSnapshot> {
+        self.asked(model_id).cloned()
+    }
+
     async fn list_quantizations(&self, model_id: &str) -> HfPortResult<Vec<HfQuantInfo>> {
         Ok(self.asked(model_id)?.variants())
     }
@@ -95,7 +99,11 @@ impl HfClientPort for FakeHub {
             .asked(model_id)?
             .files
             .iter()
-            .filter(|file| file.is_gguf)
+            .filter(|file| {
+                std::path::Path::new(&file.path)
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("gguf"))
+            })
             .cloned()
             .collect())
     }

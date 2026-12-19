@@ -11,10 +11,9 @@ use crate::models::HfFileEntry;
 /// The port's view of a repository file, with its OID.
 pub(crate) fn to_file_info(entry: HfFileEntry) -> HfFileInfo {
     HfFileInfo {
-        is_gguf: entry.is_gguf(),
         path: entry.path,
         size: entry.size,
-        oid: entry.oid,
+        sha256: entry.oid,
     }
 }
 

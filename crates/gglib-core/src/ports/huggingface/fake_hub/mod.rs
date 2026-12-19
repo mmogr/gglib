@@ -61,16 +61,24 @@ pub struct FakeHub {
     pub quantizations_asked: Mutex<Vec<String>>,
 }
 
-/// A file of a repository with `oid` as its digest.
+/// A file of a repository with `sha256` as its digest.
 #[must_use]
-pub fn hub_file(path: &str, size: u64, oid: &str) -> HfFileInfo {
+pub fn hub_file(path: &str, size: u64, sha256: &str) -> HfFileInfo {
     HfFileInfo {
         path: path.to_owned(),
         size,
-        is_gguf: std::path::Path::new(path)
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("gguf")),
-        oid: Some(oid.to_owned()),
+        sha256: Some(sha256.to_owned()),
+    }
+}
+
+/// A file of a repository the Hub gives no SHA-256 for, as one kept
+/// outside LFS.
+#[must_use]
+pub fn undigested_file(path: &str, size: u64) -> HfFileInfo {
+    HfFileInfo {
+        path: path.to_owned(),
+        size,
+        sha256: None,
     }
 }
 

@@ -217,8 +217,7 @@ async fn a_file_is_looked_up_by_posting_its_path() {
 
     assert_eq!(file.path, VAE_PATH);
     assert_eq!(file.size, 675_509_688);
-    assert_eq!(file.oid.as_deref(), Some("the lfs sha256"));
-    assert!(!file.is_gguf);
+    assert_eq!(file.sha256.as_deref(), Some("the lfs sha256"));
     let request = served.join().unwrap();
     assert!(
         request

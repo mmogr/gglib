@@ -46,7 +46,7 @@ fn a_variants_files_come_in_shard_order_with_their_digests() {
 
     let found: Vec<(&str, Option<&str>)> = files
         .iter()
-        .map(|f| (f.path.as_str(), f.oid.as_deref()))
+        .map(|f| (f.path.as_str(), f.sha256.as_deref()))
         .collect();
     assert_eq!(
         found,

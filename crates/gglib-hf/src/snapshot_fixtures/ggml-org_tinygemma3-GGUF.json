@@ -1,0 +1,55 @@
+{
+  "id": "ggml-org/tinygemma3-GGUF",
+  "sha": "c287502cd9e278dac8eed805c112cce5d0081e0b",
+  "tags": [
+    "gguf",
+    "base_model:ngxson/tinygemma3_cifar",
+    "base_model:quantized:ngxson/tinygemma3_cifar",
+    "license:wtfpl",
+    "endpoints_compatible",
+    "region:us",
+    "conversational"
+  ],
+  "gguf": {
+    "total": 38289536,
+    "architecture": "gemma3",
+    "context_length": 131072
+  },
+  "siblings": [
+    {
+      "rfilename": "README.md",
+      "blobId": "4ea41b5ebcff86e7b18a19c0460ea1fe5a5c1d49",
+      "size": 203
+    },
+    {
+      "rfilename": "mmproj-tinygemma3.gguf",
+      "blobId": "8c42df88bf10fe7e17afaeb49bdce78e390c2d7e",
+      "size": 1039072,
+      "lfs": {
+        "sha256": "93c2ba8c34574dd8f2dfda64931fc20943de2f941bfe03e6e9eca68951b80604",
+        "size": 1039072,
+        "pointerSize": 132
+      }
+    },
+    {
+      "rfilename": "test/0_cat.png",
+      "blobId": "11e816592111aacee73a6eb1d09e29ea37372435",
+      "size": 3187
+    },
+    {
+      "rfilename": "test/1_ship.png",
+      "blobId": "6992f6ec9a6c07385fc69f921bb679a8148fab62",
+      "size": 2773
+    },
+    {
+      "rfilename": "tinygemma3-Q8_0.gguf",
+      "blobId": "860baf063eb93d39f86cf0fc611ef9a49760354f",
+      "size": 47227552,
+      "lfs": {
+        "sha256": "7566ae7219c93ea2ecc692a931ee122d30c55261d0e2c3347acb8b939d2e9abd",
+        "size": 47227552,
+        "pointerSize": 133
+      }
+    }
+  ]
+}

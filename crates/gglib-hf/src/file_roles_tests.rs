@@ -151,6 +151,5 @@ fn the_port_view_keeps_path_size_and_oid() {
 
     assert_eq!(info.path, "mmproj-F16.gguf");
     assert_eq!(info.size, 900);
-    assert_eq!(info.oid.as_deref(), Some("abc"));
-    assert!(info.is_gguf);
+    assert_eq!(info.sha256.as_deref(), Some("abc"));
 }

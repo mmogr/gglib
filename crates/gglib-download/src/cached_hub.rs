@@ -1,12 +1,14 @@
-//! The Hub as one download's choice reads it: each listing asked once, and
-//! each file's first bytes read once, a longer read continuing where the
-//! last one ended.
+//! The Hub as one download's choice reads it: each repository's snapshot
+//! asked once, and each file's first bytes read once, a longer read
+//! continuing where the last one ended.
 //!
-//! Choosing a variant reads a head of each one walked, a whole header of
-//! one that fits, and the heads again to find the repository's projector;
-//! resolving the choice lists the repository again. [`CachedHub`] stands
-//! between those reads and the Hub for as long as one download is chosen
-//! and resolved, so every byte is fetched once.
+//! Choosing a variant reads the repository's snapshot, a head of each
+//! variant walked, a whole header of one that fits, and the heads again to
+//! find the repository's projector; resolving the choice reads the snapshot
+//! again, and an image model's companions read their own repositories'.
+//! [`CachedHub`] stands between those reads and the Hub for as long as one
+//! download is chosen and resolved, so each repository is asked for once and
+//! each byte of a head is fetched once.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -14,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use gglib_core::ports::huggingface::{
     HfClientPort, HfFileInfo, HfPortResult, HfQuantInfo, HfRepoInfo, HfSearchOptions,
-    HfSearchResult,
+    HfSearchResult, RepoSnapshot,
 };
 
 /// What has been read of one file: its first bytes, and whether they are
@@ -28,8 +30,7 @@ struct Read {
 /// A Hub client that keeps what it has read. See the module docs.
 pub(crate) struct CachedHub {
     inner: Arc<dyn HfClientPort>,
-    variants: Mutex<HashMap<String, Vec<HfQuantInfo>>>,
-    files: Mutex<HashMap<String, Vec<HfFileInfo>>>,
+    snapshots: Mutex<HashMap<String, RepoSnapshot>>,
     heads: Mutex<HashMap<(String, String), Read>>,
 }
 
@@ -38,27 +39,10 @@ impl CachedHub {
     pub(crate) fn new(inner: Arc<dyn HfClientPort>) -> Self {
         Self {
             inner,
-            variants: Mutex::new(HashMap::new()),
-            files: Mutex::new(HashMap::new()),
+            snapshots: Mutex::new(HashMap::new()),
             heads: Mutex::new(HashMap::new()),
         }
     }
-}
-
-/// The value `cache` holds for `key`, else what `fetch` answers, kept.
-async fn kept<T: Clone>(
-    cache: &Mutex<HashMap<String, T>>,
-    key: &str,
-    fetch: impl Future<Output = HfPortResult<T>>,
-) -> HfPortResult<T> {
-    if let Some(held) = cache.lock().ok().and_then(|held| held.get(key).cloned()) {
-        return Ok(held);
-    }
-    let fetched = fetch.await?;
-    if let Ok(mut held) = cache.lock() {
-        held.insert(key.to_owned(), fetched.clone());
-    }
-    Ok(fetched)
 }
 
 #[async_trait]
@@ -67,17 +51,30 @@ impl HfClientPort for CachedHub {
         self.inner.search(options).await
     }
 
+    /// The snapshot held for `model_id`, else the one `inner` answers,
+    /// kept.
+    async fn snapshot(&self, model_id: &str) -> HfPortResult<RepoSnapshot> {
+        let held = self
+            .snapshots
+            .lock()
+            .ok()
+            .and_then(|held| held.get(model_id).cloned());
+        if let Some(held) = held {
+            return Ok(held);
+        }
+        let fetched = self.inner.snapshot(model_id).await?;
+        if let Ok(mut held) = self.snapshots.lock() {
+            held.insert(model_id.to_owned(), fetched.clone());
+        }
+        Ok(fetched)
+    }
+
     async fn list_quantizations(&self, model_id: &str) -> HfPortResult<Vec<HfQuantInfo>> {
-        kept(
-            &self.variants,
-            model_id,
-            self.inner.list_quantizations(model_id),
-        )
-        .await
+        Ok(self.snapshot(model_id).await?.variants())
     }
 
     async fn list_gguf_files(&self, model_id: &str) -> HfPortResult<Vec<HfFileInfo>> {
-        kept(&self.files, model_id, self.inner.list_gguf_files(model_id)).await
+        Ok(self.snapshot(model_id).await?.files)
     }
 
     async fn get_quantization_files(
@@ -85,17 +82,15 @@ impl HfClientPort for CachedHub {
         model_id: &str,
         quantization: &str,
     ) -> HfPortResult<Vec<HfFileInfo>> {
-        self.inner
-            .get_quantization_files(model_id, quantization)
-            .await
+        self.snapshot(model_id).await?.variant_files(quantization)
     }
 
     async fn get_commit_sha(&self, model_id: &str) -> HfPortResult<String> {
-        self.inner.get_commit_sha(model_id).await
+        Ok(self.snapshot(model_id).await?.commit)
     }
 
     async fn get_model_info(&self, model_id: &str) -> HfPortResult<HfRepoInfo> {
-        self.inner.get_model_info(model_id).await
+        Ok(self.snapshot(model_id).await?.info)
     }
 
     /// The first `max_bytes` of the file, from what is held when it covers
@@ -132,7 +127,7 @@ impl HfClientPort for CachedHub {
     }
 
     async fn file_at(&self, model_id: &str, path: &str) -> HfPortResult<Option<HfFileInfo>> {
-        self.inner.file_at(model_id, path).await
+        Ok(self.snapshot(model_id).await?.file(path).cloned())
     }
 
     async fn fetch_generation_config(&self, model_id: &str) -> HfPortResult<Option<String>> {

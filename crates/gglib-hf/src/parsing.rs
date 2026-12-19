@@ -7,8 +7,8 @@ use crate::error::{HfError, HfResult};
 use crate::kind::keeps;
 use crate::models::{HfEntryType, HfFileEntry};
 use gglib_core::ports::huggingface::{
-    HfModelKind, HfQuantInfo, HfRepoInfo, largest_weights, match_variant, names_contradict,
-    sized_parameters_b, variants_of,
+    HfFileInfo, HfModelKind, HfQuantInfo, HfRepoInfo, RepoSnapshot, largest_weights, match_variant,
+    names_contradict, sized_parameters_b, variants_of,
 };
 use gglib_core::repo_short_name;
 use serde_json::Value;
@@ -27,6 +27,56 @@ use serde_json::Value;
 /// not hold is absent from the summary.
 pub(crate) fn repo_info_from_json(json: &Value) -> Option<HfRepoInfo> {
     listed_repo_info(json, None)
+}
+
+/// What a repository holds, read from its model-info answer asked with
+/// `blobs=true`: the commit it names (`sha`), its summary
+/// ([`repo_info_from_json`]) and every file its `siblings` name, each with
+/// its `size` and SHA-256.
+///
+/// A file's SHA-256 is its `lfs.sha256` when that is 64 hex characters;
+/// any other file has none, a file kept outside LFS among them.
+///
+/// # Errors
+///
+/// [`HfError::InvalidResponse`] when the answer names no ID, or no commit
+/// as a non-empty string: no branch name stands in for the commit.
+pub(crate) fn snapshot_from_json(json: &Value) -> HfResult<RepoSnapshot> {
+    let info = repo_info_from_json(json).ok_or_else(|| HfError::InvalidResponse {
+        message: "the model info names no id".to_owned(),
+    })?;
+    let commit = json
+        .get("sha")
+        .and_then(Value::as_str)
+        .filter(|sha| !sha.is_empty())
+        .ok_or_else(|| HfError::InvalidResponse {
+            message: format!("the model info for {} names no commit sha", info.model_id),
+        })?
+        .to_owned();
+    let files = json
+        .get("siblings")
+        .and_then(Value::as_array)
+        .map(|siblings| siblings.iter().filter_map(sibling_file).collect())
+        .unwrap_or_default();
+    Ok(RepoSnapshot {
+        commit,
+        info,
+        files,
+    })
+}
+
+/// One of a model-info answer's `siblings` as a file, `None` for one that
+/// names no path.
+fn sibling_file(sibling: &Value) -> Option<HfFileInfo> {
+    let path = sibling.get("rfilename").and_then(Value::as_str)?;
+    let sha256 = at(sibling, &["lfs", "sha256"])
+        .and_then(Value::as_str)
+        .filter(|digest| digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()));
+    Some(HfFileInfo {
+        path: path.to_owned(),
+        size: sibling.get("size").and_then(Value::as_u64).unwrap_or(0),
+        sha256: sha256.map(str::to_owned),
+    })
 }
 
 /// [`repo_info_from_json`], for a repository whose files were sized as
@@ -263,6 +313,10 @@ pub(crate) mod summary_tests;
 #[cfg(test)]
 #[path = "variants_tests.rs"]
 mod variants_tests;
+
+#[cfg(test)]
+#[path = "snapshot_tests.rs"]
+mod snapshot_tests;
 
 #[cfg(test)]
 mod tests {

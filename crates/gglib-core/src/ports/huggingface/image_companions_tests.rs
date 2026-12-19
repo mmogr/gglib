@@ -70,10 +70,7 @@ fn listed(family: ImageFamily) -> Vec<(String, HfFileInfo)> {
         .components
         .iter()
         .map(|spec| {
-            let mut file = hub_file(spec.path, spec.size, &format!("oid-{}", spec.path));
-            file.is_gguf = Path::new(spec.path)
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("gguf"));
+            let file = hub_file(spec.path, spec.size, &format!("oid-{}", spec.path));
             (spec.repo.to_owned(), file)
         })
         .collect()
@@ -133,7 +130,7 @@ async fn a_flux_head_brings_its_three_companions_from_their_own_repositories() {
         ]
     );
     assert_eq!(
-        companions[0].file.oid.as_deref(),
+        companions[0].file.sha256.as_deref(),
         Some("oid-ae.safetensors")
     );
 }

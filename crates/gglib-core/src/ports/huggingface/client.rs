@@ -1,6 +1,7 @@
 //! `HuggingFace` client port trait.
 
 use super::error::HfPortResult;
+use super::snapshot::RepoSnapshot;
 use super::types::{HfFileInfo, HfQuantInfo, HfRepoInfo, HfSearchOptions, HfSearchResult};
 use async_trait::async_trait;
 
@@ -39,6 +40,18 @@ pub fn hub_file_url(model_id: &str, path: &str, revision: &str) -> String {
 pub trait HfClientPort: Send + Sync {
     /// Search for GGUF models on `HuggingFace`.
     async fn search(&self, options: &HfSearchOptions) -> HfPortResult<HfSearchResult>;
+
+    /// What repository `model_id` holds now, in one request: its commit,
+    /// its summary, and every file in every folder with its size and
+    /// SHA-256.
+    ///
+    /// # Errors
+    ///
+    /// [`super::HfPortError::ModelNotFound`] for a repository the Hub does
+    /// not have, [`super::HfPortError::AuthRequired`] for one it will not
+    /// show without a token, the rate limit, and an answer that names no
+    /// commit as [`super::HfPortError::InvalidResponse`].
+    async fn snapshot(&self, model_id: &str) -> HfPortResult<RepoSnapshot>;
 
     /// List available quantizations for a model.
     ///

@@ -213,7 +213,7 @@ impl ModelVerificationService {
 
             // Find matching remote file by path
             if let Some(remote_file) = remote_files.iter().find(|f| f.path == local_file.file_path)
-                && let Some(ref remote_oid) = remote_file.oid
+                && let Some(ref remote_oid) = remote_file.sha256
                 && local_oid != remote_oid
             {
                 #[allow(clippy::cast_sign_loss)]

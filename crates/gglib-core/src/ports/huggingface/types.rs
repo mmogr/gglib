@@ -47,18 +47,17 @@ pub struct HfRepoInfo {
     pub file_paths: Vec<String>,
 }
 
-/// Information about a file in a `HuggingFace` repository.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// A file of a `HuggingFace` repository.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HfFileInfo {
-    /// Path relative to repository root
+    /// Its path from the repository's root, folders included.
     pub path: String,
-    /// File size in bytes
+    /// Its size in bytes.
     pub size: u64,
-    /// Whether this is a GGUF file
-    pub is_gguf: bool,
-    /// Git LFS OID (SHA256 hash from `HuggingFace` tree API)
+    /// The SHA-256 of its bytes, as 64 hex characters, when the Hub gives
+    /// one: a file kept in LFS has it, a file outside LFS does not.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub oid: Option<String>,
+    pub sha256: Option<String>,
 }
 
 /// One variant a repository publishes: a set of GGUF files that are shards

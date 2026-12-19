@@ -101,6 +101,27 @@ pub(crate) fn build_tree_url(config: &HfConfig, repo: &HfRepoRef, path: Option<&
     url
 }
 
+/// The URL a repository's snapshot is asked at: the model info endpoint
+/// with `blobs=true`, which gives each file's size and LFS SHA-256.
+pub(crate) fn build_snapshot_url(config: &HfConfig, repo: &HfRepoRef) -> Url {
+    let mut url = build_model_info_url(config, repo);
+    url.set_query(Some("blobs=true"));
+    url
+}
+
+/// The `owner/name` of the repository an address of the model API names
+/// (`.../api/models/{owner}/{name}/...`), without its query; `None` for an
+/// address outside it.
+pub(crate) fn repo_named_by(url: &str) -> Option<String> {
+    let path = Url::parse(url).map_or_else(
+        |_| url.split(['?', '#']).next().unwrap_or(url).to_owned(),
+        |url| url.path().to_owned(),
+    );
+    let (_, rest) = path.split_once("api/models/")?;
+    let mut parts = rest.split('/').filter(|part| !part.is_empty());
+    Some(format!("{}/{}", parts.next()?, parts.next()?))
+}
+
 /// Build a URL for the model info endpoint.
 pub(crate) fn build_model_info_url(config: &HfConfig, repo: &HfRepoRef) -> Url {
     let mut url = config.base_url.clone();
@@ -372,6 +393,50 @@ mod tests {
             url.as_str(),
             "https://huggingface.co/api/models/TheBloke/Llama-2-7B-GGUF/tree/main/Q4_K_M"
         );
+    }
+
+    /// A snapshot is the model info asked with `blobs=true`.
+    #[test]
+    fn a_snapshot_is_the_model_info_with_blobs() {
+        let repo = HfRepoRef::new("ggml-org", "tinygemma3-GGUF");
+
+        let url = build_snapshot_url(&default_config(), &repo);
+
+        assert_eq!(
+            url.as_str(),
+            "https://huggingface.co/api/models/ggml-org/tinygemma3-GGUF?blobs=true"
+        );
+    }
+
+    /// The repository an address names is its owner and name alone: no
+    /// query, no path past them, and none for an address outside the model
+    /// API.
+    #[test]
+    fn the_repository_an_address_names_has_no_query() {
+        for (url, named) in [
+            (
+                "https://huggingface.co/api/models/owner/name?blobs=true",
+                Some("owner/name"),
+            ),
+            (
+                "https://huggingface.co/api/models/TheBloke/Llama-2-7B-GGUF/tree/main",
+                Some("TheBloke/Llama-2-7B-GGUF"),
+            ),
+            (
+                "http://127.0.0.1:9/api/models/o/r?blobs=true#x",
+                Some("o/r"),
+            ),
+            ("/api/models/Org/Model", Some("Org/Model")),
+            ("api/models/Org/Model?blobs=true", Some("Org/Model")),
+            ("https://huggingface.co/api/models/", None),
+            (
+                "https://huggingface.co/api/models/only-owner?blobs=true",
+                None,
+            ),
+            ("https://huggingface.co/o/r/resolve/main/m.gguf", None),
+        ] {
+            assert_eq!(repo_named_by(url).as_deref(), named, "{url}");
+        }
     }
 
     #[test]
