@@ -135,10 +135,6 @@
     {
       "state": "unhealthy",
       "word": "Unhealthy"
-    },
-    {
-      "state": "unverifiable",
-      "word": "Unverifiable"
     }
   ],
   "file_health": [

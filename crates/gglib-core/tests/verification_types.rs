@@ -26,11 +26,9 @@ fn test_overall_health_variants() {
     // Test OverallHealth enum variants
     let healthy = OverallHealth::Healthy;
     let unhealthy = OverallHealth::Unhealthy;
-    let unverifiable = OverallHealth::Unverifiable;
 
     assert_eq!(format!("{healthy:?}"), "Healthy");
     assert_eq!(format!("{unhealthy:?}"), "Unhealthy");
-    assert_eq!(format!("{unverifiable:?}"), "Unverifiable");
 }
 
 #[test]

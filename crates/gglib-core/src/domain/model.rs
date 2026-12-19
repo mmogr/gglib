@@ -48,8 +48,8 @@ pub struct Model {
     /// Model architecture (e.g., "llama", "mistral", "falcon").
     pub architecture: Option<String>,
     /// The name the uploader gave this variant (`UD-Q4_K_XL`), when it came
-    /// from a download, or the one its owner set; `None` for a local import
-    /// and for a model added before labels were kept.
+    /// from a download, or the one its owner set; `None` for a local import.
+    /// A downloaded model is found on the Hub again by this label alone.
     #[serde(default)]
     pub variant_label: Option<String>,
     /// The type the header says the file was quantized to, when it says.
@@ -154,8 +154,8 @@ pub struct NewModel {
     /// Model architecture (e.g., "llama", "mistral", "falcon").
     pub architecture: Option<String>,
     /// The name the uploader gave this variant (`UD-Q4_K_XL`), when it came
-    /// from a download, or the one its owner set; `None` for a local import
-    /// and for a model added before labels were kept.
+    /// from a download, or the one its owner set; `None` for a local import.
+    /// A downloaded model is found on the Hub again by this label alone.
     #[serde(default)]
     pub variant_label: Option<String>,
     /// The type the header says the file was quantized to, when it says.
@@ -223,15 +223,6 @@ pub struct ModelComponent {
     pub path: PathBuf,
 }
 
-/// Why a model downloaded before its label was kept cannot be looked up on
-/// the Hub again, when no variant of its repository holds its file either.
-///
-/// Its label is the only name for the files it came as: its header's type
-/// does not tell a `UD-Q4_K_XL` download from a `Q4_K_M` one.
-pub const NO_HUB_LABEL: &str = "this model was added before gglib kept the name of the \
-    quantization it was downloaded as, so its files cannot be found on the Hub again; \
-    download it again to check, repair or upgrade it";
-
 impl Model {
     /// llama-server's own answer to "does this template call tools?", as the
     /// last launch observed it (`supports_tool_calls`, ADR 0007); `None`
@@ -251,7 +242,7 @@ impl Model {
     /// other name to cut a shared prefix from.
     ///
     /// For showing and naming only: a lookup on the Hub reads
-    /// [`Self::variant_label`] alone (see [`NO_HUB_LABEL`]).
+    /// [`Self::variant_label`] alone.
     #[must_use]
     pub fn quant_label(&self) -> Option<&str> {
         self.variant_label

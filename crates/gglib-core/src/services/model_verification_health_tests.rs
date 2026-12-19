@@ -1,6 +1,5 @@
 //! Tests for a file check's verdict: each mix of file healths gives one
-//! verdict, read in one word, and a model none of whose files has a hash
-//! is unverifiable, never healthy.
+//! verdict, read in one word.
 
 use super::tests::{WEIGHTS, fixture, row, sha256};
 use crate::domain::ModelFile;
@@ -29,11 +28,6 @@ fn every_file_matching_is_healthy() {
         verdict(&[ShardHealth::Healthy, ShardHealth::Healthy]),
         (OverallHealth::Healthy, "Healthy")
     );
-}
-
-#[test]
-fn no_file_is_unverifiable() {
-    assert_eq!(verdict(&[]), (OverallHealth::Unverifiable, "Unverifiable"));
 }
 
 #[test]

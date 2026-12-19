@@ -88,7 +88,6 @@ export const MODELS_DIR_WORDS: Readonly<Record<ModelsDirState, string>> = {
 export const VERDICT_WORDS: Readonly<Record<OverallHealth, string>> = {
   healthy: 'Healthy',
   unhealthy: 'Unhealthy',
-  unverifiable: 'Unverifiable',
 };
 
 /** One file's health after a file check, as `gglib model verify --per-shard` prints it. */

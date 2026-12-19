@@ -20,9 +20,9 @@ use super::model_update_check::{UpdateCheck, UpdateCheckError, update_check};
 use super::model_verification::{
     FilePlace, ModelVerificationService, OperationType, VerifiedFileKind,
 };
-use crate::domain::{Model, ModelFile, ModelFileRole, ModelFolder, NO_HUB_LABEL};
+use crate::domain::{Model, ModelFile, ModelFileRole, ModelFolder};
 use crate::download::DownloadId;
-use crate::ports::huggingface::{RepoSnapshot, download_group, no_sha256_refusal, stored_label};
+use crate::ports::huggingface::{RepoSnapshot, download_group, no_sha256_refusal};
 
 /// Whether a repair deletes `file` only when its download fetches that very
 /// file: anything but weights, as its record says. Weights go whatever the
@@ -101,22 +101,6 @@ pub struct RepairStarted {
     /// The files the download is to bring back, as the model's rows name
     /// them. None of them is on disk when the repair answers.
     pub files: Vec<String>,
-}
-
-/// Why `model`'s files cannot be looked up in `repo_id`: it was stored with
-/// no label, or with one the repository no longer has, and no one variant
-/// holds its file.
-fn no_label(repo_id: &str, model: &Model) -> String {
-    model.variant_label.as_ref().map_or_else(
-        || NO_HUB_LABEL.to_owned(),
-        |label| {
-            format!(
-                "no variant of {repo_id} is labelled '{label}' any more, and none holds this \
-                 model's file, so its files cannot be found on the Hub again; download it again \
-                 to check, repair or upgrade it"
-            )
-        },
-    )
 }
 
 /// What to say of `files`, missing from a model's folder since a repair, when
@@ -347,23 +331,28 @@ impl ModelVerificationService {
         unhealthy
     }
 
-    /// `repo_id`'s snapshot, asked once, and the label `model` is found by
-    /// in it ([`stored_label`]). A model with neither a label nor a Hub file
-    /// name is refused before the Hub is asked.
+    /// `repo_id`'s snapshot, asked once, and the label `model` was stored
+    /// with, which names one of its variants.
+    ///
+    /// Refused before the Hub is asked when the model has no label, and
+    /// after, by the label, when the repository has no variant of it: no
+    /// other variant stands in for it.
     async fn snapshot_and_label(
         &self,
         repo_id: &str,
         model: &Model,
     ) -> Result<(RepoSnapshot, String), String> {
-        if model.variant_label.is_none() && model.hf_filename.is_none() {
-            return Err(no_label(repo_id, model));
-        }
+        let Some(label) = model.variant_label.clone() else {
+            return Err("Model does not have HuggingFace repository information".to_owned());
+        };
         let snapshot = self
             .hf_client
             .snapshot(repo_id)
             .await
             .map_err(|e| format!("Failed to list {repo_id}'s variants: {e}"))?;
-        let label = stored_label(&snapshot, model).ok_or_else(|| no_label(repo_id, model))?;
+        snapshot
+            .variant_files(&label)
+            .map_err(|gone| UpdateCheckError::Hub(gone).to_string())?;
         Ok((snapshot, label))
     }
 
@@ -422,10 +411,6 @@ mod component_tests;
 #[cfg(test)]
 #[path = "model_verification_folder_tests.rs"]
 mod folder_tests;
-
-#[cfg(test)]
-#[path = "model_verification_label_tests.rs"]
-mod label_tests;
 
 #[cfg(test)]
 #[path = "model_verification_unknown_tests.rs"]

@@ -171,13 +171,10 @@ pub struct Damage {
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum OverallHealth {
-    /// At least one file was compared with its hash, and every file
-    /// compared matched; files with no hash may be among them.
+    /// Every file matched the SHA-256 its record holds.
     Healthy,
     /// One or more files are corrupt or missing.
     Unhealthy,
-    /// Nothing was compared: no file has a hash to check against.
-    Unverifiable,
 }
 
 /// Health report for a single file of a model.

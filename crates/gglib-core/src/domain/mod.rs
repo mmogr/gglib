@@ -69,7 +69,7 @@ pub mod variant_fit;
 
 // Re-export model types at the domain level for convenience
 pub use machine::{Machine, ModelAction, ModelRef, UNNAMED_PAIRED, machine_name};
-pub use model::{Model, ModelComponent, NO_HUB_LABEL, NewModel};
+pub use model::{Model, ModelComponent, NewModel};
 pub use model_detail::{ComponentLinkDto, ModelDetailDto, ModelLookup};
 pub use model_file::{ModelFile, ModelFileRole, ModelFolder, NewModelFile, SameFile};
 pub use revision::{Revision, RevisionKind};

@@ -2,7 +2,7 @@
  * Verify files and Check for updates, from the inspector's ⋯: each opens
  * Details and writes its line under Source. The file check's progress comes
  * from the `verification` stream; its answer is the daemon's verdict in
- * its word (Healthy, Unverifiable) or, when files are damaged, the daemon's
+ * its word (Healthy) or, when files are damaged, the daemon's
  * line for how many with a re-download that asks first and names those
  * files; it opens a list of every file with its health's word. The update
  * check is one request, and its answer is the daemon's line as it is: up to
@@ -406,19 +406,6 @@ describe('verify and update results, in Details › Source', () => {
     // No repository, and still a Source line for the check to write: here the daemon's refusal, as it words it.
     run.refuse(new TransportError('INTERNAL', 'Failed to start verification: No model files found for verification'));
     expect(await screen.findByRole('alert')).toHaveTextContent('Failed to start verification: No model files found for verification');
-  });
-
-  it('says unverifiable when no file was checked, as the daemon does', async () => {
-    const run = pendingVerify();
-    renderInspector();
-    await pick('Verify files');
-    run.answer(report([], 'unverifiable'));
-
-    // Said with the attention mark, never the good news's ✓.
-    expect((await screen.findByText('Unverifiable', VERDICT)).closest('[data-kind]')).toHaveAttribute('data-kind', 'attention');
-    expect(screen.queryByText('Healthy', VERDICT)).not.toBeInTheDocument();
-    expect(screen.queryByRole('img', { name: 'Healthy' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Re-download/ })).not.toBeInTheDocument();
   });
 
   it('marks the files-checked time healthy when the daemon says healthy, each file matched', async () => {

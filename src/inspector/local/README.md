@@ -48,9 +48,8 @@ service's machine splits a path (`hostRegistry`'s `fileName`).
 ⋯ Verify files and Check for updates (the second only for a model from
 Hugging Face) start the check at once and open Details on Source, where
 its line is: the file the daemon is hashing, with a bar; then the
-daemon's verdict in its word (`VERDICT_WORDS`): `✓ Healthy`, or
-`▲ Unverifiable` when no file has a hash; when files are corrupt or
-missing, the report's damaged line in its place, `▲ 2 files damaged
+daemon's verdict in its word (`VERDICT_WORDS`): `✓ Healthy`; when
+files are corrupt or missing, the report's damaged line in its place, `▲ 2 files damaged
 [Re-download them]`, the re-download naming the report's damaged files;
 with every file's health (`FILE_HEALTH_WORDS`) in a list opened from the
 line;
