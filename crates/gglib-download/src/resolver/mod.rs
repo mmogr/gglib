@@ -8,7 +8,8 @@ use gglib_core::ports::huggingface::{
     LabelMismatch, download_group, image_companions, label_refusal, match_variant, variant_role,
 };
 use gglib_core::ports::{
-    GgufParserPort, HfClientPort, HfQuantInfo, QuantizationResolver, Resolution, ResolvedFile,
+    GgufParserPort, HfClientPort, HfQuantInfo, QuantizationResolver, RepoSnapshot, Resolution,
+    ResolvedFile,
 };
 
 /// Resolver that uses the `HuggingFace` client port.
@@ -83,14 +84,40 @@ pub(crate) async fn requested_variant<'a>(
     })
 }
 
+/// The sentence a file chosen for a download is refused with when the Hub
+/// gives no SHA-256 for it: its bytes could not be checked.
+fn no_digest(path: &str, repo: &str) -> DownloadError {
+    DownloadError::resolution_failed(format!(
+        "{path} in {repo} has no SHA-256 on Hugging Face, so its bytes could not be checked. \
+         It is not downloaded."
+    ))
+}
+
+impl HfQuantizationResolver {
+    /// What `repo_id` holds, asked of the Hub once.
+    async fn snapshot(&self, repo_id: &str) -> Result<RepoSnapshot, DownloadError> {
+        self.hf_client.snapshot(repo_id).await.map_err(|e| {
+            DownloadError::from_hub(e, |e| {
+                DownloadError::resolution_failed(format!("Failed to list variants: {e}"))
+            })
+        })
+    }
+}
+
 #[async_trait]
 impl QuantizationResolver for HfQuantizationResolver {
     /// The variant is the one `label` names as a request for a download
     /// does ([`requested_variant`]): where several labels hold it, the one
-    /// model among them. The resolution carries its label as the listing
-    /// gives it.
+    /// model among them. The resolution carries its label as the
+    /// repository's variants give it.
+    ///
+    /// The repository is asked for once; every file chosen (the weights,
+    /// the projector and an image model's companions) comes with its size
+    /// and SHA-256, and a file the Hub gives no SHA-256 for refuses the
+    /// whole resolution before anything is queued.
     async fn resolve(&self, repo_id: &str, label: &str) -> Result<Resolution, DownloadError> {
-        let variants = self.list_available(repo_id).await?;
+        let snapshot = self.snapshot(repo_id).await?;
+        let variants = snapshot.variants();
         let labels: Vec<&str> = variants.iter().map(|v| v.label.as_str()).collect();
         let label = requested_variant(self, repo_id, &variants, label)
             .await?
@@ -104,8 +131,8 @@ impl QuantizationResolver for HfQuantizationResolver {
         // when the repository has one
         let group = download_group(
             self.hf_client.as_ref(),
-            Some(self.head_reader.as_ref()),
-            repo_id,
+            self.head_reader.as_ref(),
+            &snapshot,
             label,
         )
         .await
@@ -134,7 +161,7 @@ impl QuantizationResolver for HfQuantizationResolver {
                 self.hf_client.as_ref(),
                 self.head_reader.as_ref(),
                 repo_id,
-                &group.weights[0],
+                &group.weights[0].path,
             )
             .await
             .map_err(|e| {
@@ -151,6 +178,13 @@ impl QuantizationResolver for HfQuantizationResolver {
             .map_or((None, Vec::new()), |(family, companions)| {
                 (Some(family), companions)
             });
+
+        if let Some(file) = group.files().find(|file| file.sha256.is_none()) {
+            return Err(no_digest(&file.path, repo_id));
+        }
+        if let Some(companion) = companions.iter().find(|c| c.file.sha256.is_none()) {
+            return Err(no_digest(&companion.file.path, &companion.repo));
+        }
 
         // Weights first, so the group's first file is always a weights file;
         // then the projector, then the companions.
@@ -180,14 +214,7 @@ impl QuantizationResolver for HfQuantizationResolver {
     }
 
     async fn list_available(&self, repo_id: &str) -> Result<Vec<HfQuantInfo>, DownloadError> {
-        self.hf_client
-            .list_quantizations(repo_id)
-            .await
-            .map_err(|e| {
-                DownloadError::from_hub(e, |e| {
-                    DownloadError::resolution_failed(format!("Failed to list variants: {e}"))
-                })
-            })
+        Ok(self.snapshot(repo_id).await?.variants())
     }
 
     /// Read from the head of the variant's first file.
@@ -216,3 +243,6 @@ mod tests;
 
 #[cfg(test)]
 mod request_tests;
+
+#[cfg(test)]
+mod snapshot_tests;

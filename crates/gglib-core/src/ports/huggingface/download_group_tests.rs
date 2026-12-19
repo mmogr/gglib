@@ -4,6 +4,15 @@ use super::*;
 use crate::ports::huggingface::HfPortError;
 use crate::ports::huggingface::fake_hub::{FakeHub, RoleParser, hub_file};
 
+/// The snapshot `hub` holds of `o/r`, taken without a request.
+fn held(hub: &FakeHub) -> RepoSnapshot {
+    hub.repos
+        .iter()
+        .find(|repo| repo.model_id() == "o/r")
+        .cloned()
+        .unwrap()
+}
+
 fn paths(group: &DownloadGroup) -> Vec<&str> {
     group.files().map(|f| f.path.as_str()).collect()
 }
@@ -22,7 +31,7 @@ async fn the_group_is_the_weights_then_the_largest_projector() {
     .with_projector("o/r", hub_file("mmproj-F16.gguf", 2, "pf"))
     .with_projector("o/r", hub_file("vision-BF16.gguf", 3, "pb"));
 
-    let group = download_group(&hub, Some(&RoleParser), "o/r", "Q8_0")
+    let group = download_group(&hub, &RoleParser, &held(&hub), "Q8_0")
         .await
         .unwrap();
 
@@ -51,7 +60,7 @@ async fn a_file_named_as_a_projector_is_one_only_if_its_head_says_so() {
     )
     .with_head("mmproj-lookalike.gguf", b"weights");
 
-    let group = download_group(&hub, Some(&RoleParser), "o/r", "Q8_0")
+    let group = download_group(&hub, &RoleParser, &held(&hub), "Q8_0")
         .await
         .unwrap();
 
@@ -62,7 +71,7 @@ async fn a_file_named_as_a_projector_is_one_only_if_its_head_says_so() {
 async fn a_repository_without_projectors_gives_the_weights_alone() {
     let hub = FakeHub::repo("o/r", vec![hub_file("m-Q8_0.gguf", 10, "w")]);
 
-    let group = download_group(&hub, Some(&RoleParser), "o/r", "Q8_0")
+    let group = download_group(&hub, &RoleParser, &held(&hub), "Q8_0")
         .await
         .unwrap();
 
@@ -70,16 +79,25 @@ async fn a_repository_without_projectors_gives_the_weights_alone() {
     assert!(group.projector.is_none());
 }
 
-/// With no parser no head is read, and no projector fetched.
+/// A group is read from the snapshot it is given: the Hub is asked for
+/// nothing but the heads that say which file is the projector, and the
+/// projector comes with its SHA-256.
 #[tokio::test]
-async fn without_a_parser_no_projector_is_fetched() {
+async fn a_group_asks_the_hub_for_heads_alone() {
     let hub = FakeHub::repo("o/r", vec![hub_file("m-Q8_0.gguf", 10, "w")])
         .with_projector("o/r", hub_file("mmproj-F16.gguf", 2, "pf"));
 
-    let group = download_group(&hub, None, "o/r", "Q8_0").await.unwrap();
+    let group = download_group(&hub, &RoleParser, &held(&hub), "Q8_0")
+        .await
+        .unwrap();
 
-    assert_eq!(paths(&group), ["m-Q8_0.gguf"]);
-    assert!(hub.heads_asked.lock().unwrap().is_empty());
+    assert_eq!(paths(&group), ["m-Q8_0.gguf", "mmproj-F16.gguf"]);
+    assert_eq!(
+        group.projector.and_then(|p| p.sha256).as_deref(),
+        Some("pf")
+    );
+    assert_eq!(hub.snapshots_of("o/r"), 0);
+    assert_eq!(hub.heads_asked.lock().unwrap().len(), 2);
 }
 
 /// Projectors alone are not a download: the missing variant is the answer,
@@ -88,7 +106,7 @@ async fn without_a_parser_no_projector_is_fetched() {
 async fn a_variant_the_repository_lacks_is_not_found() {
     let hub = FakeHub::default().with_projector("o/r", hub_file("mmproj-F16.gguf", 2, "pf"));
 
-    let refused = download_group(&hub, Some(&RoleParser), "o/r", "Q8_0").await;
+    let refused = download_group(&hub, &RoleParser, &held(&hub), "Q8_0").await;
 
     assert!(matches!(
         refused,

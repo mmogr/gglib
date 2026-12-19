@@ -175,7 +175,7 @@ pub(crate) async fn quantizations(
     repo: &str,
     budget: Option<u64>,
 ) -> Result<Vec<QuantOffer>, GglibError> {
-    let quants = hub.list_quantizations(repo).await?;
+    let quants = hub.snapshot(repo).await?.variants();
     stream::iter(quants)
         .map(|quant| offer(Arc::clone(&hub), Arc::clone(&parser), repo, quant, budget))
         .buffered(HEADS_AT_ONCE)

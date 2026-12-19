@@ -119,12 +119,25 @@ fn tree_paths(tree: &serde_json::Value) -> Vec<String> {
         .collect()
 }
 
+/// The snapshot the Hub answers for repository `id`, whose files are the
+/// entries of `tree`, each with its size.
+fn snapshot_of(id: &str, tree: &serde_json::Value) -> serde_json::Value {
+    let siblings: Vec<serde_json::Value> = tree
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| json!({"rfilename": entry["path"], "size": entry["size"]}))
+        .collect();
+    json!({"id": id, "sha": "c1", "siblings": siblings})
+}
+
 /// A Hub whose search answers, as the Hub counted each on 2026-11-12:
 /// `HauhauCS` at 1,863,907,840 (its `FastMTP` sidecar's count) and
 /// Jackrong's Qwopus at 460,730,096 (a draft's), both named 27B; unsloth's
 /// gemma-3-4b-it at 3,880,263,168, named 4b; an image editor named for its
 /// date (`2511`) at 20.4B; and a repository named 7B, counted 1B, whose files
-/// cannot be sized. The two drafts' files are sized as their trees record.
+/// cannot be sized. The two drafts' snapshots size their files as their
+/// trees record.
 fn counted_hub() -> FakeBackend {
     let hauhaucs_tree: serde_json::Value = serde_json::from_str(include_str!(
         "../variants_fixtures/HauhauCS_Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-MTP-GGUF.json"
@@ -171,16 +184,19 @@ fn counted_hub() -> FakeBackend {
             },
         )
         .with_response(
-            &format!("{HAUHAUCS}/paths-info/main"),
-            CannedResponse::of(hauhaucs_tree),
+            &format!("{HAUHAUCS}?blobs=true"),
+            CannedResponse::of(snapshot_of(HAUHAUCS, &hauhaucs_tree)),
         )
         .with_response(
-            &format!("{QWOPUS}/paths-info/main"),
-            CannedResponse::of(json!([
-                {"type": "file", "path": qwopus_bf16, "size": 54_657_733_568_u64},
-                {"type": "file", "path": qwopus_q4, "size": 16_810_714_048_u64},
-                {"type": "file", "path": "mmproj-F32.gguf", "size": 1_842_940_992_u64},
-            ])),
+            &format!("{QWOPUS}?blobs=true"),
+            CannedResponse::of(snapshot_of(
+                QWOPUS,
+                &json!([
+                    {"path": qwopus_bf16, "size": 54_657_733_568_u64},
+                    {"path": qwopus_q4, "size": 16_810_714_048_u64},
+                    {"path": "mmproj-F32.gguf", "size": 1_842_940_992_u64},
+                ]),
+            )),
         )
 }
 
@@ -214,8 +230,9 @@ async fn a_count_the_hub_read_from_a_draft_is_not_a_hits() {
 }
 
 /// A hit whose names agree with the Hub, or state no size (a date, a
-/// precision), keeps the Hub's count, and its files are never asked for;
-/// a hit whose files are is asked once.
+/// precision), keeps the Hub's count, and its repository is never asked
+/// for; a hit whose names contradict it is asked for once, as its
+/// snapshot.
 #[tokio::test]
 async fn a_hit_whose_names_agree_is_not_listed() {
     let client = HfClient::with_backend(test_config(), counted_hub());
@@ -232,7 +249,7 @@ async fn a_hit_whose_names_agree_is_not_listed() {
     let listed: Vec<String> = client.backend.got();
     assert_eq!(listed.len(), 3, "{listed:?}");
     assert!(
-        listed.iter().all(|url| url.ends_with("/paths-info/main")),
+        listed.iter().all(|url| url.ends_with("?blobs=true")),
         "{listed:?}"
     );
     for quiet in [GEMMA, IMAGE_EDIT] {

@@ -44,9 +44,9 @@ fn stored_as(dir: &Path, quantization: &str, queued: AskedDownloads) -> Fixture 
 
 // ── The label asked for ──────────────────────────────────────────────────
 
-/// A stored label the listing still has is asked of the Hub and the queue
-/// as it was stored; a stale one gives way to the label of the variant that
-/// holds the model's file.
+/// A stored label the repository still has is asked of the queue as it was
+/// stored; a stale one gives way to the label of the variant that holds the
+/// model's file. The repository is asked for once.
 #[tokio::test]
 async fn a_repair_asks_for_the_label_the_model_was_stored_with() {
     let stored = [
@@ -64,8 +64,8 @@ async fn a_repair_asks_for_the_label_the_model_was_stored_with() {
         let started = f.service.repair_model(1, None).await.unwrap();
 
         assert_eq!(
-            *f.hub.quantizations_asked.lock().unwrap(),
-            [asked],
+            f.hub.snapshots_of(REPO),
+            1,
             "the Hub, for a model stored as {stored}"
         );
         assert_eq!(
@@ -78,7 +78,7 @@ async fn a_repair_asks_for_the_label_the_model_was_stored_with() {
 }
 
 /// A model stored with no label is repaired at the label of the variant
-/// that holds its file, read from the repository's listing.
+/// that holds its file, read from the repository's snapshot.
 #[tokio::test]
 async fn a_model_stored_without_a_label_is_repaired_at_the_variant_holding_its_file() {
     let dir = tempfile::tempdir().unwrap();
@@ -86,7 +86,7 @@ async fn a_model_stored_without_a_label_is_repaired_at_the_variant_holding_its_f
 
     let started = f.service.repair_model(1, None).await.unwrap();
 
-    assert_eq!(*f.hub.quantizations_asked.lock().unwrap(), ["zeta.Q8_0"]);
+    assert_eq!(f.hub.snapshots_of(REPO), 1);
     assert_eq!(started.id, format!("{REPO}:zeta.Q8_0"));
 }
 
@@ -104,7 +104,6 @@ async fn a_model_no_variant_holds_is_refused_before_anything_is_deleted() {
     assert_eq!(refused, crate::domain::NO_HUB_LABEL);
     assert!(dir.path().join(WEIGHTS).exists(), "nothing is deleted");
     assert!(f.queued.asked().is_empty(), "nothing is queued");
-    assert!(f.hub.quantizations_asked.lock().unwrap().is_empty());
 }
 
 /// A stored label the repository has no variant of is refused while the

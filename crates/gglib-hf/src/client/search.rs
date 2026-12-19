@@ -6,12 +6,12 @@ use gglib_core::ports::huggingface::{HfSearchOptions, HfSearchResult};
 use crate::error::HfResult;
 use crate::http::HttpBackend;
 use crate::models::HfRepoRef;
-use crate::parsing::{gguf_sibling_paths, listed_repo_info, names_contradict_the_hub, search_hits};
+use crate::parsing::{listed_repo_info, names_contradict_the_hub, search_hits};
 use crate::url::build_search_url;
 
 use super::HfClient;
 
-/// How many hits' files are listed at once.
+/// How many hits' snapshots are asked at once.
 const LISTINGS_AT_ONCE: usize = 8;
 
 impl<B: HttpBackend> HfClient<B> {
@@ -19,10 +19,11 @@ impl<B: HttpBackend> HfClient<B> {
     ///
     /// Returns a single page of results with pagination info. A hit keeps
     /// the Hub's parameter count unless its model files' names contradict
-    /// it ([`names_contradict_the_hub`]): only such a hit's GGUF files are
-    /// sized, in one request each, eight hits at once, and its count is the
-    /// one its largest weights could hold ([`listed_repo_info`]). A hit
-    /// whose files cannot be sized keeps the Hub's count.
+    /// it ([`names_contradict_the_hub`]): only such a hit's files are sized,
+    /// from its repository's snapshot, one request each, eight hits at once,
+    /// and its count is the one its largest weights could hold
+    /// ([`listed_repo_info`]). A hit whose snapshot cannot be had keeps the
+    /// Hub's count.
     pub(crate) async fn search_models_page(
         &self,
         query: &HfSearchOptions,
@@ -35,19 +36,16 @@ impl<B: HttpBackend> HfClient<B> {
             self.backend.get_json_paginated(&url).await?;
 
         let hits = search_hits(&hits, query.kind);
-        // The GGUF files of each hit to size: none unless its names
+        // The repository of each hit to size: none unless its names
         // contradict the Hub's count.
-        let asked: Vec<Option<(HfRepoRef, Vec<String>)>> = hits
+        let asked: Vec<Option<HfRepoRef>> = hits
             .iter()
-            .map(|(id, hit)| {
-                let repo = HfRepoRef::parse(id).filter(|_| names_contradict_the_hub(hit))?;
-                Some((repo, gguf_sibling_paths(hit)))
-            })
+            .map(|(id, hit)| HfRepoRef::parse(id).filter(|_| names_contradict_the_hub(hit)))
             .collect();
         let listings: Vec<_> = stream::iter(asked)
             .map(|asked| async move {
-                let (repo, paths) = asked?;
-                self.sized_variants(&repo, &paths).await.ok()
+                let snapshot = self.snapshot(&asked?).await.ok()?;
+                Some(snapshot.variants())
             })
             .buffered(LISTINGS_AT_ONCE)
             .collect()

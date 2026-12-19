@@ -153,7 +153,7 @@ fn stored(variant_label: Option<&str>, hf_filename: Option<&str>, path: &str) ->
     Model::stored(1, &new)
 }
 
-/// The stored label while the listing has it; else, a stale label as much
+/// The stored label while the repository has it; else, a stale label as much
 /// as none, the variant holding the model's file, by its stored path first
 /// and by its Hub file name else; else none.
 #[tokio::test]
@@ -166,34 +166,31 @@ async fn a_stored_model_is_looked_up_by_its_label_else_by_its_file() {
             hub_file("X-Q8_0.gguf", 1, "c"),
         ],
     );
-    let hub = &hub;
-    let label = |model: Model| async move { stored_label(hub, "o/r", &model).await.unwrap() };
+    let snapshot = &hub.repos[0];
+    let label = |model: Model| stored_label(snapshot, &model);
     let shard = "X-BF16-00001-of-00002.gguf";
     let elsewhere = "/elsewhere/m.gguf";
 
     assert_eq!(
-        label(stored(Some("q8_0"), Some(shard), elsewhere)).await,
+        label(stored(Some("q8_0"), Some(shard), elsewhere)),
         Some("q8_0".to_owned()),
-        "a label the listing still has is kept as stored"
+        "a label the repository still has is kept as stored"
     );
     assert_eq!(
-        label(stored(Some("UD-Q4_K_XL"), Some(shard), elsewhere)).await,
+        label(stored(Some("UD-Q4_K_XL"), Some(shard), elsewhere)),
         Some("BF16".to_owned()),
         "a stale label falls back to the file"
     );
     assert_eq!(
-        label(stored(None, Some(shard), elsewhere)).await,
+        label(stored(None, Some(shard), elsewhere)),
         Some("BF16".to_owned())
     );
     assert_eq!(
-        label(stored(None, None, &format!("/models/o/r/BF16/{shard}"))).await,
+        label(stored(None, None, &format!("/models/o/r/BF16/{shard}"))),
         None,
         "neither a label nor a Hub file name"
     );
-    assert_eq!(
-        label(stored(None, Some("X-Q4_0.gguf"), elsewhere)).await,
-        None
-    );
+    assert_eq!(label(stored(None, Some("X-Q4_0.gguf"), elsewhere)), None);
 }
 
 /// One file name in two folders names neither variant: the stored path's
@@ -207,20 +204,19 @@ async fn a_file_name_two_variants_hold_is_told_apart_by_its_folder_or_refused() 
             hub_file("Q8_0/model.gguf", 1, "b"),
         ],
     );
-    let hub = &hub;
-    let label = |model: Model| async move { stored_label(hub, "o/r", &model).await.unwrap() };
+    let snapshot = &hub.repos[0];
+    let label = |model: Model| stored_label(snapshot, &model);
 
     assert_eq!(
         label(stored(
             None,
             Some("model.gguf"),
             "/models/o/r/Q8_0/model.gguf"
-        ))
-        .await,
+        )),
         Some("Q8_0".to_owned())
     );
     assert_eq!(
-        label(stored(None, Some("model.gguf"), "/models/o/r/model.gguf")).await,
+        label(stored(None, Some("model.gguf"), "/models/o/r/model.gguf")),
         None
     );
 }
@@ -238,7 +234,7 @@ async fn the_longest_path_the_stored_one_ends_with_is_the_models() {
     );
 
     let model = stored(None, Some("model.gguf"), "/models/o/r/Q8_0/model.gguf");
-    let label = stored_label(&hub, "o/r", &model).await.unwrap();
+    let label = stored_label(&hub.repos[0], &model);
 
     let nested = variants_of(hub.repos[0].files.iter().map(|f| (f.path.as_str(), f.size)))
         .into_iter()

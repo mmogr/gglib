@@ -9,7 +9,7 @@ use gglib_core::paths::repository_dir;
 use gglib_core::ports::huggingface::{
     HfPortError, HfPortResult, companions_of, image_family_of, match_variant,
 };
-use gglib_core::ports::{GgufParserPort, HfClientPort, HfFileInfo, HfQuantInfo};
+use gglib_core::ports::{GgufParserPort, HfClientPort, HfQuantInfo};
 
 use crate::types::{HfCompanion, HfImagePreview};
 
@@ -70,12 +70,7 @@ pub(crate) async fn image_look(
     let Some(path) = quant.file_paths.first() else {
         return Ok(none);
     };
-    let first = HfFileInfo {
-        path: path.clone(),
-        size: quant.total_size,
-        sha256: None,
-    };
-    let Some(family) = image_family_of(client, parser, model_id, &first).await? else {
+    let Some(family) = image_family_of(client, parser, model_id, path).await? else {
         return Ok(none);
     };
     let preview = match companions_of(client, family).await {

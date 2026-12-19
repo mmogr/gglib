@@ -213,16 +213,12 @@ impl DownloadOps {
         model_id: &str,
     ) -> Result<HfQuantizationsResponse, GuiError> {
         let failed = |e| GuiError::from_hub("Failed to get quantizations", e);
-        let quants = self
-            .hf_client
-            .list_quantizations(model_id)
-            .await
-            .map_err(failed)?;
+        let snapshot = self.hf_client.snapshot(model_id).await.map_err(failed)?;
         let quants = read_heads(
             self.hf_client.as_ref(),
             self.gguf_parser.as_ref(),
             model_id,
-            quants,
+            snapshot.variants(),
         )
         .await
         .map_err(failed)?;
@@ -291,27 +287,22 @@ impl DownloadOps {
 
     /// Get model summary by exact repo ID (direct API lookup).
     ///
-    /// Unlike search, this fetches model info directly from the `HuggingFace` API
-    /// using the exact repo ID (e.g., `unsloth/medgemma-4b-it-GGUF`).
+    /// Unlike search, this asks the `HuggingFace` API for the repository by
+    /// its exact ID (e.g., `unsloth/medgemma-4b-it-GGUF`), in one request
+    /// that gives its summary and its files.
     ///
     /// Returns an error if the model doesn't exist or has no GGUF files.
     pub async fn get_model_summary(&self, model_id: &str) -> Result<HfModelSummary, GuiError> {
-        // Fetch model info directly by ID
-        let info = self.hf_client.get_model_info(model_id).await.map_err(|e| {
+        let snapshot = self.hf_client.snapshot(model_id).await.map_err(|e| {
             GuiError::from_hub_or("Failed to get model info", e, |e| GuiError::NotFound {
                 entity: "model",
                 id: format!("{model_id}: {e}"),
             })
         })?;
+        let quants = snapshot.variants();
+        let info = snapshot.info;
 
-        // Check if the model has GGUF files by checking quantizations
         let checking = "Failed to check quantizations";
-        let quants = self
-            .hf_client
-            .list_quantizations(model_id)
-            .await
-            .map_err(|e| GuiError::from_hub(checking, e))?;
-
         if quants.is_empty() {
             return Err(GuiError::ValidationFailed(format!(
                 "Model '{model_id}' exists but contains no GGUF files"

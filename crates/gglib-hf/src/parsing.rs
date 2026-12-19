@@ -151,18 +151,6 @@ fn hub_total(json: &Value) -> Option<f64> {
         .map(|n| n / 1e9)
 }
 
-/// The paths of the GGUF files a model object names (`siblings`).
-pub(crate) fn gguf_sibling_paths(json: &Value) -> Vec<String> {
-    sibling_paths(json)
-        .into_iter()
-        .filter(|path| {
-            std::path::Path::new(path)
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("gguf"))
-        })
-        .collect()
-}
-
 /// The paths of the files a model object names (`siblings`).
 fn sibling_paths(json: &Value) -> Vec<String> {
     json.get("siblings")

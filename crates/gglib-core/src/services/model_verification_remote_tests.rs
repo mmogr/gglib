@@ -112,6 +112,8 @@ pub(super) fn fixture_queueing_on(
 
 // ── The update check ─────────────────────────────────────────────────────
 
+/// A projector whose SHA-256 on the Hub is not the one stored is a change,
+/// read from one request for the repository.
 #[tokio::test]
 async fn the_update_check_reports_a_changed_projector_oid() {
     let rows = vec![row(0, WEIGHTS, "w-oid"), row(1, PROJECTOR, "p-old")];
@@ -130,6 +132,7 @@ async fn the_update_check_reports_a_changed_projector_oid() {
     assert_eq!(change.index, 1);
     assert_eq!(change.old_oid, "p-old");
     assert_eq!(change.new_oid, "p-new");
+    assert_eq!(f.hub.snapshots_of(REPO), 1);
 }
 
 #[tokio::test]
@@ -143,11 +146,11 @@ async fn an_unchanged_projector_is_no_update() {
 
     assert!(!result.update_available);
     assert!(result.details.is_none());
-    assert_eq!(f.hub.snapshots_of(REPO), 3);
+    assert_eq!(f.hub.snapshots_of(REPO), 1);
 }
 
 /// A model downloaded without a projector has no row for one, and the
-/// repository's files are not listed for it.
+/// repository's projector is not compared.
 #[tokio::test]
 async fn a_model_without_a_projector_row_checks_its_weights_alone() {
     let rows = vec![row(0, WEIGHTS, "w-old")];
@@ -160,7 +163,7 @@ async fn a_model_without_a_projector_row_checks_its_weights_alone() {
     let details = result.details.expect("the weights changed");
     assert_eq!(details.changed_shards, 1);
     assert_eq!(details.changes[0].file_path, WEIGHTS);
-    assert_eq!(f.hub.snapshots_of(REPO), 2);
+    assert_eq!(f.hub.snapshots_of(REPO), 1);
 }
 
 // ── Repair ───────────────────────────────────────────────────────────────
@@ -199,7 +202,7 @@ async fn a_corrupt_projector_is_deleted_and_its_group_is_queued_again() {
         [(REPO.to_owned(), Some("Q8_0".to_owned()))]
     );
     // What was queued is a group that holds the projector.
-    let group = download_group(f.hub.as_ref(), Some(&FirstBytesParser), REPO, "Q8_0")
+    let group = download_group(f.hub.as_ref(), &FirstBytesParser, &f.hub.repos[0], "Q8_0")
         .await
         .unwrap();
     assert!(group.files().any(|file| file.path == PROJECTOR));
