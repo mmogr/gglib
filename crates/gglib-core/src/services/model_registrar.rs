@@ -498,8 +498,14 @@ mod tests {
             Ok(persisted)
         }
 
-        async fn update(&self, _model: &Model) -> Result<(), RepositoryError> {
-            Ok(())
+        async fn update(&self, model: &Model) -> Result<(), RepositoryError> {
+            let mut models = self.models.lock().unwrap();
+            let stored = models
+                .iter_mut()
+                .find(|held| held.id == model.id)
+                .map(|held| *held = model.clone());
+            drop(models);
+            stored.ok_or_else(|| RepositoryError::NotFound(format!("id={}", model.id)))
         }
 
         async fn delete(&self, _id: i64) -> Result<(), RepositoryError> {
