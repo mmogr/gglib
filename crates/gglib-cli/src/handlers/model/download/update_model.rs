@@ -16,6 +16,7 @@
 //! [`ModelOps::refuse_if_served`]: gglib_app_services::ModelOps::refuse_if_served
 
 use anyhow::Result;
+use gglib_core::services::update_line;
 
 use crate::bootstrap::CliContext;
 use crate::handlers::model::resolver;
@@ -82,7 +83,7 @@ pub(crate) async fn execute(ctx: &CliContext, identifier: &str, yes: bool) -> Re
         println!("✓ Model updated successfully");
     } else {
         // The files matched the Hub by the time the upgrade checked again.
-        println!("✓ Up to date");
+        println!("✓ {}", update_line(0, 0, 0));
     }
 
     Ok(())

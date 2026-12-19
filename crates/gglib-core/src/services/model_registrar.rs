@@ -230,8 +230,8 @@ impl ModelRegistrarPort for ModelRegistrar {
             parser,
         );
 
-        // The records first: a write of them that fails leaves the row and
-        // its commit as they were, and a row write that fails after them
+        // The records first: a write of them that fails leaves the row as it
+        // was, and a row write that fails after them
         // leaves records true of the files on disk.
         self.record_files(download, &model).await?;
         self.model_repo.update(&model).await?;
