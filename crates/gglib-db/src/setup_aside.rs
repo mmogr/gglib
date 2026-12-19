@@ -28,7 +28,11 @@ static SETTING_ASIDE: Mutex<()> = Mutex::const_new(());
 /// is there. The sidecars go first, so a stop part-way never leaves a new
 /// database beside an old write-ahead log, and an earlier set-aside's
 /// sidecar with no counterpart now is removed, so it never sits beside a
-/// later set-aside's database. Nothing else in the folder is touched.
+/// later set-aside's database. A stop between the `-wal`'s rename and the
+/// database's leaves the database with no `-wal`: the next open sets it
+/// aside as it is, without what was only in that `-wal`, or, when all it
+/// held was there, makes the new library in it. Nothing else in the folder
+/// is touched.
 ///
 /// # Errors
 ///
@@ -52,7 +56,7 @@ pub async fn setup_database_setting_aside(db_path: &Path) -> Result<SqlitePool> 
 }
 
 /// `db_path` with `suffix` after its file name.
-fn beside(db_path: &Path, suffix: &str) -> PathBuf {
+pub(super) fn beside(db_path: &Path, suffix: &str) -> PathBuf {
     let mut name = OsString::from(db_path.as_os_str());
     name.push(suffix);
     PathBuf::from(name)

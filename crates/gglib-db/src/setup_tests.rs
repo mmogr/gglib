@@ -24,10 +24,40 @@ fn names_in(dir: &Path) -> Vec<String> {
     names
 }
 
-/// The database file and the files beside it, as they are now.
-fn on_disk(path: &Path) -> (Vec<u8>, Vec<String>) {
+/// The database file and who may read it, its `-wal` when it has one, and
+/// the names of the files beside it, as they are now.
+fn on_disk(path: &Path) -> (Vec<u8>, std::fs::Permissions, Option<Vec<u8>>, Vec<String>) {
     let dir = path.parent().unwrap();
-    (std::fs::read(path).unwrap(), names_in(dir))
+    let mut wal = path.as_os_str().to_owned();
+    wal.push("-wal");
+    (
+        std::fs::read(path).unwrap(),
+        std::fs::metadata(path).unwrap().permissions(),
+        std::fs::read(wal).ok(),
+        names_in(dir),
+    )
+}
+
+/// The library at `path` as it is on disk once `statements` are written to
+/// it through a connection still open, copied into `copy`: what was written
+/// is in the copy's `-wal` and not in its file, as a gglib that stopped
+/// without closing its library leaves it. Answers the copy's database file.
+async fn left_unclosed(path: &Path, statements: &str, copy: &Path) -> PathBuf {
+    let mut open = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(path)
+            .create_if_missing(true)
+            .journal_mode(SqliteJournalMode::Wal),
+    )
+    .await
+    .unwrap();
+    sqlx::raw_sql(statements).execute(&mut open).await.unwrap();
+    for name in ["gglib.db", "gglib.db-wal", "gglib.db-shm"] {
+        std::fs::copy(path.with_file_name(name), copy.join(name)).unwrap();
+    }
+    open.close().await.unwrap();
+    assert!(std::fs::metadata(copy.join("gglib.db-wal")).unwrap().len() > 0);
+    copy.join("gglib.db")
 }
 
 /// A WAL-mode file at `path` that holds `statements`, closed when this
@@ -55,7 +85,7 @@ async fn refusal_of(path: &Path) -> anyhow::Error {
     assert_eq!(
         on_disk(path),
         before,
-        "the file's bytes and the files beside it are as they were"
+        "the file's bytes and mode and the files beside it are as they were"
     );
     error
 }
@@ -119,6 +149,20 @@ async fn an_older_library_is_refused_named_and_left_as_it_was() {
         error.to_string().contains(&path.display().to_string()),
         "{error}"
     );
+}
+
+/// A `-wal` that holds nothing, as a library closed and opened again has
+/// one, is no reason to read through it: nothing is made beside the file.
+#[tokio::test]
+async fn an_older_library_beside_an_empty_wal_is_refused_and_left_as_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("gglib.db");
+    write_older_database(&path).await.unwrap();
+    std::fs::write(dir.path().join("gglib.db-wal"), "").unwrap();
+
+    let error = refusal_of(&path).await;
+
+    assert!(error.is::<OlderLibrary>(), "{error}");
 }
 
 #[tokio::test]
@@ -249,37 +293,58 @@ async fn re_registering_a_model_takes_no_id() {
     assert_eq!(ids, [1, 1, 1, 2]);
 }
 
-/// An older library still open elsewhere, as a running older daemon holds
-/// it, with a write in its `-wal` that the file itself does not hold yet:
-/// refused, and the file, its `-wal` and its `-shm` are as they were.
+/// Two folders in `dir`: one for a library held open, one for its copy.
+fn held_and_copy(dir: &Path) -> (PathBuf, PathBuf) {
+    let (held, copy) = (dir.join("held"), dir.join("copy"));
+    std::fs::create_dir(&held).unwrap();
+    std::fs::create_dir(&copy).unwrap();
+    (held, copy)
+}
+
+/// An older library a gglib stopped without closing, with a write in its
+/// `-wal` that the file itself does not hold yet: refused, and the file and
+/// its `-wal` are as they were.
 #[tokio::test]
 async fn an_older_library_with_writes_in_its_wal_is_refused_and_left_as_it_was() {
     let dir = tempfile::tempdir().unwrap();
-    let (held, copy) = (dir.path().join("held"), dir.path().join("copy"));
-    std::fs::create_dir(&held).unwrap();
-    std::fs::create_dir(&copy).unwrap();
-    let path = held.join("gglib.db");
-    write_older_database(&path).await.unwrap();
-    let mut daemon = SqliteConnection::connect_with(
-        &SqliteConnectOptions::new()
-            .filename(&path)
-            .journal_mode(SqliteJournalMode::Wal),
+    let (held, copy) = held_and_copy(dir.path());
+    write_older_database(&held.join("gglib.db")).await.unwrap();
+    let path = left_unclosed(
+        &held.join("gglib.db"),
+        "CREATE TABLE chats (id INTEGER PRIMARY KEY)",
+        &copy,
     )
-    .await
-    .unwrap();
-    sqlx::query("CREATE TABLE chats (id INTEGER PRIMARY KEY)")
-        .execute(&mut daemon)
-        .await
-        .unwrap();
-    // The three files as they are while it is open, copied so the refusal
-    // is the last to close them, as it is after the daemon has gone.
-    for name in ["gglib.db", "gglib.db-wal", "gglib.db-shm"] {
-        std::fs::copy(held.join(name), copy.join(name)).unwrap();
-    }
-    daemon.close().await.unwrap();
-    assert!(std::fs::metadata(copy.join("gglib.db-wal")).unwrap().len() > 0);
+    .await;
 
-    let error = refusal_of(&copy.join("gglib.db")).await;
+    let error = refusal_of(&path).await;
 
     assert!(error.is::<OlderLibrary>(), "{error}");
+}
+
+/// An older library whose every write is still in its `-wal`, as an older
+/// gglib's first command leaves the one it made: the file itself holds no
+/// table. Refused as the generation the `-wal` holds, and the file and its
+/// `-wal` are as they were.
+#[tokio::test]
+async fn an_older_library_held_only_in_its_wal_is_refused_and_left_as_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let (held, copy) = held_and_copy(dir.path());
+    let stamp = SCHEMA_GENERATION - 1;
+    let path = left_unclosed(
+        &held.join("gglib.db"),
+        &format!(
+            "CREATE TABLE schema_generation (generation INTEGER NOT NULL);
+             INSERT INTO schema_generation (generation) VALUES ({stamp});
+             CREATE TABLE chats (id INTEGER PRIMARY KEY)"
+        ),
+        &copy,
+    )
+    .await;
+
+    let error = refusal_of(&path).await;
+
+    let older = error
+        .downcast_ref::<OlderLibrary>()
+        .expect("refused as an older library");
+    assert_eq!(older.found, stamp);
 }

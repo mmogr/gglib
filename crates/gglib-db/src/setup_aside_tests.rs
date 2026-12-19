@@ -18,7 +18,7 @@ fn read(path: &Path) -> Vec<u8> {
 }
 
 #[test]
-fn the_sidecars_go_first_and_an_earlier_set_asides_leftover_goes() {
+fn the_sidecars_go_with_it_and_an_earlier_set_asides_leftover_goes() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("gglib.db");
     for (name, bytes) in [
@@ -45,6 +45,25 @@ fn the_sidecars_go_first_and_an_earlier_set_asides_leftover_goes() {
         ["gglib.db.old", "gglib.db.old-wal"],
         "no -shm was beside the database, so the earlier one goes"
     );
+}
+
+/// The database is the last to go: when its `-wal` cannot be renamed, the
+/// database is still where it was, beside that `-wal`.
+#[test]
+fn the_database_stays_until_its_sidecars_have_gone() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("gglib.db");
+    std::fs::write(&db, "the database").unwrap();
+    std::fs::write(dir.path().join("gglib.db-wal"), "its log").unwrap();
+    let in_the_way = dir.path().join("gglib.db.old-wal");
+    std::fs::create_dir(&in_the_way).unwrap();
+    std::fs::write(in_the_way.join("kept"), "").unwrap();
+
+    set_aside(&db).expect_err("a `-wal` that cannot be renamed stops the set-aside");
+
+    assert_eq!(read(&db), b"the database");
+    assert_eq!(read(&dir.path().join("gglib.db-wal")), b"its log");
+    assert!(!dir.path().join("gglib.db.old").exists());
 }
 
 #[tokio::test]

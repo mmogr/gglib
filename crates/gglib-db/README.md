@@ -110,10 +110,13 @@ the file holds before it writes anything:
 - **An older generation, or tables and no stamp:** refused with `OlderLibrary`,
   whose text names the file and how to start a new library.
 
-A refused file is left as it was. What it holds is read first as an immutable
-file, read-only and with no lock, so nothing is written to it or beside it, its
-`-wal` and `-shm` included; a file that reading finds new or of this generation
-is read again by a read-write connection before anything is made. An app on a
+A refused file is left as it was. What it holds is read first without writing
+to it or to its `-wal`: as an immutable file, with no lock, when the `-wal`
+holds nothing, and through the `-wal` by a read-only connection when a gglib
+that stopped without closing the library left writes there, which writes only
+the `-shm`, `SQLite`'s index of the `-wal`, and makes it when it is not there. A
+file that reading finds new or of this generation is read again by a read-write
+connection before anything is made. An app on a
 phone, where nobody can move a file, opens with `setup_database_setting_aside()`
 instead, which renames an older library to `<db>.old` and makes a new one. No
 library is converted from one generation to another;

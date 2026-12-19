@@ -27,15 +27,16 @@ const SCHEMA: &str = include_str!("schema.sql");
 
 /// Opens the library at `db_path`, making it when the file is new.
 ///
-/// 1. The database file, and the directory holding it, are created when
+/// 1. A file of another generation is refused, with [`NewerLibrary`] or
+///    [`OlderLibrary`], and left as it was: nothing is written to it or to
+///    its `-wal`, its mode is not changed, and no connection to it is left
+///    open.
+/// 2. The database file, and the directory holding it, are created when
 ///    missing and made this user's alone (`database_file::prepare`).
-/// 2. A file that holds nothing is given the whole schema and this build's
+/// 3. A file that holds nothing is given the whole schema and this build's
 ///    generation in one transaction, so a crash or a second process opening
 ///    it at once never leaves half a library.
-/// 3. A file of this generation is opened as it is, and nothing is written.
-/// 4. A file of any other generation is refused, with [`NewerLibrary`] or
-///    [`OlderLibrary`], and left as it was: nothing is written to it or
-///    beside it, and no connection to it is left open.
+/// 4. A file of this generation is opened as it is, and nothing is written.
 ///
 /// # Errors
 ///
@@ -54,31 +55,27 @@ const SCHEMA: &str = include_str!("schema.sql");
 /// # }
 /// ```
 pub async fn setup_database(db_path: &Path) -> Result<SqlitePool> {
-    // Private before SQLite opens it; `database_file::prepare` says why then.
-    crate::database_file::prepare(db_path)?;
     crate::sqlite_init::ensure_initialised().await?;
+    // What the file holds is read first without writing to it or to its
+    // `-wal` (`read_untouched`), and a library of another generation is
+    // refused on that reading, before its mode is touched: a read-write
+    // connection, closing last, would fold the `-wal` into the file and
+    // delete it. A file that reading finds new or of this generation is
+    // read again by a read-write connection, which makes the schema in a
+    // new one. A reading that fails, as of a file not there yet, decides
+    // nothing, and the read-write connection reads it again.
+    if let Ok(found @ (Holds::Newer(_) | Holds::Older(_))) = read_untouched(db_path).await {
+        opened(found, db_path)?;
+    }
+    // Private before SQLite opens it to write; `database_file::prepare`
+    // says why then.
+    crate::database_file::prepare(db_path)?;
     let options = SqliteConnectOptions::new()
         .filename(db_path)
         .create_if_missing(true)
         .journal_mode(SqliteJournalMode::Wal)
         .busy_timeout(Duration::from_secs(5))
         .pragma("synchronous", "NORMAL");
-
-    // What the file holds is read first as SQLite reads an immutable file:
-    // read-only, with no lock and no `-wal` or `-shm` opened or made. A
-    // library of another generation is refused on that reading, and left
-    // byte for byte as it was, its `-wal` and `-shm` too; a connection that
-    // opened them, closing last, would fold the `-wal` into the file and
-    // delete it. The reading sees only what the file itself holds, so a
-    // file it finds new or of this generation is read again, whole, by a
-    // read-write connection, which makes the schema in a new one. No build
-    // changes a library's generation in place, so a file the reading finds
-    // older or newer is one. Taking no lock, the reading can meet the file
-    // mid-write by another process; a reading that fails decides nothing,
-    // and the read-write connection reads it again.
-    if let Ok(found @ (Holds::Newer(_) | Holds::Older(_))) = read_unlocked(db_path).await {
-        opened(found, db_path)?;
-    }
     let mut conn = SqliteConnection::connect_with(&options).await?;
     let made = make_or_open(&mut conn, db_path).await;
     conn.close().await?;
@@ -90,14 +87,23 @@ pub async fn setup_database(db_path: &Path) -> Result<SqlitePool> {
         .await?)
 }
 
-/// What the file at `db_path` holds, read as an immutable file: read-only,
-/// with no lock, and no `-wal` or `-shm` opened or made.
-async fn read_unlocked(db_path: &Path) -> Result<Holds> {
+/// What the file at `db_path` holds, read without writing to it or to its
+/// `-wal`.
+///
+/// A library with nothing in its `-wal` is whole in the file itself, and is
+/// read as `SQLite` reads an immutable file: with no lock, and no `-wal` or
+/// `-shm` opened or made. One with writes still in its `-wal`, as a gglib
+/// that stopped without closing it leaves, is read through them by a
+/// read-only connection, which cannot fold them into the file; of the
+/// three files it writes only the `-shm`, `SQLite`'s index of the `-wal`,
+/// and makes it when it is not there.
+async fn read_untouched(db_path: &Path) -> Result<Holds> {
+    let in_wal = std::fs::metadata(aside::beside(db_path, "-wal")).is_ok_and(|wal| wal.len() > 0);
     let mut reader = SqliteConnection::connect_with(
         &SqliteConnectOptions::new()
             .filename(db_path)
             .read_only(true)
-            .immutable(true),
+            .immutable(!in_wal),
     )
     .await?;
     let found = holds(&mut reader).await;
