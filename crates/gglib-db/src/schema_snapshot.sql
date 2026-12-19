@@ -1,4 +1,4 @@
--- generation 12
+-- generation 13
 
 CREATE INDEX idx_agentic_results_model ON benchmark_agentic_results(model_id, created_at DESC);
 
@@ -15,8 +15,6 @@ CREATE INDEX idx_message_attachments_attachment ON message_attachments(attachmen
 CREATE INDEX idx_messages_conversation ON chat_messages(conversation_id);
 
 CREATE INDEX idx_model_components_path ON model_components(path);
-
-CREATE INDEX idx_model_files_model_id ON model_files(model_id);
 
 CREATE INDEX idx_models_file_path ON models(file_path);
 
@@ -189,15 +187,13 @@ CREATE TABLE model_components (
 );
 
 CREATE TABLE model_files (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    model_id INTEGER NOT NULL,
-    file_path TEXT NOT NULL,
+    model_id   INTEGER NOT NULL REFERENCES models(id) ON DELETE CASCADE,
     file_index INTEGER NOT NULL,
-    expected_size INTEGER NOT NULL,
-    hf_oid TEXT,
-    last_verified_at TEXT,
-    FOREIGN KEY (model_id) REFERENCES models(id) ON DELETE CASCADE,
-    UNIQUE (model_id, file_path)
+    file_path  TEXT NOT NULL,
+    role       TEXT NOT NULL,
+    size       INTEGER NOT NULL,
+    sha256     TEXT NOT NULL CHECK (length(sha256) = 64),
+    PRIMARY KEY (model_id, file_path)
 );
 
 CREATE TABLE model_perf_results (

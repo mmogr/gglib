@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gglib_core::GgufFileRole;
-use gglib_core::domain::{ModelListQuery, NewModelFile};
+use gglib_core::domain::{ModelFileRole, ModelListQuery, NewModelFile};
 use gglib_core::ports::{
     GgufCapabilities, GgufMetadata, GgufParseError, GgufParserPort, HeadMetadata, NoopEmitter,
     NoopModelRuntime, TensorTable,
@@ -225,8 +225,19 @@ async fn the_picker_offers_a_projector_among_the_models_own_files() {
     let dir = tempfile::tempdir().unwrap();
     let model = add(&ops, &dir, "qwen.gguf").await;
     let projector = file(&dir, "mmproj-F16.gguf", b"projector");
-    let row = NewModelFile::new(model.id, "mmproj-F16.gguf".to_owned(), 1, 9, None);
-    repos.model_files.insert(&row).await.unwrap();
+    let row = NewModelFile {
+        model_id: model.id,
+        file_index: 1,
+        file_path: "mmproj-F16.gguf".to_owned(),
+        role: ModelFileRole::Projector,
+        size: 9,
+        sha256: "0".repeat(64),
+    };
+    repos
+        .model_files
+        .record(model.id, &[row], &[])
+        .await
+        .unwrap();
 
     let offered = ops.projector_choices(model.id).await.unwrap();
 

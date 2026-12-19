@@ -1,72 +1,112 @@
 //! The files a model is made of, as the library records them.
 //!
-//! One row per file: a single-file model has one, a sharded model one per
-//! shard, and a model fetched with a projector has the projector's too. Each
-//! carries the OID and size verification and the update check compare against.
+//! One record per file a download brought: a single-file model has one, a
+//! sharded model one per shard, and a model fetched with a projector or an
+//! image model's companions one for each of them too. Each holds the role
+//! the file plays, and the size and SHA-256 the Hub listed for it, which
+//! verification and the update check compare against.
 //!
-//! A row names its file by its path in the repository, and [`ModelFolder`]
-//! says where that file is on disk.
+//! A record names a model's own file by its path in the repository, and
+//! [`ModelFolder`] says where that file is on disk; it names an image
+//! model's companion by its full path.
 
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-/// Represents a single file (shard) belonging to a model.
-///
-/// This tracks per-file metadata including OIDs for verification and update detection.
-/// Models can have multiple files (sharded models) or a single file.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ModelFile {
-    /// Database ID of this model file entry.
-    pub id: i64,
-    /// ID of the parent model.
-    pub model_id: i64,
-    /// Relative path to the file within the model directory.
-    pub file_path: String,
-    /// Index of this file in the shard sequence (0 for single-file models).
-    pub file_index: i32,
-    /// Expected file size in bytes (from `HuggingFace` API).
-    pub expected_size: i64,
-    /// `HuggingFace` OID (Git LFS SHA256 hash) for this file.
-    pub hf_oid: Option<String>,
-    /// UTC timestamp of when this file was last verified.
-    pub last_verified_at: Option<DateTime<Utc>>,
+use super::ComponentRole;
+
+/// What a file is to the model it is recorded for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(into = "String", try_from = "String")]
+pub enum ModelFileRole {
+    /// The model's weights, or one shard of them.
+    Weights,
+    /// The projector downloaded with the weights.
+    Projector,
+    /// An image model's companion, in the role it plays.
+    Component(ComponentRole),
 }
 
-/// A model file entry to be inserted into the system (no ID yet).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct NewModelFile {
-    /// ID of the parent model.
-    pub model_id: i64,
-    /// Relative path to the file within the model directory.
-    pub file_path: String,
-    /// Index of this file in the shard sequence (0 for single-file models).
-    pub file_index: i32,
-    /// Expected file size in bytes (from `HuggingFace` API).
-    pub expected_size: i64,
-    /// `HuggingFace` OID (Git LFS SHA256 hash) for this file.
-    pub hf_oid: Option<String>,
-}
-
-impl NewModelFile {
-    /// Create a new model file entry with minimal required fields.
+impl ModelFileRole {
+    /// The role as a record stores it: `weights`, `projector`, or the
+    /// component's role as a component link stores it.
     #[must_use]
-    pub const fn new(
-        model_id: i64,
-        file_path: String,
-        file_index: i32,
-        expected_size: i64,
-        hf_oid: Option<String>,
-    ) -> Self {
-        Self {
-            model_id,
-            file_path,
-            file_index,
-            expected_size,
-            hf_oid,
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Weights => "weights",
+            Self::Projector => "projector",
+            Self::Component(role) => role.as_str(),
         }
     }
+}
+
+impl FromStr for ModelFileRole {
+    type Err = String;
+
+    /// The role a record stores, read back.
+    fn from_str(stored: &str) -> Result<Self, Self::Err> {
+        match stored {
+            "weights" => Ok(Self::Weights),
+            "projector" => Ok(Self::Projector),
+            other => other
+                .parse()
+                .map(Self::Component)
+                .map_err(|_| format!("no file role is stored as '{other}'")),
+        }
+    }
+}
+
+impl From<ModelFileRole> for String {
+    fn from(role: ModelFileRole) -> Self {
+        role.as_str().to_owned()
+    }
+}
+
+impl TryFrom<String> for ModelFileRole {
+    type Error = String;
+
+    fn try_from(stored: String) -> Result<Self, Self::Error> {
+        stored.parse()
+    }
+}
+
+/// The record of one file of a model.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelFile {
+    /// The model it is a file of.
+    pub model_id: i64,
+    /// Its place among the model's files: the weights first, in shard order,
+    /// then the projector, then an image model's companions.
+    pub file_index: i32,
+    /// Its path in the repository for a model's own file, its full path for
+    /// an image model's companion.
+    pub file_path: String,
+    /// What it is to the model.
+    pub role: ModelFileRole,
+    /// Its size in bytes, as the Hub listed it.
+    pub size: u64,
+    /// Its SHA-256, as the Hub listed it: 64 lowercase hex characters.
+    pub sha256: String,
+}
+
+/// A record to be written: the same fields as one read back.
+pub type NewModelFile = ModelFile;
+
+/// Another model's record of a file just recorded for a model, the same
+/// file on disk: it takes the size and SHA-256 the file was just verified
+/// at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SameFile {
+    /// The other model.
+    pub model_id: i64,
+    /// Its record's path, as the record holds it.
+    pub file_path: String,
+    /// The size the file was just verified at.
+    pub size: u64,
+    /// The SHA-256 the file was just verified at.
+    pub sha256: String,
 }
 
 /// The folder a model's download wrote its files in, which every one of its
@@ -181,16 +221,30 @@ mod tests {
         );
     }
 
+    /// Each role reads back as it is stored, a component's as its link
+    /// stores it, and a word that is no role is refused.
+    #[test]
+    fn a_role_reads_back_as_it_is_stored() {
+        for role in [
+            ModelFileRole::Weights,
+            ModelFileRole::Projector,
+            ModelFileRole::Component(ComponentRole::Vae),
+        ] {
+            assert_eq!(role.as_str().parse::<ModelFileRole>(), Ok(role));
+        }
+        assert_eq!(ModelFileRole::Component(ComponentRole::Vae).as_str(), "vae");
+        assert!("shard".parse::<ModelFileRole>().is_err());
+    }
+
     #[test]
     fn rows_are_read_by_the_first_of_them() {
         let row = |index: i32, path: &str| ModelFile {
-            id: i64::from(index),
             model_id: 1,
-            file_path: path.to_owned(),
             file_index: index,
-            expected_size: 1,
-            hf_oid: None,
-            last_verified_at: None,
+            file_path: path.to_owned(),
+            role: ModelFileRole::Weights,
+            size: 1,
+            sha256: "0".repeat(64),
         };
         let rows = [
             row(0, "BF16/X-00001-of-00002.gguf"),

@@ -61,7 +61,8 @@ async fn an_upgrade_reads_the_new_files_type_and_bits_and_keeps_the_label() {
     held.file_type = Some(FileType(15));
     held.bits_per_weight = Some(4.5);
     let id = repo.insert(&held).await.unwrap().id;
-    let registrar = ModelRegistrar::new(repo, Arc::new(Q8Parser), None);
+    let registrar =
+        ModelRegistrar::new(repo, Arc::new(Q8Parser), Arc::new(super::tests::NoRecords));
 
     let download = CompletedDownload {
         primary_path: PathBuf::from("/models/new.gguf"),

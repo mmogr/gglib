@@ -49,9 +49,9 @@ impl CoreFactory {
         gguf_parser: Arc<dyn gglib_core::ports::GgufParserPort>,
     ) -> gglib_core::services::ModelRegistrar {
         gglib_core::services::ModelRegistrar::new(
-            Arc::new(SqliteModelRepository::new(pool)),
+            Arc::new(SqliteModelRepository::new(pool.clone())),
             gguf_parser,
-            None,
+            Arc::new(crate::repositories::ModelFilesRepository::new(pool)),
         )
     }
 }

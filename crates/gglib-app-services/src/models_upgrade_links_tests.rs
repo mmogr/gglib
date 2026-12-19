@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gglib_core::domain::{InferenceConfig, NewModel, NewModelFile};
+use gglib_core::domain::{InferenceConfig, ModelFileRole, NewModel, NewModelFile};
 use gglib_core::ports::huggingface::fake_hub::stand_in_sha256;
 use gglib_core::ports::{ModelFilesRepositoryPort, NoopEmitter, NoopModelRuntime, ResolvedFile};
 use gglib_core::services::AppCore;
@@ -59,8 +59,15 @@ async fn library(linked: Option<&str>) -> Library {
     });
     model.projector_path = linked.map(|name| file(dir.path(), name, b"projector"));
     let id = core.models().add(model).await.expect("a model").id;
-    let row = NewModelFile::new(id, WEIGHTS.to_string(), 0, 7, Some("old-oid".to_string()));
-    rows.insert(&row).await.expect("the row");
+    let row = NewModelFile {
+        model_id: id,
+        file_index: 0,
+        file_path: WEIGHTS.to_string(),
+        role: ModelFileRole::Weights,
+        size: 7,
+        sha256: "0".repeat(64),
+    };
+    rows.record(id, &[row], &[]).await.expect("the row");
 
     let ops = ModelOps::new(ModelDeps {
         core: Arc::clone(&core),
@@ -157,7 +164,7 @@ async fn the_rows_hold_the_new_sha256s() {
         .unwrap();
     let rows: Vec<_> = rows
         .iter()
-        .map(|row| (row.file_path.as_str(), row.hf_oid.as_deref()))
+        .map(|row| (row.file_path.as_str(), Some(row.sha256.as_str())))
         .collect();
     let (weights, projector) = (stand_in_sha256(WEIGHTS), stand_in_sha256(PROJECTOR));
     assert_eq!(

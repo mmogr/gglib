@@ -96,5 +96,4 @@ export const FILE_HEALTH_WORDS: Readonly<Record<ShardHealth['type'], string>> = 
   healthy: 'Healthy',
   corrupt: 'Corrupt',
   missing: 'Missing',
-  no_oid: 'No OID available',
 };

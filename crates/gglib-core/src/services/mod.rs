@@ -9,12 +9,12 @@ mod chat_history;
 mod component_choices;
 mod drawing;
 mod model_components;
+mod model_files_on_disk;
 mod model_header_facts;
 mod model_import;
 mod model_links;
 mod model_projector;
 mod model_registrar;
-mod model_row_roles;
 mod model_service;
 mod model_verification;
 mod model_verification_health;
@@ -33,6 +33,7 @@ pub use catalog::{
 pub use chat_history::{ChangeError, ChatHistoryService};
 pub use component_choices::component_choices;
 pub use drawing::{drawing_availability, drawing_refusal, image_model_answer, resolve_image_model};
+pub use model_files_on_disk::{FileOnDisk, files_on_disk};
 pub use model_header_facts::{HeaderFacts, header_facts};
 pub use model_import::{
     HfOrigin, MAX_GENERATION_CONFIG_LOOKUPS, ModelOrigin, build_new_model, fetch_published_sampling,

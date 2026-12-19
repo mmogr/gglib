@@ -5,10 +5,10 @@
  */
 export type ShardHealth = { "type": "healthy" } | { "type": "corrupt", 
 /**
- * Expected SHA256 hash (from `HuggingFace` OID).
+ * The SHA-256 its record holds, as the Hub listed it.
  */
 expected: string, 
 /**
  * Actual computed SHA256 hash.
  */
-actual: string, } | { "type": "missing" } | { "type": "no_oid" };
+actual: string, } | { "type": "missing" };

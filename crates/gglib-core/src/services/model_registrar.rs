@@ -10,11 +10,12 @@ use async_trait::async_trait;
 use chrono::Utc;
 
 use super::model_components::{link_components, link_downloaded_components};
+use super::model_files_on_disk::files_on_disk;
 use super::model_import::fetch_published_sampling;
 use super::model_links::resolved_or_literal;
 use super::model_projector::{link_downloaded_projector, link_projector};
 use super::{HfOrigin, ModelOrigin, build_new_model, header_facts};
-use crate::domain::{Model, NewModelFile};
+use crate::domain::{Model, ModelFileRole, NewModelFile, SameFile};
 use crate::ports::huggingface::HfClientPort;
 use crate::ports::{
     CompletedDownload, GgufParserPort, ModelFilesRepositoryPort, ModelRegistrarPort,
@@ -30,8 +31,8 @@ pub struct ModelRegistrar {
     model_repo: Arc<dyn ModelRepository>,
     /// Parser for extracting GGUF metadata.
     gguf_parser: Arc<dyn GgufParserPort>,
-    /// Repository for persisting model file metadata.
-    model_files_repo: Option<Arc<dyn ModelFilesRepositoryPort>>,
+    /// Repository for the records of each model's files.
+    model_files_repo: Arc<dyn ModelFilesRepositoryPort>,
     /// Looks up the model author's published sampling recipe.
     ///
     /// Optional, and absent means "do not look" rather than "cannot register".
@@ -48,11 +49,11 @@ impl ModelRegistrar {
     ///
     /// * `model_repo` - Repository for persisting models
     /// * `gguf_parser` - Parser for extracting GGUF metadata
-    /// * `model_files_repo` - Optional repository for persisting model file metadata
+    /// * `model_files_repo` - Repository for the records of each model's files
     pub fn new(
         model_repo: Arc<dyn ModelRepository>,
         gguf_parser: Arc<dyn GgufParserPort>,
-        model_files_repo: Option<Arc<dyn ModelFilesRepositoryPort>>,
+        model_files_repo: Arc<dyn ModelFilesRepositoryPort>,
     ) -> Self {
         Self {
             model_repo,
@@ -154,7 +155,7 @@ impl ModelRegistrarPort for ModelRegistrar {
         .await;
 
         let registered = self.model_repo.insert(&model).await?;
-        self.record_files(download, &registered).await;
+        self.record_files(download, &registered).await?;
 
         Ok(RegisteredDownload {
             model: registered,
@@ -172,12 +173,12 @@ impl ModelRegistrarPort for ModelRegistrar {
     /// checked are rewritten. A projector or a companion that came with the
     /// download is linked by the rule a registration links by: a model with
     /// no link gets one, and a link already held is kept. Each file's
-    /// `model_files` record takes the download's OID and size.
+    /// `model_files` record takes the download's size and SHA-256.
     ///
     /// # Errors
     ///
-    /// When model `model_id` cannot be read or written. Nothing is written
-    /// then. A record that cannot be written is logged, as at registration.
+    /// When model `model_id` cannot be read or written, or its records
+    /// cannot be, as at registration.
     async fn upgrade_model(
         &self,
         model_id: i64,
@@ -224,7 +225,7 @@ impl ModelRegistrarPort for ModelRegistrar {
         );
 
         self.model_repo.update(&model).await?;
-        self.record_files(download, &model).await;
+        self.record_files(download, &model).await?;
 
         Ok(RegisteredDownload {
             model,
@@ -236,35 +237,98 @@ impl ModelRegistrarPort for ModelRegistrar {
 }
 
 impl ModelRegistrar {
-    /// One `model_files` record, with its SHA-256, per file of `download`, for
-    /// `registered`, when the registrar keeps them. A record that cannot be
-    /// written is logged and passed over.
-    async fn record_files(&self, download: &CompletedDownload, registered: &Model) {
-        let Some(ref repo) = self.model_files_repo else {
-            return;
-        };
-        for (file_index, file_entry) in download.hf_file_entries.iter().enumerate() {
-            let Some(file_path) = model_file_path(download, registered, file_entry) else {
+    /// Record each file of `download` for `registered`, with its role, size
+    /// and SHA-256, in place of the records it had; and give every other
+    /// model's record of the same file on disk the size and SHA-256 just
+    /// verified, so a file two models share reads right on both.
+    ///
+    /// # Errors
+    ///
+    /// When the records cannot be read or written: nothing is written then,
+    /// and the registration fails.
+    async fn record_files(
+        &self,
+        download: &CompletedDownload,
+        registered: &Model,
+    ) -> Result<(), RepositoryError> {
+        let mut files = Vec::new();
+        let mut on_disk = Vec::new();
+        for (file_index, entry) in download.hf_file_entries.iter().enumerate() {
+            let Some(file_path) = model_file_path(download, registered, entry) else {
                 continue;
             };
-            #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
-            let model_file = NewModelFile::new(
-                registered.id,
+            let role = match entry.component {
+                Some(component) => ModelFileRole::Component(component),
+                None if entry.role.is_projector() => ModelFileRole::Projector,
+                None => ModelFileRole::Weights,
+            };
+            files.push(NewModelFile {
+                model_id: registered.id,
+                file_index: i32::try_from(file_index).unwrap_or(i32::MAX),
                 file_path,
-                file_index as i32,
-                file_entry.size as i64,
-                Some(file_entry.sha256.clone()),
-            );
-            if let Err(e) = repo.insert(&model_file).await {
-                // Soft fail - log but don't propagate error
-                tracing::warn!(
-                    model_id = registered.id,
-                    file_path = %file_entry.path,
-                    error = %e,
-                    "Failed to insert model_files record - verification features may be unavailable"
-                );
+                role,
+                size: entry.size,
+                sha256: entry.sha256.clone(),
+            });
+            if let Some(path) = download.all_paths.get(file_index) {
+                on_disk.push((path.clone(), files.len() - 1));
             }
         }
+        let same = self
+            .same_file_elsewhere(registered.id, &files, on_disk)
+            .await?;
+        self.model_files_repo
+            .record(registered.id, &files, &same)
+            .await
+    }
+
+    /// Every other model's record of a file on disk among `files`, whose
+    /// places are `on_disk` (a path and the file's place in `files`), with
+    /// the size and SHA-256 `files` holds for it. Which files each model
+    /// uses is [`files_on_disk`]'s answer, read off the async threads.
+    async fn same_file_elsewhere(
+        &self,
+        model_id: i64,
+        files: &[NewModelFile],
+        on_disk: Vec<(std::path::PathBuf, usize)>,
+    ) -> Result<Vec<SameFile>, RepositoryError> {
+        let mut others = Vec::new();
+        for other in self.model_repo.list().await? {
+            if other.id != model_id {
+                let records = self.model_files_repo.get_by_model_id(other.id).await?;
+                others.push((other, records));
+            }
+        }
+        if others.is_empty() {
+            return Ok(Vec::new());
+        }
+        let matched = tokio::task::spawn_blocking(move || {
+            let mine: Vec<_> = on_disk
+                .into_iter()
+                .map(|(path, at)| (resolved_or_literal(&path), at))
+                .collect();
+            let mut matched = Vec::new();
+            for (other, records) in &others {
+                for file in files_on_disk(other, records) {
+                    let Some(record) = file.record else { continue };
+                    if let Some((_, at)) = mine.iter().find(|(path, _)| *path == file.resolved) {
+                        matched.push((other.id, record, *at));
+                    }
+                }
+            }
+            matched
+        })
+        .await
+        .map_err(|e| RepositoryError::Storage(format!("the files could not be compared: {e}")))?;
+        Ok(matched
+            .into_iter()
+            .map(|(other, file_path, at)| SameFile {
+                model_id: other,
+                file_path,
+                size: files[at].size,
+                sha256: files[at].sha256.clone(),
+            })
+            .collect())
     }
 }
 
@@ -333,6 +397,27 @@ mod tests {
                 models: Mutex::new(Vec::new()),
                 next_id: Mutex::new(1),
             }
+        }
+    }
+
+    /// Keeps no record: every record is taken, and none is held.
+    pub(super) struct NoRecords;
+
+    #[async_trait]
+    impl ModelFilesRepositoryPort for NoRecords {
+        async fn record(
+            &self,
+            _model_id: i64,
+            _files: &[NewModelFile],
+            _same_file_elsewhere: &[SameFile],
+        ) -> Result<(), RepositoryError> {
+            Ok(())
+        }
+        async fn get_by_model_id(
+            &self,
+            _model_id: i64,
+        ) -> Result<Vec<crate::domain::ModelFile>, RepositoryError> {
+            Ok(Vec::new())
         }
     }
 
@@ -410,11 +495,128 @@ mod tests {
         }
     }
 
+    /// One `record` call: the model, its files, and the other models'
+    /// records given their size and SHA-256.
+    type Recorded = (i64, Vec<NewModelFile>, Vec<SameFile>);
+
+    /// Holds `held`, another model's records, and keeps each `record` call.
+    #[derive(Default)]
+    struct SharedRecords {
+        held: Vec<crate::domain::ModelFile>,
+        recorded: Mutex<Vec<Recorded>>,
+    }
+
+    #[async_trait]
+    impl ModelFilesRepositoryPort for SharedRecords {
+        async fn record(
+            &self,
+            model_id: i64,
+            files: &[NewModelFile],
+            same_file_elsewhere: &[SameFile],
+        ) -> Result<(), RepositoryError> {
+            self.recorded.lock().unwrap().push((
+                model_id,
+                files.to_vec(),
+                same_file_elsewhere.to_vec(),
+            ));
+            Ok(())
+        }
+        async fn get_by_model_id(
+            &self,
+            model_id: i64,
+        ) -> Result<Vec<crate::domain::ModelFile>, RepositoryError> {
+            Ok(self
+                .held
+                .iter()
+                .filter(|record| record.model_id == model_id)
+                .cloned()
+                .collect())
+        }
+    }
+
+    /// Two variants of one repository share its projector. The second's
+    /// download records the projector with its size and SHA-256, and the
+    /// first model's record of the same file on disk is given them too, in
+    /// the same write.
+    #[tokio::test]
+    async fn a_file_another_model_records_takes_the_size_and_sha256_just_verified() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["a.Q4_K_M.gguf", "a.Q8_0.gguf", "mmproj.gguf"] {
+            std::fs::write(dir.path().join(name), name).unwrap();
+        }
+        let repo = Arc::new(MockModelRepo::new());
+        let first = repo
+            .insert(&NewModel::new(
+                "a".to_owned(),
+                dir.path().join("a.Q4_K_M.gguf"),
+                None,
+                Utc::now(),
+            ))
+            .await
+            .unwrap();
+        let held = |index, path: &str, role| crate::domain::ModelFile {
+            model_id: first.id,
+            file_index: index,
+            file_path: path.to_owned(),
+            role,
+            size: 1,
+            sha256: "0".repeat(64),
+        };
+        let records = Arc::new(SharedRecords {
+            held: vec![
+                held(0, "a.Q4_K_M.gguf", ModelFileRole::Weights),
+                held(1, "mmproj.gguf", ModelFileRole::Projector),
+            ],
+            ..SharedRecords::default()
+        });
+        let registrar =
+            ModelRegistrar::new(repo.clone(), Arc::new(NoopGgufParser), records.clone());
+        let weights = dir.path().join("a.Q8_0.gguf");
+        let projector = crate::ports::ResolvedFile {
+            sha256: "e".repeat(64),
+            ..crate::ports::ResolvedFile::stand_in_projector("mmproj.gguf", 300)
+        };
+        let download = CompletedDownload {
+            primary_path: weights.clone(),
+            all_paths: vec![weights, dir.path().join("mmproj.gguf")],
+            projector_path: None,
+            components: vec![],
+            variant_label: Some("Q8_0".to_owned()),
+            repo_id: "owner/a-GGUF".to_string(),
+            commit_sha: "1".repeat(40),
+            is_sharded: false,
+            file_paths: None,
+            hf_tags: vec![],
+            hf_file_entries: vec![
+                crate::ports::ResolvedFile::stand_in("a.Q8_0.gguf", 7),
+                projector,
+            ],
+        };
+
+        let second = registrar.register_model(&download).await.unwrap().model;
+
+        let recorded = records.recorded.lock().unwrap().clone();
+        let [(model, files, same)] = recorded.as_slice() else {
+            panic!("one write: {recorded:?}");
+        };
+        assert_eq!(*model, second.id);
+        assert_eq!(files.len(), 2);
+        assert_eq!(
+            same,
+            &[SameFile {
+                model_id: first.id,
+                file_path: "mmproj.gguf".to_owned(),
+                size: 300,
+                sha256: "e".repeat(64),
+            }]
+        );
+    }
+
     #[tokio::test]
     async fn test_register_model_basic() {
         let repo = Arc::new(MockModelRepo::new());
         let parser = Arc::new(NoopGgufParser);
-        let registrar = ModelRegistrar::new(repo.clone(), parser, None);
+        let registrar = ModelRegistrar::new(repo.clone(), parser, Arc::new(NoRecords));
 
         let download = CompletedDownload {
             primary_path: PathBuf::from("/models/test-model-q4_k_m.gguf"),
@@ -448,7 +650,7 @@ mod tests {
     async fn test_register_sharded_model() {
         let repo = Arc::new(MockModelRepo::new());
         let parser = Arc::new(NoopGgufParser);
-        let registrar = ModelRegistrar::new(repo.clone(), parser, None);
+        let registrar = ModelRegistrar::new(repo.clone(), parser, Arc::new(NoRecords));
 
         let download = CompletedDownload {
             primary_path: PathBuf::from("/models/llama-00001-of-00004.gguf"),

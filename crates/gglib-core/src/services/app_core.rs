@@ -108,7 +108,7 @@ impl AppCore {
         ModelRegistrar::new(
             Arc::clone(&self.models.repo),
             gguf_parser,
-            Some(Arc::clone(&self.verification.model_files_repo)),
+            Arc::clone(&self.verification.model_files_repo),
         )
     }
 

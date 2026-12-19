@@ -17,9 +17,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::{RwLock, mpsc};
 use tokio::task::JoinHandle;
 
-use super::model_row_roles::row_roles;
-use crate::domain::{ModelFile, ModelFolder};
-use crate::download::GgufFileRole;
+use crate::domain::{ModelFile, ModelFileRole, ModelFolder};
 use crate::ports::{
     DownloadManagerPort, GgufParserPort, HfClientPort, ModelFilesRepositoryPort, ModelRepository,
     RepositoryError,
@@ -56,19 +54,17 @@ pub enum ShardProgress {
 #[serde(tag = "type", rename_all = "snake_case")]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum ShardHealth {
-    /// File is healthy - hash matches expected OID.
+    /// The file hashes to the SHA-256 its record holds.
     Healthy,
-    /// File is corrupt - hash doesn't match expected OID.
+    /// The file hashes to another SHA-256 than its record holds.
     Corrupt {
-        /// Expected SHA256 hash (from `HuggingFace` OID).
+        /// The SHA-256 its record holds, as the Hub listed it.
         expected: String,
         /// Actual computed SHA256 hash.
         actual: String,
     },
     /// File is missing from disk.
     Missing,
-    /// No OID available to verify against.
-    NoOid,
 }
 
 /// What one of a model's files is, as verification names it.
@@ -90,22 +86,16 @@ pub enum VerifiedFileKind {
 }
 
 impl VerifiedFileKind {
-    /// The kind of each of `files`, a model's rows in file order, whose
-    /// roles are `roles`, in the same order, `None` where a role cannot be
-    /// told: a row holding an absolute path is a companion, a row whose role
-    /// is projector the projector, and every other row a weights shard.
+    /// The kind of each of `files`, a model's rows in file order, by the
+    /// role each records: a companion, the projector, or a weights shard.
     #[must_use]
-    pub fn of_rows(files: &[ModelFile], roles: &[Option<GgufFileRole>]) -> Vec<Self> {
-        let kind_of = |(file, role): (&ModelFile, &Option<GgufFileRole>)| {
-            if Path::new(&file.file_path).is_absolute() {
-                Some(Self::Companion)
-            } else if role.is_some_and(GgufFileRole::is_projector) {
-                Some(Self::Projector)
-            } else {
-                None
-            }
+    pub fn of_rows(files: &[ModelFile]) -> Vec<Self> {
+        let kind_of = |file: &ModelFile| match file.role {
+            ModelFileRole::Component(_) => Some(Self::Companion),
+            ModelFileRole::Projector => Some(Self::Projector),
+            ModelFileRole::Weights => None,
         };
-        let rows = || files.iter().zip(roles);
+        let rows = || files.iter();
         let of = rows().filter(|&row| kind_of(row).is_none()).count();
         let mut number = 0;
         rows()
@@ -429,8 +419,7 @@ impl ModelVerificationService {
 
         // The folder the download wrote the files in, where each row is read.
         let folder = ModelFolder::of(&model.file_path, &model_files);
-        let roles = row_roles(&model, &folder, &model_files, &self.gguf_parser).await;
-        let kinds = VerifiedFileKind::of_rows(&model_files, &roles);
+        let kinds = VerifiedFileKind::of_rows(&model_files);
 
         let total_shards = model_files.len();
 
@@ -438,7 +427,6 @@ impl ModelVerificationService {
         let (tx, rx) = mpsc::channel(100);
 
         // Clone dependencies for the async task
-        let model_files_repo = Arc::clone(&self.model_files_repo);
         let _model_repo = Arc::clone(&self.model_repo);
 
         // Spawn verification task
@@ -460,19 +448,6 @@ impl ModelVerificationService {
 
                 let resolved_path = folder.file(&file.file_path);
                 let health = Self::verify_shard(file, &resolved_path, model_id, place, &tx).await;
-
-                // Update verification timestamp
-                if let Err(e) = model_files_repo
-                    .update_verification_time(file.id, Utc::now())
-                    .await
-                {
-                    tracing::warn!(
-                        model_id = model_id,
-                        file_id = file.id,
-                        error = %e,
-                        "Failed to update verification timestamp"
-                    );
-                }
 
                 shard_reports.push(ShardHealthReport {
                     index,
@@ -499,7 +474,8 @@ impl ModelVerificationService {
         Ok((rx, handle))
     }
 
-    /// Verify a single shard by computing its SHA256 and comparing with OID.
+    /// Verify a single shard by computing its SHA-256 and comparing it with
+    /// the one its record holds.
     #[allow(clippy::cognitive_complexity)]
     pub(super) async fn verify_shard(
         file: &ModelFile,
@@ -508,24 +484,7 @@ impl ModelVerificationService {
         place: FilePlace,
         tx: &mpsc::Sender<VerificationProgress>,
     ) -> ShardHealth {
-        // Check if OID is available
-        let Some(ref expected_oid) = file.hf_oid else {
-            return ShardHealth::NoOid;
-        };
-
-        // SHA256 hashes are 64 hex characters. If the stored OID is shorter
-        // (e.g. 40 chars = Git SHA-1), it's the wrong hash type and can't be
-        // used for verification.
-        if expected_oid.len() != 64 {
-            tracing::warn!(
-                model_id = model_id,
-                file_path = %file.file_path,
-                oid_len = expected_oid.len(),
-                "Stored OID is not a SHA256 hash (expected 64 hex chars). \
-                 Re-download or update model metadata to fix."
-            );
-            return ShardHealth::NoOid;
-        }
+        let expected_oid = &file.sha256;
 
         let file_path = resolved_path;
 

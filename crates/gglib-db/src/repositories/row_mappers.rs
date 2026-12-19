@@ -264,21 +264,25 @@ pub(crate) fn path_list_json(paths: &[std::path::PathBuf]) -> Option<String> {
     serde_json::to_string(&normalized).ok()
 }
 
-/// Parse a database row into a `ModelFile`.
+/// Parse a database row into a `ModelFile`. A role no record is written
+/// with is a decode error.
 pub(crate) fn map_model_file_row(
     row: &sqlx::sqlite::SqliteRow,
 ) -> Result<gglib_core::domain::ModelFile, sqlx::Error> {
+    let role: String = row.try_get("role")?;
+    let size: i64 = row.try_get("size")?;
     Ok(gglib_core::domain::ModelFile {
-        id: row.try_get("id")?,
         model_id: row.try_get("model_id")?,
-        file_path: row.try_get("file_path")?,
         file_index: row.try_get("file_index")?,
-        expected_size: row.try_get("expected_size")?,
-        hf_oid: row.try_get("hf_oid")?,
-        last_verified_at: row
-            .try_get::<Option<String>, _>("last_verified_at")?
-            .and_then(|s| DateTime::parse_from_rfc3339(&s).ok())
-            .map(|dt| dt.with_timezone(&Utc)),
+        file_path: row.try_get("file_path")?,
+        role: role
+            .parse()
+            .map_err(|e: String| sqlx::Error::ColumnDecode {
+                index: "role".to_owned(),
+                source: e.into(),
+            })?,
+        size: u64::try_from(size).unwrap_or(0),
+        sha256: row.try_get("sha256")?,
     })
 }
 

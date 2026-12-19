@@ -5,9 +5,9 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use gglib_core::domain::capability_tags::capabilities_of;
-use gglib_core::domain::{ListedModel, Model, ModelFolder, openai_model_ids};
+use gglib_core::domain::{ListedModel, openai_model_ids};
 use gglib_core::ports::{ModelFilesRepositoryPort, ModelRepository};
-use gglib_core::services::{resident_bytes, total_model_bytes, weights_paths};
+use gglib_core::services::{files_on_disk, resident_bytes, total_model_bytes};
 
 use crate::errors::GglibError;
 use crate::verdict::{FitVerdict, ModelShape};
@@ -102,20 +102,19 @@ pub(crate) async fn remove(
     id: i64,
 ) -> Result<(), GglibError> {
     let model = models.get_by_id(id).await?;
-    let mut others = Vec::new();
+    let mut used_by_others = HashSet::new();
     for other in models.list().await? {
         if other.id != id {
-            others.push(other);
+            let rows = model_files.get_by_model_id(other.id).await?;
+            used_by_others.extend(files_on_disk(&other, &rows).into_iter().map(|f| f.resolved));
         }
     }
     let rows = model_files.get_by_model_id(id).await?;
-    let folder = ModelFolder::of(&model.file_path, &rows);
-    let named_by_others: HashSet<PathBuf> = others.iter().flat_map(files_named_by).collect();
-
-    let mut files: Vec<PathBuf> = weights_paths(&model.file_path);
-    files.extend(rows.iter().map(|row| folder.file(&row.file_path)));
-    files.extend(files_named_by(&model));
-    files.retain(|file| !named_by_others.contains(file));
+    let mut files: Vec<PathBuf> = files_on_disk(&model, &rows)
+        .into_iter()
+        .filter(|file| !used_by_others.contains(&file.resolved))
+        .map(|file| file.path)
+        .collect();
     files.sort();
     files.dedup();
 
@@ -131,20 +130,6 @@ pub(crate) async fn remove(
         remove_empty_folders(file, models_dir);
     }
     Ok(())
-}
-
-/// The files a model's row names: its weights' first file, its projector
-/// and its companions.
-fn files_named_by(model: &Model) -> Vec<PathBuf> {
-    std::iter::once(model.file_path.clone())
-        .chain(model.projector_path.clone())
-        .chain(
-            model
-                .components
-                .iter()
-                .map(|component| component.path.clone()),
-        )
-        .collect()
 }
 
 /// Remove each folder `file` was in that is now empty, from its own up to,

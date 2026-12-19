@@ -14,13 +14,11 @@ fn test_shard_health_variants() {
         actual: "def456".to_string(),
     };
     let missing = ShardHealth::Missing;
-    let no_oid = ShardHealth::NoOid;
 
     // All variants should be creatable
     assert!(matches!(healthy, ShardHealth::Healthy));
     assert!(matches!(corrupt, ShardHealth::Corrupt { .. }));
     assert!(matches!(missing, ShardHealth::Missing));
-    assert!(matches!(no_oid, ShardHealth::NoOid));
 }
 
 #[test]

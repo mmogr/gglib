@@ -25,7 +25,7 @@ use sqlx::SqliteConnection;
 /// column or an index, and whenever the form of what a row stores changes.
 /// Then rewrite the snapshot with
 /// `GGLIB_UPDATE_SCHEMA_SNAPSHOT=1 cargo test -p gglib-db schema_snapshot`.
-pub const SCHEMA_GENERATION: i64 = 12;
+pub const SCHEMA_GENERATION: i64 = 13;
 
 /// What a database file holds, as an open reads it before writing anything.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,9 +125,10 @@ impl std::fmt::Display for OlderLibrary {
              quit the gglib desktop app, run `gglib daemon stop`, then move {db} aside, and \
              {db}-wal and {db}-shm with it if they are beside it. gglib then makes a new \
              library, without the old one's chats, settings, tool servers, paired devices, or \
-             benchmark, compare and tune history. The model files are not touched: add your \
-             models to the new library again. To give a development build a library of its \
-             own, set GGLIB_DATA_DIR and GGLIB_DAEMON_PORT for it."
+             benchmark, compare and tune history. The model files are not touched: download \
+             each model again, and gglib checks the files already on disk and keeps those \
+             that match. To give a development build a library of its own, set \
+             GGLIB_DATA_DIR and GGLIB_DAEMON_PORT for it."
         )
     }
 }

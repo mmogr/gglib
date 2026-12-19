@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use gglib_core::domain::{NewModel, NewModelFile};
+use gglib_core::domain::{ModelFileRole, NewModel, NewModelFile};
 use gglib_core::download::DownloadError;
 use gglib_core::ports::huggingface::fake_hub::{FakeHub, hub_file};
 use gglib_core::ports::{AskedDownloads, FirstBytesParser, ModelFilesRepositoryPort};
@@ -85,9 +85,15 @@ impl Library {
         model.hf_repo_id = Some(REPO.to_owned());
         model.variant_label = Some("Q8_0".to_owned());
         let id = self.state.core.models().add(model).await.unwrap().id;
-        let oid = Some(HEALTHY_OID.to_owned());
-        let row = NewModelFile::new(id, WEIGHTS.to_owned(), 0, 7, oid);
-        self.files.insert(&row).await.unwrap();
+        let row = NewModelFile {
+            model_id: id,
+            file_index: 0,
+            file_path: WEIGHTS.to_owned(),
+            role: ModelFileRole::Weights,
+            size: 7,
+            sha256: HEALTHY_OID.to_owned(),
+        };
+        self.files.record(id, &[row], &[]).await.unwrap();
         id
     }
 

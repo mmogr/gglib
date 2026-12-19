@@ -26,7 +26,9 @@ fn the_refusal_of_an_older_library_names_the_file_and_how_to_start_a_new_one() {
         format!("move {db} aside, and {db}-wal and {db}-shm with it if they are beside it"),
         "chats, settings, tool servers, paired devices, or benchmark, compare and tune history"
             .to_owned(),
-        "The model files are not touched".to_owned(),
+        "The model files are not touched: download each model again, and gglib checks the \
+         files already on disk and keeps those that match."
+            .to_owned(),
         "GGLIB_DATA_DIR and GGLIB_DAEMON_PORT".to_owned(),
     ] {
         assert!(said.contains(&part), "{part:?} in {said}");

@@ -1,11 +1,9 @@
-//! Repository for managing model files in the database.
+//! Repository for the records of each model's files.
 //!
-//! This repository handles CRUD operations for model file entries,
-//! which track per-shard metadata including OIDs for verification.
+//! Each record holds a file's role, and the size and SHA-256 the Hub listed
+//! for it, which verification and the update check compare against.
 
-use anyhow::Result;
-use chrono::{DateTime, Utc};
-use gglib_core::domain::{ModelFile, NewModelFile};
+use gglib_core::domain::{ModelFile, NewModelFile, SameFile};
 use gglib_core::ports::{ModelFilesRepositoryPort, RepositoryError};
 use sqlx::SqlitePool;
 
@@ -22,43 +20,68 @@ fn storage(e: &sqlx::Error) -> RepositoryError {
     RepositoryError::Storage(e.to_string())
 }
 
+/// A size as a column holds it.
+fn stored_size(size: u64) -> i64 {
+    i64::try_from(size).unwrap_or(i64::MAX)
+}
+
 #[async_trait::async_trait]
 impl ModelFilesRepositoryPort for ModelFilesRepository {
-    /// A model downloaded again, by a repair or an update, already has a row
-    /// per file. That row takes the new index, size and OID, and the time it
-    /// was verified is kept only while the OID is the one verified.
-    async fn insert(&self, file: &NewModelFile) -> Result<(), RepositoryError> {
-        sqlx::query(
-            r"
-            INSERT INTO model_files 
-                (model_id, file_path, file_index, expected_size, hf_oid)
-            VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT(model_id, file_path) DO UPDATE SET
-                file_index = excluded.file_index,
-                expected_size = excluded.expected_size,
-                last_verified_at = CASE
-                    WHEN model_files.hf_oid IS excluded.hf_oid THEN model_files.last_verified_at
-                END,
-                hf_oid = excluded.hf_oid
-            ",
-        )
-        .bind(file.model_id)
-        .bind(&file.file_path)
-        .bind(file.file_index)
-        .bind(file.expected_size)
-        .bind(&file.hf_oid)
-        .execute(&self.pool)
-        .await
-        .map_err(|e| storage(&e))?;
-
-        Ok(())
+    /// One transaction: the model's records are replaced by `files`, and
+    /// each other model's record of the same file takes its size and
+    /// SHA-256.
+    async fn record(
+        &self,
+        model_id: i64,
+        files: &[NewModelFile],
+        same_file_elsewhere: &[SameFile],
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await.map_err(|e| storage(&e))?;
+        sqlx::query("DELETE FROM model_files WHERE model_id = ?")
+            .bind(model_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| storage(&e))?;
+        for file in files {
+            sqlx::query(
+                r"
+                INSERT INTO model_files (model_id, file_index, file_path, role, size, sha256)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ",
+            )
+            .bind(model_id)
+            .bind(file.file_index)
+            .bind(&file.file_path)
+            .bind(file.role.as_str())
+            .bind(stored_size(file.size))
+            .bind(&file.sha256)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| storage(&e))?;
+        }
+        for same in same_file_elsewhere {
+            sqlx::query(
+                r"
+                UPDATE model_files SET size = ?, sha256 = ?
+                WHERE model_id = ? AND file_path = ?
+                ",
+            )
+            .bind(stored_size(same.size))
+            .bind(&same.sha256)
+            .bind(same.model_id)
+            .bind(&same.file_path)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| storage(&e))?;
+        }
+        tx.commit().await.map_err(|e| storage(&e))
     }
 
     /// Returns files ordered by `file_index`.
     async fn get_by_model_id(&self, model_id: i64) -> Result<Vec<ModelFile>, RepositoryError> {
         let rows = sqlx::query(
             r"
-            SELECT id, model_id, file_path, file_index, expected_size, hf_oid, last_verified_at
+            SELECT model_id, file_index, file_path, role, size, sha256
             FROM model_files
             WHERE model_id = ?
             ORDER BY file_index ASC
@@ -73,52 +96,12 @@ impl ModelFilesRepositoryPort for ModelFilesRepository {
             .map(|row| map_model_file_row(row).map_err(|e| storage(&e)))
             .collect()
     }
-
-    async fn update_verification_time(
-        &self,
-        id: i64,
-        verified_at: DateTime<Utc>,
-    ) -> Result<(), RepositoryError> {
-        sqlx::query(
-            r"
-            UPDATE model_files
-            SET last_verified_at = ?
-            WHERE id = ?
-            ",
-        )
-        .bind(verified_at.to_rfc3339())
-        .bind(id)
-        .execute(&self.pool)
-        .await
-        .map_err(|e| storage(&e))?;
-
-        Ok(())
-    }
 }
 
 impl ModelFilesRepository {
     /// Create a new `ModelFilesRepository`.
-    pub fn new(pool: SqlitePool) -> Self {
+    pub const fn new(pool: SqlitePool) -> Self {
         Self { pool }
-    }
-
-    /// Get a specific model file by ID.
-    pub async fn get_by_id(&self, id: i64) -> Result<Option<ModelFile>> {
-        let row = sqlx::query(
-            r"
-            SELECT id, model_id, file_path, file_index, expected_size, hf_oid, last_verified_at
-            FROM model_files
-            WHERE id = ?
-            ",
-        )
-        .bind(id)
-        .fetch_optional(&self.pool)
-        .await?;
-
-        row.as_ref()
-            .map(map_model_file_row)
-            .transpose()
-            .map_err(|e: sqlx::Error| anyhow::Error::from(e))
     }
 }
 
@@ -126,123 +109,142 @@ impl ModelFilesRepository {
 mod tests {
     use super::*;
     use crate::setup::setup_test_database;
-    use gglib_core::domain::NewModel;
+    use chrono::Utc;
+    use gglib_core::domain::{ComponentRole, ModelFileRole, NewModel};
     use std::path::PathBuf;
 
-    async fn setup_test_model(pool: &SqlitePool) -> Result<i64> {
+    async fn setup_test_model(pool: &SqlitePool, path: &str) -> i64 {
         use crate::repositories::SqliteModelRepository;
         use gglib_core::ModelRepository;
 
         let model_repo = SqliteModelRepository::new(pool.clone());
         let new_model = NewModel::new(
             "Test Model".to_string(),
-            PathBuf::from("/tmp/test.gguf"),
+            PathBuf::from(path),
             Some(7.0),
             Utc::now(),
         );
-
-        let model = model_repo.insert(&new_model).await?;
-        Ok(model.id)
+        model_repo.insert(&new_model).await.unwrap().id
     }
 
-    #[tokio::test]
-    async fn test_insert_and_get_model_files() {
-        let pool = setup_test_database().await.unwrap();
-        let model_id = setup_test_model(&pool).await.unwrap();
-        let repo = ModelFilesRepository::new(pool);
-
-        // Insert a model file
-        let new_file = NewModelFile::new(
+    fn file(
+        model_id: i64,
+        index: i32,
+        path: &str,
+        role: ModelFileRole,
+        digit: char,
+    ) -> NewModelFile {
+        NewModelFile {
             model_id,
-            "model.gguf".to_string(),
-            0,
-            1024 * 1024 * 100, // 100MB
-            Some("abc123def456".to_string()),
-        );
-
-        repo.insert(&new_file).await.unwrap();
-
-        // Get files by model ID
-        let files = repo.get_by_model_id(model_id).await.unwrap();
-        assert_eq!(files.len(), 1);
-        assert_eq!(files[0].file_path, "model.gguf");
-        assert_eq!(files[0].hf_oid, Some("abc123def456".to_string()));
+            file_index: index,
+            file_path: path.to_owned(),
+            role,
+            size: 1024 * u64::try_from(index + 1).unwrap(),
+            sha256: digit.to_string().repeat(64),
+        }
     }
 
+    /// A model's files are recorded with their roles, sizes and SHA-256s,
+    /// and read back in file order.
     #[tokio::test]
-    async fn test_update_verification_time() {
+    async fn a_models_files_are_recorded_and_read_back_in_order() {
         let pool = setup_test_database().await.unwrap();
-        let model_id = setup_test_model(&pool).await.unwrap();
+        let model_id = setup_test_model(&pool, "/tmp/test.gguf").await;
         let repo = ModelFilesRepository::new(pool);
-
-        let new_file = NewModelFile::new(model_id, "model.gguf".to_string(), 0, 1024, None);
-
-        repo.insert(&new_file).await.unwrap();
-
-        // Get the file ID from the database
-        let files = repo.get_by_model_id(model_id).await.unwrap();
-        assert_eq!(files.len(), 1);
-        let file_id = files[0].id;
-
-        // Update verification time
-        let now = Utc::now();
-        repo.update_verification_time(file_id, now).await.unwrap();
-
-        // Verify it was updated
-        let file = repo.get_by_id(file_id).await.unwrap().unwrap();
-        assert!(file.last_verified_at.is_some());
-    }
-
-    /// A repair or an update registers the model's files again: the row is
-    /// the same row, with the OID and size of what was fetched, and it is no
-    /// longer verified.
-    #[tokio::test]
-    async fn a_file_inserted_again_takes_the_new_oid_and_is_unverified() {
-        let pool = setup_test_database().await.unwrap();
-        let model_id = setup_test_model(&pool).await.unwrap();
-        let repo = ModelFilesRepository::new(pool);
-        let file = |index, size, oid: &str| {
-            NewModelFile::new(
+        let files = [
+            file(model_id, 0, "model.gguf", ModelFileRole::Weights, 'a'),
+            file(model_id, 1, "mmproj.gguf", ModelFileRole::Projector, 'b'),
+            file(
                 model_id,
-                "mmproj-F16.gguf".to_string(),
-                index,
-                size,
-                Some(oid.to_string()),
-            )
-        };
-        repo.insert(&file(1, 100, "old")).await.unwrap();
-        let first = repo.get_by_model_id(model_id).await.unwrap().remove(0);
-        repo.update_verification_time(first.id, Utc::now())
-            .await
-            .unwrap();
+                2,
+                "/models/o_vae/ae.safetensors",
+                ModelFileRole::Component(ComponentRole::Vae),
+                'c',
+            ),
+        ];
 
-        repo.insert(&file(2, 120, "new")).await.unwrap();
+        repo.record(model_id, &files, &[]).await.unwrap();
 
-        let rows = repo.get_by_model_id(model_id).await.unwrap();
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].id, first.id);
-        assert_eq!(rows[0].hf_oid.as_deref(), Some("new"));
-        assert_eq!((rows[0].file_index, rows[0].expected_size), (2, 120));
-        assert!(rows[0].last_verified_at.is_none());
+        assert_eq!(repo.get_by_model_id(model_id).await.unwrap(), files);
     }
 
+    /// Recording a model's files again replaces the records it had: one
+    /// it no longer has goes, and the rest take what was just recorded.
     #[tokio::test]
-    async fn a_file_inserted_again_unchanged_stays_verified() {
+    async fn recording_again_replaces_the_models_records() {
         let pool = setup_test_database().await.unwrap();
-        let model_id = setup_test_model(&pool).await.unwrap();
+        let model_id = setup_test_model(&pool, "/tmp/test.gguf").await;
         let repo = ModelFilesRepository::new(pool);
-        let file = NewModelFile::new(model_id, "m.gguf".to_string(), 0, 100, Some("oid".into()));
-        repo.insert(&file).await.unwrap();
-        let first = repo.get_by_model_id(model_id).await.unwrap().remove(0);
-        repo.update_verification_time(first.id, Utc::now())
+        let old = [
+            file(model_id, 0, "model.gguf", ModelFileRole::Weights, 'a'),
+            file(
+                model_id,
+                1,
+                "mmproj-old.gguf",
+                ModelFileRole::Projector,
+                'b',
+            ),
+        ];
+        repo.record(model_id, &old, &[]).await.unwrap();
+
+        let new = [file(model_id, 0, "model.gguf", ModelFileRole::Weights, 'd')];
+        repo.record(model_id, &new, &[]).await.unwrap();
+
+        assert_eq!(repo.get_by_model_id(model_id).await.unwrap(), new);
+    }
+
+    /// Another model's record of the same file takes the size and SHA-256
+    /// just recorded, and nothing else of it changes.
+    #[tokio::test]
+    async fn another_models_record_of_the_same_file_takes_its_size_and_sha256() {
+        let pool = setup_test_database().await.unwrap();
+        let first = setup_test_model(&pool, "/tmp/first.gguf").await;
+        let second = setup_test_model(&pool, "/tmp/second.gguf").await;
+        let repo = ModelFilesRepository::new(pool);
+        let shared = "/models/o_vae/ae.safetensors";
+        let vae = ModelFileRole::Component(ComponentRole::Vae);
+        repo.record(second, &[file(second, 1, shared, vae, 'a')], &[])
             .await
             .unwrap();
 
-        repo.insert(&file).await.unwrap();
+        let same = SameFile {
+            model_id: second,
+            file_path: shared.to_owned(),
+            size: 4096,
+            sha256: "e".repeat(64),
+        };
+        repo.record(first, &[file(first, 1, shared, vae, 'e')], &[same])
+            .await
+            .unwrap();
 
-        let rows = repo.get_by_model_id(model_id).await.unwrap();
-        assert_eq!(rows.len(), 1);
-        assert!(rows[0].last_verified_at.is_some());
+        let theirs = repo.get_by_model_id(second).await.unwrap();
+        assert_eq!(theirs.len(), 1);
+        assert_eq!(
+            (theirs[0].size, theirs[0].sha256.as_str()),
+            (4096, "e".repeat(64).as_str())
+        );
+        assert_eq!((theirs[0].file_index, theirs[0].role), (1, vae));
+    }
+
+    /// A record whose SHA-256 is not 64 characters is refused, and with it
+    /// every write of the same call: the model keeps the records it had.
+    #[tokio::test]
+    async fn a_record_that_fails_writes_nothing() {
+        let pool = setup_test_database().await.unwrap();
+        let model_id = setup_test_model(&pool, "/tmp/test.gguf").await;
+        let repo = ModelFilesRepository::new(pool);
+        let kept = [file(model_id, 0, "model.gguf", ModelFileRole::Weights, 'a')];
+        repo.record(model_id, &kept, &[]).await.unwrap();
+
+        let mut short = file(model_id, 0, "model.gguf", ModelFileRole::Weights, 'b');
+        short.sha256 = "b".repeat(40);
+        let refused = repo.record(model_id, &[short], &[]).await;
+
+        assert!(
+            matches!(refused, Err(RepositoryError::Storage(_))),
+            "{refused:?}"
+        );
+        assert_eq!(repo.get_by_model_id(model_id).await.unwrap(), kept);
     }
 
     /// What the database says of a failure is the whole of the error: a
@@ -250,20 +252,17 @@ mod tests {
     #[tokio::test]
     async fn a_failure_of_the_database_is_a_storage_error_in_its_words() {
         let pool = setup_test_database().await.unwrap();
-        let model_id = setup_test_model(&pool).await.unwrap();
+        let model_id = setup_test_model(&pool, "/tmp/test.gguf").await;
         sqlx::query("DROP TABLE model_files")
             .execute(&pool)
             .await
             .unwrap();
         let repo = ModelFilesRepository::new(pool);
-        let file = NewModelFile::new(model_id, "m.gguf".to_string(), 0, 100, None);
+        let one = file(model_id, 0, "m.gguf", ModelFileRole::Weights, 'a');
 
         let failures = [
-            repo.insert(&file).await.unwrap_err(),
+            repo.record(model_id, &[one], &[]).await.unwrap_err(),
             repo.get_by_model_id(model_id).await.unwrap_err(),
-            repo.update_verification_time(1, Utc::now())
-                .await
-                .unwrap_err(),
         ];
 
         let said = "error returned from database: (code: 1) no such table: model_files";
@@ -273,27 +272,5 @@ mod tests {
                 "{failure:?}"
             );
         }
-    }
-
-    /// The table is not `STRICT`: a column can hold what a row cannot take.
-    #[tokio::test]
-    async fn a_row_that_cannot_be_decoded_is_a_storage_error_in_its_words() {
-        let pool = setup_test_database().await.unwrap();
-        let model_id = setup_test_model(&pool).await.unwrap();
-        sqlx::query(
-            "INSERT INTO model_files (model_id, file_path, file_index, expected_size)
-             VALUES (?, 'm.gguf', 'not a number', 1)",
-        )
-        .bind(model_id)
-        .execute(&pool)
-        .await
-        .unwrap();
-        let repo = ModelFilesRepository::new(pool);
-
-        let failure = repo.get_by_model_id(model_id).await.unwrap_err();
-
-        let said = "error occurred while decoding column \"file_index\": mismatched types; \
-                    Rust type `i32` (as SQL type `INTEGER`) is not compatible with SQL type `TEXT`";
-        assert_eq!(failure.to_string(), format!("Storage error: {said}"));
     }
 }

@@ -6,11 +6,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 
 use super::*;
 use crate::domain::image_family_goldens::Golden;
-use crate::domain::{ComponentRole, ImageFamily, Model, ModelComponent, ModelFile, NewModel};
+use crate::domain::{
+    ComponentRole, ImageFamily, Model, ModelComponent, ModelFile, NewModel, SameFile,
+};
 use crate::paths::canonical_model_path;
 use crate::ports::huggingface::fake_hub::stand_in_sha256;
 use crate::ports::{
@@ -94,21 +96,22 @@ struct RecordedRows(Mutex<Vec<(String, i32, Option<String>)>>);
 
 #[async_trait]
 impl ModelFilesRepositoryPort for RecordedRows {
-    async fn insert(&self, file: &NewModelFile) -> Result<(), RepositoryError> {
-        self.0
-            .lock()
-            .unwrap()
-            .push((file.file_path.clone(), file.file_index, file.hf_oid.clone()));
+    async fn record(
+        &self,
+        _model_id: i64,
+        files: &[NewModelFile],
+        _same_file_elsewhere: &[SameFile],
+    ) -> Result<(), RepositoryError> {
+        for file in files {
+            self.0.lock().unwrap().push((
+                file.file_path.clone(),
+                file.file_index,
+                Some(file.sha256.clone()),
+            ));
+        }
         Ok(())
     }
     async fn get_by_model_id(&self, _model_id: i64) -> Result<Vec<ModelFile>, RepositoryError> {
-        unimplemented!("a registration only stores rows")
-    }
-    async fn update_verification_time(
-        &self,
-        _id: i64,
-        _at: DateTime<Utc>,
-    ) -> Result<(), RepositoryError> {
         unimplemented!("a registration only stores rows")
     }
 }
@@ -194,7 +197,7 @@ struct Registered {
 
 async fn register_into(repo: Arc<OneSlotRepo>, download: &CompletedDownload) -> Registered {
     let rows = Arc::new(RecordedRows::default());
-    let registrar = ModelRegistrar::new(repo.clone(), Arc::new(FluxParser), Some(rows.clone()));
+    let registrar = ModelRegistrar::new(repo.clone(), Arc::new(FluxParser), rows.clone());
     let answer = registrar.register_model(download).await.unwrap();
     let stored = repo.0.lock().unwrap().clone().expect("a model is stored");
     let rows = rows.0.lock().unwrap().clone();

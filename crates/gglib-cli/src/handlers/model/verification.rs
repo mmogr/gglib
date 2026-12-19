@@ -156,13 +156,11 @@ pub(super) fn summary_row(shard: &ShardHealthReport) -> String {
     )
 }
 
-/// The mark a file's health is printed with: ✓ matched, ✗ damaged, ⚠ not
-/// compared.
-fn file_mark(health: &ShardHealth) -> &'static str {
+/// The mark a file's health is printed with: ✓ matched, ✗ damaged.
+const fn file_mark(health: &ShardHealth) -> &'static str {
     match health {
         ShardHealth::Healthy => "✓",
         ShardHealth::Corrupt { .. } | ShardHealth::Missing => "✗",
-        ShardHealth::NoOid => "⚠",
     }
 }
 

@@ -4,11 +4,11 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use sha2::{Digest, Sha256};
 
 use super::*;
-use crate::domain::{Model, NewModel, NewModelFile};
+use crate::domain::{Model, ModelFileRole, NewModel, NewModelFile, SameFile};
 use crate::ports::huggingface::fake_hub::{FakeHub, hub_file, undigested_file};
 use crate::ports::{AskedDownloads, FirstBytesParser, ModelFilesRepositoryPort};
 use crate::services::model_projector::tests::OneModelRepo;
@@ -22,18 +22,16 @@ pub(crate) struct Rows(pub(crate) Vec<ModelFile>);
 
 #[async_trait]
 impl ModelFilesRepositoryPort for Rows {
-    async fn insert(&self, _file: &NewModelFile) -> Result<(), RepositoryError> {
+    async fn record(
+        &self,
+        _model_id: i64,
+        _files: &[NewModelFile],
+        _same_file_elsewhere: &[SameFile],
+    ) -> Result<(), RepositoryError> {
         unimplemented!("the rows are the ones it was made with")
     }
     async fn get_by_model_id(&self, _model_id: i64) -> Result<Vec<ModelFile>, RepositoryError> {
         Ok(self.0.clone())
-    }
-    async fn update_verification_time(
-        &self,
-        _id: i64,
-        _at: DateTime<Utc>,
-    ) -> Result<(), RepositoryError> {
-        Ok(())
     }
 }
 
@@ -41,15 +39,20 @@ pub(super) fn sha256(content: &str) -> String {
     format!("{:x}", Sha256::digest(content.as_bytes()))
 }
 
+/// The record of file `name`, at `index`, with `oid` as its SHA-256: a
+/// projector when it is named as one, weights otherwise.
 pub(super) fn row(index: i32, name: &str, oid: &str) -> ModelFile {
     ModelFile {
-        id: i64::from(index) + 1,
         model_id: 1,
-        file_path: name.to_owned(),
         file_index: index,
-        expected_size: 1,
-        hf_oid: Some(oid.to_owned()),
-        last_verified_at: None,
+        file_path: name.to_owned(),
+        role: if name.contains("mmproj") {
+            ModelFileRole::Projector
+        } else {
+            ModelFileRole::Weights
+        },
+        size: 1,
+        sha256: oid.to_owned(),
     }
 }
 

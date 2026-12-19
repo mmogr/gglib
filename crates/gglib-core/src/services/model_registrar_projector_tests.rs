@@ -4,10 +4,9 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 
 use super::*;
-use crate::domain::{Model, ModelFile, NewModel};
+use crate::domain::{Model, ModelFile, NewModel, SameFile};
 use crate::paths::canonical_model_path;
 use crate::ports::FirstBytesParser;
 use crate::ports::ResolvedFile;
@@ -58,21 +57,22 @@ struct RecordedRows(Mutex<Vec<(String, i32, Option<String>)>>);
 
 #[async_trait]
 impl ModelFilesRepositoryPort for RecordedRows {
-    async fn insert(&self, file: &NewModelFile) -> Result<(), RepositoryError> {
-        self.0
-            .lock()
-            .unwrap()
-            .push((file.file_path.clone(), file.file_index, file.hf_oid.clone()));
+    async fn record(
+        &self,
+        _model_id: i64,
+        files: &[NewModelFile],
+        _same_file_elsewhere: &[SameFile],
+    ) -> Result<(), RepositoryError> {
+        for file in files {
+            self.0.lock().unwrap().push((
+                file.file_path.clone(),
+                file.file_index,
+                Some(file.sha256.clone()),
+            ));
+        }
         Ok(())
     }
     async fn get_by_model_id(&self, _model_id: i64) -> Result<Vec<ModelFile>, RepositoryError> {
-        unimplemented!("a registration only stores rows")
-    }
-    async fn update_verification_time(
-        &self,
-        _id: i64,
-        _at: DateTime<Utc>,
-    ) -> Result<(), RepositoryError> {
         unimplemented!("a registration only stores rows")
     }
 }
@@ -114,8 +114,7 @@ pub(super) async fn register(download: &CompletedDownload) -> Registered {
 
 async fn register_into(repo: Arc<OneSlotRepo>, download: &CompletedDownload) -> Registered {
     let rows = Arc::new(RecordedRows::default());
-    let registrar =
-        ModelRegistrar::new(repo.clone(), Arc::new(FirstBytesParser), Some(rows.clone()));
+    let registrar = ModelRegistrar::new(repo.clone(), Arc::new(FirstBytesParser), rows.clone());
     let answer = registrar.register_model(download).await.unwrap();
     let stored = repo.0.lock().unwrap().clone().expect("a model is stored");
     let rows = rows.0.lock().unwrap().clone();
@@ -170,7 +169,7 @@ async fn the_generation_config_is_read_at_the_downloads_commit() {
     let registrar = ModelRegistrar::new(
         Arc::new(OneSlotRepo::default()),
         Arc::new(FirstBytesParser),
-        Some(Arc::new(RecordedRows::default())),
+        Arc::new(RecordedRows::default()),
     )
     .with_hf_client(Arc::clone(&hub) as _);
 
@@ -284,38 +283,37 @@ struct RefusedRows;
 
 #[async_trait]
 impl ModelFilesRepositoryPort for RefusedRows {
-    async fn insert(&self, _file: &NewModelFile) -> Result<(), RepositoryError> {
+    async fn record(
+        &self,
+        _model_id: i64,
+        _files: &[NewModelFile],
+        _same_file_elsewhere: &[SameFile],
+    ) -> Result<(), RepositoryError> {
         Err(RepositoryError::Storage("the table is gone".to_owned()))
     }
     async fn get_by_model_id(&self, _model_id: i64) -> Result<Vec<ModelFile>, RepositoryError> {
         unimplemented!("a registration only stores rows")
     }
-    async fn update_verification_time(
-        &self,
-        _id: i64,
-        _at: DateTime<Utc>,
-    ) -> Result<(), RepositoryError> {
-        unimplemented!("a registration only stores rows")
-    }
 }
 
-/// The rows are what verification reads later. A store that refuses them
-/// does not lose the download: the model is in the library all the same.
+/// A registration whose file records cannot be written fails: the
+/// download's records are part of the model, and nothing is passed over.
 #[tokio::test]
-async fn a_model_whose_file_rows_are_refused_is_still_registered() {
+async fn a_model_whose_file_rows_are_refused_is_not_registered() {
     let dir = tempfile::tempdir().unwrap();
     let repo = Arc::new(OneSlotRepo::default());
     let registrar = ModelRegistrar::new(
         repo.clone(),
         Arc::new(FirstBytesParser),
-        Some(Arc::new(RefusedRows)),
+        Arc::new(RefusedRows),
     );
 
-    let answer = registrar
+    let refused = registrar
         .register_model(&downloaded(dir.path(), "projector"))
-        .await
-        .expect("a refused row is not a failed registration");
+        .await;
 
-    assert_eq!(answer.model.id, 1);
-    assert!(repo.0.lock().unwrap().is_some(), "the model is stored");
+    assert!(
+        matches!(&refused, Err(RepositoryError::Storage(why)) if why == "the table is gone"),
+        "{refused:?}"
+    );
 }

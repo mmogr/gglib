@@ -153,10 +153,6 @@
     {
       "state": "missing",
       "word": "Missing"
-    },
-    {
-      "state": "no_oid",
-      "word": "No OID available"
     }
   ],
   "damaged": [
