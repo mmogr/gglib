@@ -11,11 +11,12 @@ use crate::ports::huggingface::error::{HfPortError, HfPortResult};
 use crate::ports::huggingface::snapshot::RepoSnapshot;
 use crate::ports::huggingface::types::{HfSearchOptions, HfSearchResult};
 
-/// The rate limit's refusal, `bucket` spent for two minutes.
+/// The rate limit's refusal, `bucket` spent for 2:14: a time with seconds
+/// in it, so a test reads them where the limit is said.
 const fn limited(bucket: HubBucket) -> HfPortError {
     HfPortError::RateLimited {
         bucket,
-        resets_in: Duration::from_mins(2),
+        resets_in: Duration::from_secs(134),
     }
 }
 
@@ -83,8 +84,12 @@ impl HfClientPort for FakeHub {
         })
     }
 
+    /// The repository as held, its summary naming every file's path as the
+    /// Hub's does.
     async fn snapshot(&self, model_id: &str) -> HfPortResult<RepoSnapshot> {
-        self.asked(model_id).cloned()
+        let mut snapshot = self.asked(model_id)?.clone();
+        snapshot.info.file_paths = snapshot.files.iter().map(|f| f.path.clone()).collect();
+        Ok(snapshot)
     }
 
     /// The head held for `path`, cut at `max_bytes`. With

@@ -261,7 +261,7 @@ async fn a_rate_limited_read_is_kept_for_the_caller() {
         kept.hub_limit(),
         Some((
             gglib_core::hub_limit::HubBucket::Resolvers,
-            std::time::Duration::from_mins(2)
+            std::time::Duration::from_secs(134)
         ))
     );
 }

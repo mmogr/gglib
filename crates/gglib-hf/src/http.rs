@@ -334,7 +334,7 @@ pub(crate) mod testing {
             self
         }
 
-        /// The ranged reads and posted forms asked of it, oldest first.
+        /// The ranged reads asked of it, oldest first.
         pub(crate) fn asked(&self) -> Vec<Asked> {
             self.asked.lock().unwrap().clone()
         }

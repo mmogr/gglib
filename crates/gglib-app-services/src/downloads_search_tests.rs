@@ -212,7 +212,7 @@ async fn a_search_the_hub_refuses_says_why() {
 
     assert!(
         matches!(&refused, Err(GuiError::HubLimited { message, .. })
-            if message == "HF search failed: Hugging Face's rate limit lifts in 2:00"),
+            if message == "HF search failed: Hugging Face's rate limit lifts in 2:14"),
         "{refused:?}"
     );
 }

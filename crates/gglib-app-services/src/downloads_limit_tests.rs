@@ -14,8 +14,8 @@ use gglib_core::ports::huggingface::fake_hub::{FakeHub, RoleParser, hub_file};
 use super::*;
 use crate::test_support::MockDownloadManager;
 
-/// The time [`FakeHub`]'s limit lifts in: 2:00.
-const LIFTS_IN: Duration = Duration::from_mins(2);
+/// The time [`FakeHub`]'s limit lifts in: 2:14.
+const LIFTS_IN: Duration = Duration::from_secs(134);
 
 fn limited() -> HfPortError {
     HfPortError::RateLimited {
@@ -59,7 +59,7 @@ fn hub_limited<T: std::fmt::Debug>(refused: Result<T, GuiError>) -> (HubBucket, 
 #[tokio::test]
 async fn every_browser_read_answers_the_hubs_limit_as_the_limit() {
     let ops = ops_over(Arc::new(api_limited()));
-    let said = |doing: &str| format!("{doing}: Hugging Face's rate limit lifts in 2:00");
+    let said = |doing: &str| format!("{doing}: Hugging Face's rate limit lifts in 2:14");
 
     let searched = hub_limited(ops.search_hf_models(HfSearchRequest::default()).await);
     let listed = hub_limited(ops.get_model_quantizations("owner/repo").await);
@@ -104,7 +104,7 @@ async fn a_listing_whose_heads_were_refused_is_the_limit() {
     assert_eq!(bucket, HubBucket::Resolvers);
     assert_eq!(
         message,
-        "Failed to get quantizations: Hugging Face's rate limit lifts in 2:00"
+        "Failed to get quantizations: Hugging Face's rate limit lifts in 2:14"
     );
 }
 
@@ -139,7 +139,7 @@ async fn a_queue_the_hub_refuses_is_the_limit() {
         (
             HubBucket::Api,
             LIFTS_IN,
-            "Could not queue the download: Hugging Face's rate limit lifts in 2:00".to_owned()
+            "Could not queue the download: Hugging Face's rate limit lifts in 2:14".to_owned()
         )
     );
     assert!(
