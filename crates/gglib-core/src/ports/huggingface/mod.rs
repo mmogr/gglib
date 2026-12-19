@@ -19,7 +19,7 @@ pub use hub_count::{
     largest_named, named_parameters_b, names_contradict, plausible_total, sized_parameters_b,
 };
 pub use image_companions::{Companion, companions_of, image_companions, image_family_of};
-pub use snapshot::RepoSnapshot;
+pub use snapshot::{RepoSnapshot, no_sha256_refusal};
 pub use types::{
     HfFileInfo, HfModelKind, HfQuantInfo, HfRepoInfo, HfSearchOptions, HfSearchResult, HfSortField,
 };

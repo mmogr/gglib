@@ -5,7 +5,8 @@ use async_trait::async_trait;
 
 use gglib_core::download::{DownloadError, GgufFileRole};
 use gglib_core::ports::huggingface::{
-    LabelMismatch, download_group, image_companions, label_refusal, match_variant, variant_role,
+    LabelMismatch, download_group, image_companions, label_refusal, match_variant,
+    no_sha256_refusal, variant_role,
 };
 use gglib_core::ports::{
     GgufParserPort, HfClientPort, HfQuantInfo, QuantizationResolver, RepoSnapshot, Resolution,
@@ -87,10 +88,7 @@ pub(crate) async fn requested_variant<'a>(
 /// The sentence a file chosen for a download is refused with when the Hub
 /// gives no SHA-256 for it: its bytes could not be checked.
 fn no_digest(path: &str, repo: &str) -> DownloadError {
-    DownloadError::resolution_failed(format!(
-        "{path} in {repo} has no SHA-256 on Hugging Face, so its bytes could not be checked. \
-         It is not downloaded."
-    ))
+    DownloadError::resolution_failed(no_sha256_refusal(path, repo))
 }
 
 impl HfQuantizationResolver {

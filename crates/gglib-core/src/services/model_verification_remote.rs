@@ -26,7 +26,7 @@ use super::model_verification::{
 use crate::domain::{Model, ModelFile, ModelFolder, NO_HUB_LABEL};
 use crate::download::{DownloadId, GgufFileRole};
 use crate::ports::RepositoryError;
-use crate::ports::huggingface::{RepoSnapshot, download_group, stored_label};
+use crate::ports::huggingface::{RepoSnapshot, download_group, no_sha256_refusal, stored_label};
 
 /// Whether a repair deletes `file`, among `rows` whose roles are `roles`, in
 /// the same order, only when its download fetches that very file: a
@@ -454,6 +454,10 @@ impl ModelVerificationService {
     /// The paths of the files a download of the variant labelled `label`
     /// from `snapshot`'s repository fetches: its weights, and the projector
     /// that comes with them, when one does.
+    ///
+    /// Refused when the Hub gives no SHA-256 for one of them: the download
+    /// would be refused for it, so nothing may be deleted for that download
+    /// to bring back.
     async fn fetched_files(
         &self,
         snapshot: &RepoSnapshot,
@@ -472,6 +476,9 @@ impl ModelVerificationService {
                 snapshot.model_id()
             )
         })?;
+        if let Some(file) = group.files().find(|file| file.sha256.is_none()) {
+            return Err(no_sha256_refusal(&file.path, snapshot.model_id()));
+        }
         Ok(group.files().map(|file| file.path.clone()).collect())
     }
 }

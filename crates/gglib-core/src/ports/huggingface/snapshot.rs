@@ -7,6 +7,16 @@ use super::types::{HfFileInfo, HfQuantInfo, HfRepoInfo};
 use super::variant_match::match_variant;
 use super::variants::variants_of;
 
+/// The sentence a file chosen for a download is refused with when the Hub
+/// gives no SHA-256 for it: its bytes could not be checked.
+#[must_use]
+pub fn no_sha256_refusal(path: &str, repo: &str) -> String {
+    format!(
+        "{path} in {repo} has no SHA-256 on Hugging Face, so its bytes could not be checked. \
+         It is not downloaded."
+    )
+}
+
 /// One repository at one commit. Its methods answer what the repository's
 /// files are without asking the Hub again.
 #[derive(Debug, Clone)]

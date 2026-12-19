@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 
 use super::*;
 use crate::domain::{Model, NewModel, NewModelFile};
-use crate::ports::huggingface::fake_hub::{FakeHub, hub_file};
+use crate::ports::huggingface::fake_hub::{FakeHub, hub_file, undigested_file};
 use crate::ports::{AskedDownloads, FirstBytesParser, ModelFilesRepositoryPort};
 use crate::services::model_projector::tests::OneModelRepo;
 
@@ -223,6 +223,52 @@ async fn a_corrupt_projector_no_download_fetches_is_left_in_place() {
     assert!(refused.contains(PROJECTOR), "{refused}");
     assert!(refused.contains("--projector"), "{refused}");
     assert!(dir.path().join(PROJECTOR).exists(), "nothing is deleted");
+    assert!(f.queued.asked().is_empty(), "nothing is queued");
+}
+
+/// The Hub gives no SHA-256 for the projector a download would fetch, so
+/// that download would be refused: the repair is refused first, with every
+/// file still in place.
+#[tokio::test]
+async fn a_repair_whose_download_would_be_refused_deletes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let rows = corrupt_projector_on_disk(dir.path());
+    let hub = FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 7, "w-oid")])
+        .with_projector(REPO, undigested_file(PROJECTOR, 9));
+    let f = fixture(dir.path(), rows, hub);
+
+    let refused = f.service.repair_model(1, None).await.unwrap_err();
+
+    assert_eq!(
+        refused,
+        format!(
+            "{PROJECTOR} in {REPO} has no SHA-256 on Hugging Face, so its bytes could not be \
+             checked. It is not downloaded."
+        )
+    );
+    assert!(dir.path().join(PROJECTOR).exists(), "nothing is deleted");
+    assert!(f.queued.asked().is_empty(), "nothing is queued");
+}
+
+/// The same for weights the Hub gives no SHA-256 for, beside a healthy
+/// projector.
+#[tokio::test]
+async fn corrupt_weights_with_no_sha256_on_the_hub_are_left_in_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let rows = corrupt_projector_on_disk(dir.path());
+    std::fs::write(dir.path().join(PROJECTOR), "projector").unwrap();
+    std::fs::write(dir.path().join(WEIGHTS), "damaged").unwrap();
+    let hub = FakeHub::repo(REPO, vec![undigested_file(WEIGHTS, 7)])
+        .with_projector(REPO, hub_file(PROJECTOR, 9, "p-oid"));
+    let f = fixture(dir.path(), rows, hub);
+
+    let refused = f.service.repair_model(1, None).await.unwrap_err();
+
+    assert!(
+        refused.starts_with(&format!("{WEIGHTS} in {REPO} has no SHA-256")),
+        "{refused}"
+    );
+    assert!(dir.path().join(WEIGHTS).exists(), "nothing is deleted");
     assert!(f.queued.asked().is_empty(), "nothing is queued");
 }
 
