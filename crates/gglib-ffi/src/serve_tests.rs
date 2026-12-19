@@ -16,7 +16,7 @@ use tempfile::TempDir;
 use tokio::time::error::Elapsed;
 
 use crate::library::Library;
-use crate::test_hub::TestHub;
+use crate::test_hub::recorded_hub;
 use crate::test_library::{PHONE, library_over, wait};
 use crate::{DeviceReading, EngineState, EngineWatch, GglibError};
 
@@ -40,7 +40,7 @@ fn scripted() -> ScriptedDecoder {
 /// A library in `root` holding `small`: 64 MiB of weights on disk, and the
 /// shape its fit reads.
 fn library_with_small(root: &TempDir) -> Arc<Library> {
-    let library = library_over(TestHub::default(), root);
+    let library = library_over(recorded_hub(), root);
     add_small(&library, root, "small.gguf");
     library
 }
@@ -140,7 +140,7 @@ fn read(record: &std::sync::Mutex<ScriptRecord>) -> ScriptRecord {
 #[test]
 fn an_engine_is_served_and_shut_down_twice_each_time_with_a_port_and_key_of_its_own() {
     let root = TempDir::new().unwrap();
-    let library = library_over(TestHub::default(), &root);
+    let library = library_over(recorded_hub(), &root);
     let mut keys = Vec::new();
 
     for _ in 0..2 {
@@ -168,7 +168,7 @@ fn an_engine_is_served_and_shut_down_twice_each_time_with_a_port_and_key_of_its_
 #[test]
 fn a_watch_answers_where_the_engine_stands_and_ends_with_the_server() {
     let root = TempDir::new().unwrap();
-    let library = library_over(TestHub::default(), &root);
+    let library = library_over(recorded_hub(), &root);
     let server = serve(&library, PHONE);
     let watch = server.status();
 
@@ -278,7 +278,7 @@ fn a_model_asked_for_by_id_is_watched_by_that_id_beside_a_namesake() {
 #[test]
 fn a_reading_with_a_zero_in_it_is_refused_and_leaves_the_engine_served_before() {
     let root = TempDir::new().unwrap();
-    let library = library_over(TestHub::default(), &root);
+    let library = library_over(recorded_hub(), &root);
     let before = serve(&library, PHONE);
     let failed = DeviceReading {
         available_bytes: 0,
@@ -302,7 +302,7 @@ fn a_reading_with_a_zero_in_it_is_refused_and_leaves_the_engine_served_before() 
 #[test]
 fn serving_again_stops_the_engine_served_before() {
     let root = TempDir::new().unwrap();
-    let library = library_over(TestHub::default(), &root);
+    let library = library_over(recorded_hub(), &root);
     let first = serve(&library, PHONE);
     let first_watch = first.status();
     assert_eq!(next(&first_watch), Some(EngineState::Idle));
@@ -368,7 +368,7 @@ fn serving_again_waits_for_the_load_of_a_server_let_go_of_to_stop() {
 #[test]
 fn a_server_let_go_of_without_a_shutdown_stops() {
     let root = TempDir::new().unwrap();
-    let library = library_over(TestHub::default(), &root);
+    let library = library_over(recorded_hub(), &root);
     let server = serve(&library, PHONE);
     let (base_url, key) = (server.base_url(), server.api_key());
 
@@ -389,7 +389,7 @@ fn a_build_without_llama_cpp_cannot_serve() {
         return;
     }
     let root = TempDir::new().unwrap();
-    let library = library_over(TestHub::default(), &root);
+    let library = library_over(recorded_hub(), &root);
 
     let served = wait(Arc::clone(&library).serve(PHONE));
 

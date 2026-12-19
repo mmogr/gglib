@@ -81,11 +81,10 @@ fn listed(family: ImageFamily) -> Vec<(String, HfFileInfo)> {
 
 /// A Hub whose weights file `path` has `head`, and which lists `files`.
 fn hub(path: &str, head: &[u8], files: Vec<(String, HfFileInfo)>) -> FakeHub {
-    FakeHub {
-        heads: vec![(path.to_owned(), head.to_vec())],
-        files_at: files,
-        ..FakeHub::default()
-    }
+    files.into_iter().fold(
+        FakeHub::default().with_head(path, head),
+        |hub, (repo, file)| hub.with_repo(&repo, vec![file]),
+    )
 }
 
 /// A Flux.1 head names the family, and its three companions come back in
@@ -379,14 +378,12 @@ async fn a_head_that_cannot_be_read_is_no_image_model() {
 /// model's: an image model would download without its companions.
 #[tokio::test]
 async fn a_rate_limited_head_is_a_rate_limit_and_not_a_chat_model() {
-    let hub = FakeHub {
-        heads_limited: true,
-        ..hub(
-            FLUX_WEIGHTS,
-            FLUX_WEIGHTS.as_bytes(),
-            listed(ImageFamily::Flux1),
-        )
-    };
+    let hub = hub(
+        FLUX_WEIGHTS,
+        FLUX_WEIGHTS.as_bytes(),
+        listed(ImageFamily::Flux1),
+    )
+    .heads_limited();
 
     let refused = image_companions(
         &hub,
@@ -435,7 +432,8 @@ async fn a_companion_is_looked_up_in_its_own_repository() {
             *repo = FLUX_REPO.to_owned();
         }
     }
-    let hub = hub(FLUX_WEIGHTS, FLUX_WEIGHTS.as_bytes(), files);
+    let hub = hub(FLUX_WEIGHTS, FLUX_WEIGHTS.as_bytes(), files)
+        .with_repo("unsloth/FLUX.1-schnell", Vec::new());
 
     let refused = image_companions(
         &hub,

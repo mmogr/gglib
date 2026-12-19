@@ -35,10 +35,7 @@ fn unlabelled(
 }
 
 fn hub() -> Arc<FakeHub> {
-    Arc::new(FakeHub {
-        weights: vec![hub_file(WEIGHTS, 7, "w-oid")],
-        ..Default::default()
-    })
+    Arc::new(FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 7, "w-oid")]))
 }
 
 #[tokio::test]

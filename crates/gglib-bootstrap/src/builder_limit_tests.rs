@@ -48,11 +48,11 @@ async fn a_queue_the_hubs_limit_refuses_is_the_limit_and_queues_nothing() {
     let pool = gglib_db::setup_database(&dir.path().join("gglib.db"))
         .await
         .unwrap();
-    let hub = FakeHub {
-        weights: vec![hub_file("zeta.Q8_0.gguf", 7, "w-oid")],
-        heads_limited: true,
-        ..FakeHub::default()
-    };
+    let hub = FakeHub::repo(
+        "owner/zeta-GGUF",
+        vec![hub_file("zeta.Q8_0.gguf", 7, "w-oid")],
+    )
+    .heads_limited();
     let repos = CoreFactory::build_repos(pool.clone());
     let built = wire(
         pool,

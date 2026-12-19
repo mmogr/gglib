@@ -14,7 +14,9 @@ use tempfile::TempDir;
 use crate::download_feed::Standing;
 use crate::library::Library;
 use crate::test_gguf::chat_model;
-use crate::test_hub::{HubFile, TestHub};
+use gglib_core::ports::huggingface::fake_hub::FakeHub;
+
+use crate::test_hub::{HubFile, holding, recorded_hub};
 use crate::test_library::{dirs_in, library_over, wait};
 use crate::test_server::FileServer;
 use crate::{DownloadProgress, DownloadState, DownloadWatch, GglibError};
@@ -45,11 +47,8 @@ fn rig() -> Rig {
         bytes: bytes.clone(),
     };
     let server = FileServer::start(std::slice::from_ref(&file));
-    let hub = TestHub {
-        files: vec![file],
-        file_server: Some(server.url.clone()),
-        ..TestHub::default()
-    };
+    let hub = holding(recorded_hub(), vec![file])
+        .served_at(&format!("{}/{REPO}/resolve/main/{FILE}", server.url));
     let root = TempDir::new().unwrap();
     let library = library_over(hub, &root);
     Rig {
@@ -276,11 +275,11 @@ fn a_downloaded_model_is_removed_with_its_folder() {
 #[test]
 fn a_download_the_hub_refuses_is_never_queued() {
     let root = TempDir::new().unwrap();
-    let hub = TestHub {
+    let hub = FakeHub {
         refusal: Some(|| HfPortError::AuthRequired {
             model_id: REPO.to_owned(),
         }),
-        ..TestHub::default()
+        ..recorded_hub()
     };
     let library = library_over(hub, &root);
 

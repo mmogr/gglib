@@ -10,7 +10,9 @@ use super::super::duplicate_guard_tests::NoRegistrar;
 use super::super::group_registration_tests::RecordingRegistrar;
 use super::super::test_support::{End, Recorded, reading, run_next};
 use super::super::*;
-use crate::test_hub::RepoHub;
+use gglib_core::ports::huggingface::fake_hub::FakeHub;
+
+use crate::test_hub::repo_hub;
 
 pub(super) const REPO: &str = "owner/zeta-GGUF";
 pub(super) const ID: &str = "owner/zeta-GGUF:zeta.Q8_0";
@@ -26,7 +28,7 @@ pub(super) async fn queued(registrar: Arc<dyn ModelRegistrarPort>) -> Fixture {
     let recorded = Arc::new(Recorded::default());
     let manager = Arc::new(DownloadManagerImpl::new(
         registrar,
-        Arc::new(RepoHub::new(&[
+        Arc::new(repos_of(&[
             ("mmproj-F16.gguf", 300),
             ("zeta.Q8_0.gguf", 1_000),
         ])),
@@ -39,6 +41,15 @@ pub(super) async fn queued(registrar: Arc<dyn ModelRegistrarPort>) -> Fixture {
         .await
         .unwrap();
     Fixture { manager, recorded }
+}
+
+/// [`REPO`], `owner/other` and `owner/third`, each holding `files`, as
+/// [`repo_hub`].
+fn repos_of(files: &[(&str, u64)]) -> FakeHub {
+    let hub = repo_hub(REPO, files);
+    let held = hub.repos[0].files.clone();
+    hub.with_repo("owner/other", held.clone())
+        .with_repo("owner/third", held)
 }
 
 pub(super) fn failed(error: &str) -> DownloadOutcome {
@@ -144,7 +155,7 @@ fn snapshots_are_emitted_in_revision_order() {
     let held = Arc::new(HoldsTheFirst::default());
     let manager = Arc::new(DownloadManagerImpl::new(
         Arc::new(NoRegistrar),
-        Arc::new(RepoHub::new(&[])),
+        Arc::new(FakeHub::default()),
         held.clone(),
         DownloadManagerConfig::default(),
         Arc::new(crate::test_hub::ImageHeadParser),
@@ -248,7 +259,7 @@ async fn the_meter_task_reads_the_last_count_and_ends_on_finished() {
 async fn the_meter_task_ends_on_cancellation() {
     let manager = Arc::new(DownloadManagerImpl::new(
         Arc::new(NoRegistrar),
-        Arc::new(RepoHub::new(&[])),
+        Arc::new(FakeHub::default()),
         Arc::new(NoopEmitter::new()),
         DownloadManagerConfig::default(),
         Arc::new(crate::test_hub::ImageHeadParser),

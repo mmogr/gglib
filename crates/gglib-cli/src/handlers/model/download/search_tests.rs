@@ -5,9 +5,12 @@ use std::sync::Arc;
 use clap::ValueEnum as _;
 
 use super::super::super::test_library::run;
-use super::super::test_hub::{Hub, RULE, context, text};
+use super::super::test_hub::{
+    RULE, context, described, kinds, limited, numbered, recorded, searches_of, text, vision,
+};
 use super::*;
 use crate::model_sort::CliHubSort;
+use gglib_core::ports::huggingface::fake_hub::FakeHub;
 
 const TIPS: [&str; 2] = [
     "💡 To download a model: gglib model download <model_id>",
@@ -19,7 +22,7 @@ const TIPS: [&str; 2] = [
 /// searched through the shared function.
 #[tokio::test]
 async fn a_search_prints_what_it_printed_for_the_recorded_page() {
-    let hub = Hub::recorded();
+    let hub = recorded();
 
     let printed = found_text(
         &hub,
@@ -54,7 +57,7 @@ async fn a_search_prints_what_it_printed_for_the_recorded_page() {
         HfSortField::Downloads,
         true,
     );
-    assert_eq!(hub.asked(), [asked]);
+    assert_eq!(searches_of(&hub), [asked]);
 }
 
 /// Every hit the Hub gives is listed, whatever its ID: the Hub was asked for
@@ -64,7 +67,7 @@ async fn a_search_prints_what_it_printed_for_the_recorded_page() {
 #[tokio::test]
 async fn a_search_lists_every_hit_the_hub_gives() {
     let printed = found_text(
-        &Hub::described(),
+        &described(),
         "phi",
         10,
         HfSortField::Downloads,
@@ -105,7 +108,7 @@ async fn a_search_lists_every_hit_the_hub_gives() {
 #[tokio::test]
 async fn a_hits_quantizations_are_its_quants_alone() {
     let printed = found_text(
-        &Hub::vision(),
+        &vision(),
         "vision",
         10,
         HfSortField::Downloads,
@@ -133,7 +136,7 @@ async fn a_hits_quantizations_are_its_quants_alone() {
 #[tokio::test]
 async fn a_tenth_hit_is_numbered_as_the_first_is() {
     let printed = found_text(
-        &Hub::numbered(10),
+        &numbered(10),
         "phi",
         10,
         HfSortField::Downloads,
@@ -150,7 +153,7 @@ async fn a_tenth_hit_is_numbered_as_the_first_is() {
 #[tokio::test]
 async fn a_search_that_finds_nothing_says_so() {
     let printed = found_text(
-        &Hub::default(),
+        &FakeHub::default(),
         "zzz",
         10,
         HfSortField::Downloads,
@@ -165,7 +168,7 @@ async fn a_search_that_finds_nothing_says_so() {
 #[tokio::test]
 async fn a_search_the_hub_refuses_fails_with_the_hubs_reason() {
     let refused = found_text(
-        &Hub::limited(),
+        &limited(),
         "phi",
         10,
         HfSortField::Downloads,
@@ -175,7 +178,7 @@ async fn a_search_the_hub_refuses_fails_with_the_hubs_reason() {
 
     assert_eq!(
         refused.unwrap_err().to_string(),
-        "HF search failed: Hugging Face's rate limit lifts in 2:14"
+        "HF search failed: Hugging Face's rate limit lifts in 2:00"
     );
 }
 
@@ -199,7 +202,7 @@ async fn every_sort_value_is_asked_of_the_hub_as_its_own_order() {
     assert_eq!(offered, ["downloads", "likes", "created", "updated"]);
 
     let dir = tempfile::tempdir().unwrap();
-    let hub = Arc::new(Hub::recorded());
+    let hub = Arc::new(recorded());
     let ctx = context(dir.path(), &hub).await;
 
     for (value, _) in accepted {
@@ -216,7 +219,7 @@ async fn every_sort_value_is_asked_of_the_hub_as_its_own_order() {
         .map(|(_, order)| (Some("phi".to_string()), 10, *order, true))
         .collect();
     expected.push((Some("phi".to_string()), 3, HfSortField::Downloads, true));
-    assert_eq!(hub.asked(), expected);
+    assert_eq!(searches_of(&hub), expected);
 }
 
 /// A value `--sort` does not offer is refused by name, with the ones it
@@ -225,7 +228,7 @@ async fn every_sort_value_is_asked_of_the_hub_as_its_own_order() {
 #[tokio::test]
 async fn a_sort_value_search_does_not_offer_is_refused_before_the_hub_is_asked() {
     let dir = tempfile::tempdir().unwrap();
-    let hub = Arc::new(Hub::recorded());
+    let hub = Arc::new(recorded());
     let ctx = context(dir.path(), &hub).await;
 
     for value in [
@@ -251,14 +254,14 @@ async fn a_sort_value_search_does_not_offer_is_refused_before_the_hub_is_asked()
             "{said}"
         );
     }
-    assert_eq!(hub.asked(), []);
+    assert_eq!(searches_of(&hub), []);
 }
 
 /// Every hit is a GGUF repository, so there is no flag to ask for those.
 #[tokio::test]
 async fn the_gguf_only_flag_is_gone() {
     let dir = tempfile::tempdir().unwrap();
-    let hub = Arc::new(Hub::recorded());
+    let hub = Arc::new(recorded());
     let ctx = context(dir.path(), &hub).await;
 
     let refused = run(&ctx, &["gglib", "model", "search", "phi", "--gguf-only"])
@@ -267,7 +270,7 @@ async fn the_gguf_only_flag_is_gone() {
 
     let said = refused.to_string();
     assert!(said.contains("unexpected argument '--gguf-only'"), "{said}");
-    assert_eq!(hub.asked(), []);
+    assert_eq!(searches_of(&hub), []);
 }
 
 /// `--images` asks the Hub for image models, and a search without it for
@@ -275,7 +278,7 @@ async fn the_gguf_only_flag_is_gone() {
 #[tokio::test]
 async fn images_asks_the_hub_for_image_models() {
     let dir = tempfile::tempdir().unwrap();
-    let hub = Arc::new(Hub::recorded());
+    let hub = Arc::new(recorded());
     let ctx = context(dir.path(), &hub).await;
 
     run(&ctx, &["gglib", "model", "search", "flux", "--images"])
@@ -285,7 +288,7 @@ async fn images_asks_the_hub_for_image_models() {
         .await
         .expect("a search");
 
-    assert_eq!(hub.kinds(), [HfModelKind::Image, HfModelKind::Chat]);
+    assert_eq!(kinds(&hub), [HfModelKind::Image, HfModelKind::Chat]);
     let flux = || (Some("flux".to_string()), 10, HfSortField::Downloads, true);
-    assert_eq!(hub.asked(), [flux(), flux()]);
+    assert_eq!(searches_of(&hub), [flux(), flux()]);
 }

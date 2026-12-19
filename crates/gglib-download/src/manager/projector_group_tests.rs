@@ -9,18 +9,21 @@ use gglib_core::ports::NoopEmitter;
 use super::duplicate_guard_tests::NoRegistrar;
 use super::test_support::{reading, size_of};
 use super::*;
-use crate::test_hub::RepoHub;
+use crate::test_hub::repo_hub;
 
 const REPO: &str = "owner/zeta-GGUF";
 
 /// A manager over a repository of three `Q8_0` shards and an `F16` projector.
 fn manager() -> DownloadManagerImpl {
-    let hub = RepoHub::new(&[
-        ("mmproj-F16.gguf", 300),
-        ("zeta.Q8_0-00001-of-00003.gguf", 1_000),
-        ("zeta.Q8_0-00002-of-00003.gguf", 1_000),
-        ("zeta.Q8_0-00003-of-00003.gguf", 500),
-    ]);
+    let hub = repo_hub(
+        REPO,
+        &[
+            ("mmproj-F16.gguf", 300),
+            ("zeta.Q8_0-00001-of-00003.gguf", 1_000),
+            ("zeta.Q8_0-00002-of-00003.gguf", 1_000),
+            ("zeta.Q8_0-00003-of-00003.gguf", 500),
+        ],
+    );
     DownloadManagerImpl::new(
         Arc::new(NoRegistrar),
         Arc::new(hub),

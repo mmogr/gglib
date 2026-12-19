@@ -6,17 +6,16 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use async_trait::async_trait;
 use gglib_core::download::DownloadError;
 use gglib_core::hub_limit::HubBucket;
+use gglib_core::ports::HfPortError;
 use gglib_core::ports::huggingface::fake_hub::{FakeHub, RoleParser, hub_file};
-use gglib_core::ports::{HfFileInfo, HfPortError, HfQuantInfo, HfRepoInfo, HfSearchResult};
 
 use super::*;
 use crate::test_support::MockDownloadManager;
 
-/// The time [`LimitedHub`]'s limit lifts in: 2:14.
-const LIFTS_IN: Duration = Duration::from_secs(134);
+/// The time [`FakeHub`]'s limit lifts in: 2:00.
+const LIFTS_IN: Duration = Duration::from_mins(2);
 
 fn limited() -> HfPortError {
     HfPortError::RateLimited {
@@ -25,39 +24,10 @@ fn limited() -> HfPortError {
     }
 }
 
-/// A Hub whose API allowance is spent: it refuses every request.
-struct LimitedHub;
-
-#[async_trait]
-impl HfClientPort for LimitedHub {
-    async fn search(&self, _: &HfSearchOptions) -> Result<HfSearchResult, HfPortError> {
-        Err(limited())
-    }
-    async fn list_quantizations(&self, _: &str) -> Result<Vec<HfQuantInfo>, HfPortError> {
-        Err(limited())
-    }
-    async fn list_gguf_files(&self, _: &str) -> Result<Vec<HfFileInfo>, HfPortError> {
-        Err(limited())
-    }
-    async fn get_quantization_files(
-        &self,
-        _: &str,
-        _: &str,
-    ) -> Result<Vec<HfFileInfo>, HfPortError> {
-        Err(limited())
-    }
-    async fn get_commit_sha(&self, _: &str) -> Result<String, HfPortError> {
-        Err(limited())
-    }
-    async fn get_model_info(&self, _: &str) -> Result<HfRepoInfo, HfPortError> {
-        Err(limited())
-    }
-    async fn read_head(&self, _: &str, _: &str, _: u64) -> Result<Vec<u8>, HfPortError> {
-        Err(limited())
-    }
-    async fn file_at(&self, _: &str, _: &str) -> Result<Option<HfFileInfo>, HfPortError> {
-        Err(limited())
-    }
+/// A Hub whose API allowance is spent: it refuses every search and every
+/// request for what a repository holds.
+fn api_limited() -> FakeHub {
+    FakeHub::default().api_limited()
 }
 
 /// The browser's calls over `hub`, with a queue that is never reached.
@@ -88,8 +58,8 @@ fn hub_limited<T: std::fmt::Debug>(refused: Result<T, GuiError>) -> (HubBucket, 
 /// what it was doing, its other failures' words kept.
 #[tokio::test]
 async fn every_browser_read_answers_the_hubs_limit_as_the_limit() {
-    let ops = ops_over(Arc::new(LimitedHub));
-    let said = |doing: &str| format!("{doing}: Hugging Face's rate limit lifts in 2:14");
+    let ops = ops_over(Arc::new(api_limited()));
+    let said = |doing: &str| format!("{doing}: Hugging Face's rate limit lifts in 2:00");
 
     let searched = hub_limited(ops.search_hf_models(HfSearchRequest::default()).await);
     let listed = hub_limited(ops.get_model_quantizations("owner/repo").await);
@@ -113,14 +83,14 @@ async fn every_browser_read_answers_the_hubs_limit_as_the_limit() {
 
 /// A repository of two sizes whose heads the Hub's file allowance refuses.
 fn heads_refused() -> FakeHub {
-    FakeHub {
-        weights: vec![
+    FakeHub::repo(
+        "owner/repo",
+        vec![
             hub_file("m-Q4_K_M.gguf", 4 << 30, "a"),
             hub_file("m-Q8_0.gguf", 7 << 30, "b"),
         ],
-        heads_limited: true,
-        ..FakeHub::default()
-    }
+    )
+    .heads_limited()
 }
 
 /// A listing whose heads the limit refused is the limit, not a listing of
@@ -149,7 +119,7 @@ async fn a_queue_the_hub_refuses_is_the_limit() {
                 queue_refusal: Some(refused),
                 ..MockDownloadManager::default()
             }),
-            hf: Arc::new(LimitedHub),
+            hf: Arc::new(api_limited()),
             gguf_parser: Arc::new(RoleParser),
             models_directory: None,
             core: None,
@@ -169,7 +139,7 @@ async fn a_queue_the_hub_refuses_is_the_limit() {
         (
             HubBucket::Api,
             LIFTS_IN,
-            "Could not queue the download: Hugging Face's rate limit lifts in 2:14".to_owned()
+            "Could not queue the download: Hugging Face's rate limit lifts in 2:00".to_owned()
         )
     );
     assert!(

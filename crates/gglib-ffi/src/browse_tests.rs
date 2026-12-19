@@ -7,7 +7,11 @@ use tempfile::TempDir;
 
 use super::*;
 use crate::test_gguf::{CHAT_MODEL_KV, Gguf};
-use crate::test_hub::{HubFile, RECORDED_REPO, RECORDED_SIZES, RECORDED_TRAINED_CTX, TestHub};
+use gglib_core::ports::huggingface::fake_hub::FakeHub;
+
+use crate::test_hub::{
+    HubFile, RECORDED_REPO, RECORDED_SIZES, RECORDED_TRAINED_CTX, holding, recorded_hub,
+};
 use crate::test_library::{PHONE, library_over, wait};
 use crate::verdict::carried;
 
@@ -26,7 +30,7 @@ fn core_verdict(weights: u64) -> gglib_core::domain::FitVerdict {
 #[test]
 fn the_shortlist_is_suggested_row_for_row_with_its_verdicts_and_reasons() {
     let root = TempDir::new().unwrap();
-    let library = library_over(TestHub::default(), &root);
+    let library = library_over(recorded_hub(), &root);
 
     let suggested = library.suggested(PHONE);
 
@@ -48,7 +52,7 @@ fn the_shortlist_is_suggested_row_for_row_with_its_verdicts_and_reasons() {
 #[test]
 fn a_search_is_the_hubs_page_of_repositories() {
     let root = TempDir::new().unwrap();
-    let library = library_over(TestHub::default(), &root);
+    let library = library_over(recorded_hub(), &root);
 
     let page = wait(library.search("phi-4 mini".to_owned(), None)).expect("a page");
 
@@ -69,7 +73,7 @@ fn a_search_is_the_hubs_page_of_repositories() {
             .parameters_b
             .is_some_and(|b| (b - 3.836).abs() < 0.001)
     );
-    assert_eq!(page.next_cursor.as_deref(), Some("next"));
+    assert_eq!(page.next_cursor.as_deref(), Some("after-first"));
 }
 
 /// Each quantization is judged from its own head at its own size, so one
@@ -77,7 +81,7 @@ fn a_search_is_the_hubs_page_of_repositories() {
 #[test]
 fn each_quantization_is_judged_from_its_head_at_its_size() {
     let root = TempDir::new().unwrap();
-    let library = library_over(TestHub::default(), &root);
+    let library = library_over(recorded_hub(), &root);
 
     let offers =
         wait(library.quantizations(RECORDED_REPO.to_owned(), PHONE)).expect("the quantizations");
@@ -120,14 +124,14 @@ fn a_quantization_whose_fit_keys_lie_past_the_head_cannot_be_told_yet() {
         .tokens(20_000)
         .u32("llama.context_length", 4096)
         .bytes();
-    let hub = TestHub {
-        files: vec![HubFile {
+    let hub = holding(
+        recorded_hub(),
+        vec![HubFile {
             repo: "tester/tokenizer-first-GGUF".to_owned(),
             path: "tokenizer-first-Q8_0.gguf".to_owned(),
             bytes: tokenizer_first,
         }],
-        ..TestHub::default()
-    };
+    );
     let library = library_over(hub, &root);
 
     let offers =
@@ -146,11 +150,11 @@ fn a_quantization_whose_fit_keys_lie_past_the_head_cannot_be_told_yet() {
 #[test]
 fn a_hub_that_answers_401_is_auth_required() {
     let root = TempDir::new().unwrap();
-    let hub = TestHub {
+    let hub = FakeHub {
         refusal: Some(|| HfPortError::AuthRequired {
             model_id: RECORDED_REPO.to_owned(),
         }),
-        ..TestHub::default()
+        ..recorded_hub()
     };
     let library = library_over(hub, &root);
 

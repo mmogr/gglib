@@ -12,17 +12,15 @@ fn paths(group: &DownloadGroup) -> Vec<&str> {
 /// its name says.
 #[tokio::test]
 async fn the_group_is_the_weights_then_the_largest_projector() {
-    let hub = FakeHub {
-        weights: vec![
+    let hub = FakeHub::repo(
+        "o/r",
+        vec![
             hub_file("m-Q8_0-00001-of-00002.gguf", 10, "w1"),
             hub_file("m-Q8_0-00002-of-00002.gguf", 5, "w2"),
         ],
-        projectors: vec![
-            hub_file("mmproj-F16.gguf", 2, "pf"),
-            hub_file("vision-BF16.gguf", 3, "pb"),
-        ],
-        ..Default::default()
-    };
+    )
+    .with_projector("o/r", hub_file("mmproj-F16.gguf", 2, "pf"))
+    .with_projector("o/r", hub_file("vision-BF16.gguf", 3, "pb"));
 
     let group = download_group(&hub, Some(&RoleParser), "o/r", "Q8_0")
         .await
@@ -44,14 +42,14 @@ async fn the_group_is_the_weights_then_the_largest_projector() {
 /// one.
 #[tokio::test]
 async fn a_file_named_as_a_projector_is_one_only_if_its_head_says_so() {
-    let hub = FakeHub {
-        weights: vec![
+    let hub = FakeHub::repo(
+        "o/r",
+        vec![
             hub_file("m-Q8_0.gguf", 10, "w"),
             hub_file("mmproj-lookalike.gguf", 50, "l"),
         ],
-        heads: vec![("mmproj-lookalike.gguf".to_owned(), b"weights".to_vec())],
-        ..Default::default()
-    };
+    )
+    .with_head("mmproj-lookalike.gguf", b"weights");
 
     let group = download_group(&hub, Some(&RoleParser), "o/r", "Q8_0")
         .await
@@ -62,10 +60,7 @@ async fn a_file_named_as_a_projector_is_one_only_if_its_head_says_so() {
 
 #[tokio::test]
 async fn a_repository_without_projectors_gives_the_weights_alone() {
-    let hub = FakeHub {
-        weights: vec![hub_file("m-Q8_0.gguf", 10, "w")],
-        ..Default::default()
-    };
+    let hub = FakeHub::repo("o/r", vec![hub_file("m-Q8_0.gguf", 10, "w")]);
 
     let group = download_group(&hub, Some(&RoleParser), "o/r", "Q8_0")
         .await
@@ -78,11 +73,8 @@ async fn a_repository_without_projectors_gives_the_weights_alone() {
 /// With no parser no head is read, and no projector fetched.
 #[tokio::test]
 async fn without_a_parser_no_projector_is_fetched() {
-    let hub = FakeHub {
-        weights: vec![hub_file("m-Q8_0.gguf", 10, "w")],
-        projectors: vec![hub_file("mmproj-F16.gguf", 2, "pf")],
-        ..Default::default()
-    };
+    let hub = FakeHub::repo("o/r", vec![hub_file("m-Q8_0.gguf", 10, "w")])
+        .with_projector("o/r", hub_file("mmproj-F16.gguf", 2, "pf"));
 
     let group = download_group(&hub, None, "o/r", "Q8_0").await.unwrap();
 
@@ -94,10 +86,7 @@ async fn without_a_parser_no_projector_is_fetched() {
 /// not a group of one projector.
 #[tokio::test]
 async fn a_variant_the_repository_lacks_is_not_found() {
-    let hub = FakeHub {
-        projectors: vec![hub_file("mmproj-F16.gguf", 2, "pf")],
-        ..Default::default()
-    };
+    let hub = FakeHub::default().with_projector("o/r", hub_file("mmproj-F16.gguf", 2, "pf"));
 
     let refused = download_group(&hub, Some(&RoleParser), "o/r", "Q8_0").await;
 

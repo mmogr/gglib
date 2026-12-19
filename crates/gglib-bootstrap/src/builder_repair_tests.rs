@@ -29,10 +29,7 @@ async fn a_repair_leaves_a_running_download() {
         .unwrap();
     let models_dir = dir.path().join("models");
     std::fs::write(&models_dir, "a file where the models directory would be").unwrap();
-    let hub = FakeHub {
-        weights: vec![hub_file(WEIGHTS, 7, "w-oid")],
-        ..FakeHub::default()
-    };
+    let hub = FakeHub::repo("owner/zeta-GGUF", vec![hub_file(WEIGHTS, 7, "w-oid")]);
     let repos = CoreFactory::build_repos(pool.clone());
     let built = wire(
         pool,

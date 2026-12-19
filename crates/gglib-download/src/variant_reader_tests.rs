@@ -2,17 +2,13 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Mutex;
 
-use async_trait::async_trait;
 use gglib_core::domain::{FileType, TensorInfo, TensorTable, WeightsFormat};
 use gglib_core::download::{
     Contender, Fit, FitJudge, GgufFileRole, Pick, PickReason, VariantReader, pick_variant,
 };
-use gglib_core::ports::huggingface::{
-    HfClientPort, HfFileInfo, HfPortError, HfPortResult, HfQuantInfo, HfRepoInfo, HfSearchOptions,
-    HfSearchResult, SNIFF_HEAD_BYTES,
-};
+use gglib_core::ports::huggingface::SNIFF_HEAD_BYTES;
+use gglib_core::ports::huggingface::fake_hub::FakeHub;
 use gglib_core::ports::{
     GgufCapabilities, GgufMetadata, GgufParseError, GgufParserPort, HeadMetadata,
 };
@@ -25,6 +21,9 @@ const MIB: u64 = 1 << 20;
 const LIMITED: &str = "limited.gguf";
 const Q8_0: FileType = FileType(7);
 
+/// The most of a file's head any read here asks for.
+const LONGEST_READ: u64 = 32 * MIB;
+
 /// One file: its length, where its metadata ends, and where its tensor
 /// table ends when it is an image model's.
 #[derive(Clone, Copy)]
@@ -36,89 +35,42 @@ struct File {
     sidecar: bool,
 }
 
-/// Files by path, each read as its first bytes, every read written down.
-struct Hub {
-    files: HashMap<&'static str, File>,
-    reads: Mutex<Vec<(String, u64)>>,
+/// Files by path.
+struct Files(HashMap<&'static str, File>);
+
+/// A Hub whose files at `files` each have a head of zeros as long as the
+/// file, up to [`LONGEST_READ`], led by its own path so the parser can look
+/// it up, and whose [`LIMITED`] file's every read is refused for the rate
+/// limit; with the files, for [`Parser`].
+fn hub(files: &[(&'static str, File)]) -> (FakeHub, Files) {
+    let mut hub = FakeHub::default();
+    for (path, file) in files {
+        let mut head = vec![0; usize::try_from(file.len.min(LONGEST_READ)).unwrap()];
+        head[..path.len()].copy_from_slice(path.as_bytes());
+        hub = hub.with_head(path, &head);
+    }
+    hub.limited_heads.push(LIMITED.to_owned());
+    (hub, Files(files.iter().copied().collect()))
 }
 
-impl Hub {
-    fn new(files: &[(&'static str, File)]) -> Self {
-        Self {
-            files: files.iter().copied().collect(),
-            reads: Mutex::new(Vec::new()),
-        }
-    }
-
-    fn reads(&self) -> Vec<(String, u64)> {
-        self.reads.lock().unwrap().clone()
-    }
+/// Every head read `hub` was asked, as path and length, oldest first.
+fn reads(hub: &FakeHub) -> Vec<(String, u64)> {
+    let asked = hub.heads_asked.lock().unwrap();
+    asked
+        .iter()
+        .map(|(_, path, len)| (path.clone(), *len))
+        .collect()
 }
 
-#[async_trait]
-impl HfClientPort for Hub {
-    async fn search(&self, _options: &HfSearchOptions) -> HfPortResult<HfSearchResult> {
-        unimplemented!()
-    }
-    async fn list_quantizations(&self, _model_id: &str) -> HfPortResult<Vec<HfQuantInfo>> {
-        unimplemented!()
-    }
-    async fn list_gguf_files(&self, _model_id: &str) -> HfPortResult<Vec<HfFileInfo>> {
-        unimplemented!()
-    }
-    async fn get_quantization_files(
-        &self,
-        _model_id: &str,
-        _quantization: &str,
-    ) -> HfPortResult<Vec<HfFileInfo>> {
-        unimplemented!()
-    }
-    async fn get_commit_sha(&self, _model_id: &str) -> HfPortResult<String> {
-        unimplemented!()
-    }
-    async fn get_model_info(&self, _model_id: &str) -> HfPortResult<HfRepoInfo> {
-        unimplemented!()
-    }
-    async fn file_at(&self, _model_id: &str, _path: &str) -> HfPortResult<Option<HfFileInfo>> {
-        unimplemented!()
-    }
-
-    /// The file's first `max_bytes`, each byte its offset's low byte, and
-    /// the file's own path at the start so the parser can look it up.
-    async fn read_head(&self, model_id: &str, path: &str, max_bytes: u64) -> HfPortResult<Vec<u8>> {
-        self.reads
-            .lock()
-            .unwrap()
-            .push((path.to_owned(), max_bytes));
-        if path == LIMITED {
-            return Err(HfPortError::RateLimited {
-                bucket: gglib_core::hub_limit::HubBucket::Resolvers,
-                resets_in: std::time::Duration::from_mins(2),
-            });
-        }
-        let file = self
-            .files
-            .get(path)
-            .ok_or_else(|| HfPortError::FileNotFound {
-                model_id: model_id.to_owned(),
-                path: path.to_owned(),
-            })?;
-        let len = usize::try_from(file.len.min(max_bytes)).unwrap();
-        let mut bytes = vec![0; len];
-        bytes[..path.len()].copy_from_slice(path.as_bytes());
-        Ok(bytes)
-    }
-}
-
-/// Reads a head as [`Hub`] serves it: whole metadata once it reaches
+/// Reads a head as [`hub`] serves it: whole metadata once it reaches
 /// `metadata_ends`, an image's tensor table once it reaches
 /// `image_table_ends`.
-struct Parser<'a>(&'a Hub);
+struct Parser<'a>(&'a Files);
 
 impl Parser<'_> {
     fn file(&self, head: &[u8]) -> File {
         let end = head.iter().position(|&b| b == 0).unwrap_or(head.len());
-        self.0.files[std::str::from_utf8(&head[..end]).unwrap()]
+        self.0.0[std::str::from_utf8(&head[..end]).unwrap()]
     }
 }
 
@@ -188,7 +140,7 @@ const CHAT: File = File {
     sidecar: false,
 };
 
-fn variants<'a>(hub: &'a Hub, parser: &'a Parser<'a>, paths: &[&str]) -> HubVariants<'a> {
+fn variants<'a>(hub: &'a FakeHub, parser: &'a Parser<'a>, paths: &[&str]) -> HubVariants<'a> {
     HubVariants::new(
         hub,
         parser,
@@ -199,8 +151,8 @@ fn variants<'a>(hub: &'a Hub, parser: &'a Parser<'a>, paths: &[&str]) -> HubVari
 
 #[tokio::test]
 async fn a_chat_models_head_is_one_read_and_is_read_once() {
-    let hub = Hub::new(&[("chat.gguf", CHAT)]);
-    let parser = Parser(&hub);
+    let (hub, files) = hub(&[("chat.gguf", CHAT)]);
+    let parser = Parser(&files);
     let reader = variants(&hub, &parser, &["chat.gguf"]);
 
     let head = reader.head(0).await.unwrap();
@@ -208,7 +160,7 @@ async fn a_chat_models_head_is_one_read_and_is_read_once() {
 
     assert!(!head.head.complete);
     assert!(!head.image);
-    assert_eq!(hub.reads(), [("chat.gguf".to_owned(), HEAD_BYTES)]);
+    assert_eq!(reads(&hub), [("chat.gguf".to_owned(), HEAD_BYTES)]);
 }
 
 #[tokio::test]
@@ -219,12 +171,12 @@ async fn an_image_model_whose_table_ends_in_its_head_is_known_from_it() {
         image_table_ends: Some(50_000),
         sidecar: false,
     };
-    let hub = Hub::new(&[("flux.gguf", flux)]);
-    let parser = Parser(&hub);
+    let (hub, files) = hub(&[("flux.gguf", flux)]);
+    let parser = Parser(&files);
     let reader = variants(&hub, &parser, &["flux.gguf"]);
 
     assert!(reader.head(0).await.unwrap().image);
-    assert_eq!(hub.reads(), [("flux.gguf".to_owned(), HEAD_BYTES)]);
+    assert_eq!(reads(&hub), [("flux.gguf".to_owned(), HEAD_BYTES)]);
 }
 
 #[tokio::test]
@@ -235,13 +187,13 @@ async fn an_image_model_whose_table_runs_past_its_head_is_read_further() {
         image_table_ends: Some(200_000),
         sidecar: false,
     };
-    let hub = Hub::new(&[("flux.gguf", flux)]);
-    let parser = Parser(&hub);
+    let (hub, files) = hub(&[("flux.gguf", flux)]);
+    let parser = Parser(&files);
     let reader = variants(&hub, &parser, &["flux.gguf"]);
 
     assert!(reader.head(0).await.unwrap().image);
     assert_eq!(
-        hub.reads(),
+        reads(&hub),
         [
             ("flux.gguf".to_owned(), HEAD_BYTES),
             ("flux.gguf".to_owned(), SNIFF_HEAD_BYTES)
@@ -251,14 +203,14 @@ async fn an_image_model_whose_table_runs_past_its_head_is_read_further() {
 
 #[tokio::test]
 async fn a_whole_header_is_read_in_steps_until_one_holds_it() {
-    let hub = Hub::new(&[("chat.gguf", CHAT)]);
-    let parser = Parser(&hub);
+    let (hub, files) = hub(&[("chat.gguf", CHAT)]);
+    let parser = Parser(&files);
     let reader = variants(&hub, &parser, &["chat.gguf"]);
 
     let header = reader.header(0).await.unwrap();
 
     assert_eq!(header.file_type, Some(Q8_0));
-    let sizes: Vec<u64> = hub.reads().into_iter().map(|(_, size)| size).collect();
+    let sizes: Vec<u64> = reads(&hub).into_iter().map(|(_, size)| size).collect();
     assert_eq!(sizes, [MIB, 8 * MIB, 32 * MIB]);
 }
 
@@ -270,19 +222,19 @@ async fn a_file_shorter_than_a_read_is_read_once() {
         image_table_ends: None,
         sidecar: false,
     };
-    let hub = Hub::new(&[("small.gguf", small)]);
-    let parser = Parser(&hub);
+    let (hub, files) = hub(&[("small.gguf", small)]);
+    let parser = Parser(&files);
     let reader = variants(&hub, &parser, &["small.gguf"]);
 
     reader.header(0).await.unwrap();
 
-    assert_eq!(hub.reads(), [("small.gguf".to_owned(), MIB)]);
+    assert_eq!(reads(&hub), [("small.gguf".to_owned(), MIB)]);
 }
 
 #[tokio::test]
 async fn a_file_that_cannot_be_read_has_no_head_and_no_header() {
-    let hub = Hub::new(&[]);
-    let parser = Parser(&hub);
+    let (hub, files) = hub(&[]);
+    let parser = Parser(&files);
     let reader = variants(&hub, &parser, &["gone.gguf"]);
 
     assert!(reader.head(0).await.is_none());
@@ -296,8 +248,8 @@ async fn a_file_that_cannot_be_read_has_no_head_and_no_header() {
 /// read is not taken.
 #[tokio::test]
 async fn a_rate_limited_read_is_kept_for_the_caller() {
-    let hub = Hub::new(&[("chat.gguf", CHAT)]);
-    let parser = Parser(&hub);
+    let (hub, files) = hub(&[("chat.gguf", CHAT)]);
+    let parser = Parser(&files);
     let reader = variants(&hub, &parser, &["chat.gguf", LIMITED]);
 
     assert!(reader.head(0).await.is_some());
@@ -343,12 +295,12 @@ async fn a_draft_whose_keys_lie_past_its_head_is_never_taken() {
         image_table_ends: None,
         sidecar,
     };
-    let hub = Hub::new(&[
+    let (hub, files) = hub(&[
         ("FastMTP-32K.gguf", file(2 * GB, true)),
         ("Q4_K_P.gguf", file(17 * GB, false)),
         ("Q8_0.gguf", file(28 * GB, false)),
     ]);
-    let parser = Parser(&hub);
+    let parser = Parser(&files);
     let paths = ["FastMTP-32K.gguf", "Q4_K_P.gguf", "Q8_0.gguf"];
     let contenders: Vec<Contender> = [2 * GB, 17 * GB, 28 * GB]
         .into_iter()

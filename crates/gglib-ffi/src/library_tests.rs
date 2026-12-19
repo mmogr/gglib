@@ -3,7 +3,7 @@
 use tempfile::TempDir;
 
 use super::*;
-use crate::test_hub::TestHub;
+use crate::test_hub::recorded_hub;
 use crate::test_library::{PHONE, dirs_in, library_over, wait};
 
 #[test]
@@ -72,7 +72,7 @@ fn a_library_cannot_be_opened_where_a_folder_cannot_be_made() {
 #[test]
 fn installed_models_are_judged_at_the_reading_last_handed_over() {
     let root = TempDir::new().unwrap();
-    let library = library_over(TestHub::default(), &root);
+    let library = library_over(recorded_hub(), &root);
 
     assert_eq!(library.held_budget(), None);
     let _ = library.suggested(PHONE);

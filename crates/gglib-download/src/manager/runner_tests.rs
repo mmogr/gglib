@@ -9,7 +9,7 @@ use gglib_core::ports::NoopEmitter;
 
 use super::duplicate_guard_tests::NoRegistrar;
 use super::*;
-use crate::test_hub::RepoHub;
+use crate::test_hub::repo_hub;
 
 const REPO: &str = "owner/zeta-GGUF";
 
@@ -21,7 +21,7 @@ fn manager_that_cannot_write(dir: &Path) -> Arc<DownloadManagerImpl> {
     std::fs::write(&blocked, "a file where the models directory would be").unwrap();
     Arc::new(DownloadManagerImpl::new(
         Arc::new(NoRegistrar),
-        Arc::new(RepoHub::new(&[("zeta.Q8_0.gguf", 1_000)])),
+        Arc::new(repo_hub(REPO, &[("zeta.Q8_0.gguf", 1_000)])),
         Arc::new(NoopEmitter::new()),
         DownloadManagerConfig {
             models_directory: Some(blocked),
@@ -114,7 +114,7 @@ async fn a_quantization_asked_for_by_its_name_is_the_one_queued() {
             .unwrap();
         let manager = DownloadManagerImpl::new(
             Arc::new(NoRegistrar),
-            Arc::new(RepoHub::new(&files)),
+            Arc::new(repo_hub(REPO, &files)),
             Arc::new(NoopEmitter::new()),
             DownloadManagerConfig::default(),
             Arc::new(crate::test_hub::ImageHeadParser),

@@ -1,7 +1,6 @@
 //! Tests for the update check and repair of a model that has a projector.
 
 use std::path::Path;
-use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -116,14 +115,9 @@ pub(super) fn fixture_queueing_on(
 #[tokio::test]
 async fn the_update_check_reports_a_changed_projector_oid() {
     let rows = vec![row(0, WEIGHTS, "w-oid"), row(1, PROJECTOR, "p-old")];
-    let hub = FakeHub {
-        weights: vec![hub_file(WEIGHTS, 1, "w-oid")],
-        projectors: vec![
-            hub_file("mmproj-BF16.gguf", 1, "other"),
-            hub_file(PROJECTOR, 1, "p-new"),
-        ],
-        ..Default::default()
-    };
+    let hub = FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 1, "w-oid")])
+        .with_projector(REPO, hub_file("mmproj-BF16.gguf", 1, "other"))
+        .with_projector(REPO, hub_file(PROJECTOR, 1, "p-new"));
     let f = fixture(Path::new("/models/zeta"), rows, hub);
 
     let result = f.service.check_for_updates(1).await.unwrap();
@@ -141,18 +135,15 @@ async fn the_update_check_reports_a_changed_projector_oid() {
 #[tokio::test]
 async fn an_unchanged_projector_is_no_update() {
     let rows = vec![row(0, WEIGHTS, "w-oid"), row(1, PROJECTOR, "p-oid")];
-    let hub = FakeHub {
-        weights: vec![hub_file(WEIGHTS, 1, "w-oid")],
-        projectors: vec![hub_file(PROJECTOR, 1, "p-oid")],
-        ..Default::default()
-    };
+    let hub = FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 1, "w-oid")])
+        .with_projector(REPO, hub_file(PROJECTOR, 1, "p-oid"));
     let f = fixture(Path::new("/models/zeta"), rows, hub);
 
     let result = f.service.check_for_updates(1).await.unwrap();
 
     assert!(!result.update_available);
     assert!(result.details.is_none());
-    assert_eq!(f.hub.file_listings.load(Ordering::Relaxed), 1);
+    assert_eq!(f.hub.snapshots_of(REPO), 3);
 }
 
 /// A model downloaded without a projector has no row for one, and the
@@ -160,11 +151,8 @@ async fn an_unchanged_projector_is_no_update() {
 #[tokio::test]
 async fn a_model_without_a_projector_row_checks_its_weights_alone() {
     let rows = vec![row(0, WEIGHTS, "w-old")];
-    let hub = FakeHub {
-        weights: vec![hub_file(WEIGHTS, 1, "w-new")],
-        projectors: vec![hub_file(PROJECTOR, 1, "p-new")],
-        ..Default::default()
-    };
+    let hub = FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 1, "w-new")])
+        .with_projector(REPO, hub_file(PROJECTOR, 1, "p-new"));
     let f = fixture(Path::new("/models/zeta"), rows, hub);
 
     let result = f.service.check_for_updates(1).await.unwrap();
@@ -172,7 +160,7 @@ async fn a_model_without_a_projector_row_checks_its_weights_alone() {
     let details = result.details.expect("the weights changed");
     assert_eq!(details.changed_shards, 1);
     assert_eq!(details.changes[0].file_path, WEIGHTS);
-    assert_eq!(f.hub.file_listings.load(Ordering::Relaxed), 0);
+    assert_eq!(f.hub.snapshots_of(REPO), 2);
 }
 
 // ── Repair ───────────────────────────────────────────────────────────────
@@ -193,11 +181,8 @@ fn corrupt_projector_on_disk(dir: &Path) -> Vec<ModelFile> {
 async fn a_corrupt_projector_is_deleted_and_its_group_is_queued_again() {
     let dir = tempfile::tempdir().unwrap();
     let rows = corrupt_projector_on_disk(dir.path());
-    let hub = FakeHub {
-        weights: vec![hub_file(WEIGHTS, 7, "w-oid")],
-        projectors: vec![hub_file(PROJECTOR, 9, "p-oid")],
-        ..Default::default()
-    };
+    let hub = FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 7, "w-oid")])
+        .with_projector(REPO, hub_file(PROJECTOR, 9, "p-oid"));
     let f = fixture(dir.path(), rows, hub);
 
     let started = f.service.repair_model(1, None).await.unwrap();
@@ -226,11 +211,8 @@ async fn a_corrupt_projector_is_deleted_and_its_group_is_queued_again() {
 async fn a_corrupt_projector_no_download_fetches_is_left_in_place() {
     let dir = tempfile::tempdir().unwrap();
     let rows = corrupt_projector_on_disk(dir.path());
-    let hub = FakeHub {
-        weights: vec![hub_file(WEIGHTS, 7, "w-oid")],
-        projectors: vec![hub_file("mmproj-BF16.gguf", 9, "other")],
-        ..Default::default()
-    };
+    let hub = FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 7, "w-oid")])
+        .with_projector(REPO, hub_file("mmproj-BF16.gguf", 9, "other"));
     let f = fixture(dir.path(), rows, hub);
 
     let refused = f.service.repair_model(1, None).await.unwrap_err();
@@ -248,10 +230,7 @@ async fn corrupt_weights_are_repaired_around_a_projector_that_is_kept() {
     let dir = tempfile::tempdir().unwrap();
     let rows = corrupt_projector_on_disk(dir.path());
     std::fs::write(dir.path().join(WEIGHTS), "damaged").unwrap();
-    let hub = FakeHub {
-        weights: vec![hub_file(WEIGHTS, 7, "w-oid")],
-        ..Default::default()
-    };
+    let hub = FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 7, "w-oid")]);
     let f = fixture(dir.path(), rows, hub);
 
     f.service.repair_model(1, None).await.unwrap();
@@ -266,11 +245,8 @@ async fn corrupt_weights_are_repaired_around_a_projector_that_is_kept() {
 async fn a_projector_named_by_its_index_is_repaired() {
     let dir = tempfile::tempdir().unwrap();
     let rows = corrupt_projector_on_disk(dir.path());
-    let hub = FakeHub {
-        weights: vec![hub_file(WEIGHTS, 7, "w-oid")],
-        projectors: vec![hub_file(PROJECTOR, 9, "p-new")],
-        ..Default::default()
-    };
+    let hub = FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 7, "w-oid")])
+        .with_projector(REPO, hub_file(PROJECTOR, 9, "p-new"));
     let f = fixture(dir.path(), rows, hub);
 
     f.service.repair_model(1, Some(vec![1])).await.unwrap();

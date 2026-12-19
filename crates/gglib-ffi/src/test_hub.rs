@@ -1,18 +1,15 @@
-//! A Hub held in memory, for a library in a test.
+//! The Hub a library in a test asks, held in a [`FakeHub`].
 //!
-//! It answers a search with gglib-hf's recorded search page and a lookup of
-//! [`RECORDED_REPO`] with the recorded model info, whose GGUF files are that
-//! repository's quantizations. Every file's head is [`chat_model`]'s. It
-//! also holds files of its own, whose bytes a fake file server serves at the
-//! addresses it gives, and it can refuse everything with one error.
+//! It answers a search with gglib-hf's recorded search page and holds
+//! [`RECORDED_REPO`] as the recorded model info names it, its GGUF files
+//! that repository's variants, each with [`chat_model`]'s head. It can also
+//! hold files of a test's own, whose bytes a fake file server serves.
 
 use std::fmt::Write as _;
 
-use async_trait::async_trait;
-use gglib_core::ports::huggingface::{HfPortResult, match_variant, variants_of};
-use gglib_core::ports::{
-    HfClientPort, HfFileInfo, HfPortError, HfQuantInfo, HfRepoInfo, HfSearchOptions, HfSearchResult,
-};
+use gglib_core::ports::HfRepoInfo;
+use gglib_core::ports::huggingface::fake_hub::{FakeHub, hub_file};
+use gglib_core::ports::huggingface::variants_of;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -62,65 +59,49 @@ impl HubFile {
                 hex
             })
     }
+}
 
-    fn info(&self) -> HfFileInfo {
-        HfFileInfo {
-            path: self.path.clone(),
-            size: self.bytes.len() as u64,
-            is_gguf: true,
-            oid: Some(self.digest()),
+/// The Hub a library in a test asks: the recorded search page and
+/// [`RECORDED_REPO`], each of whose variants is one file at its size in
+/// [`RECORDED_SIZES`] with [`chat_model`]'s head.
+pub(crate) fn recorded_hub() -> FakeHub {
+    let page: Vec<Value> = serde_json::from_str(SEARCH_PAGE).expect("the recording is JSON");
+    let info: Value = serde_json::from_str(MODEL_INFO).expect("the recording is JSON");
+    let paths: Vec<&str> = info["siblings"]
+        .as_array()
+        .expect("the recording lists files")
+        .iter()
+        .map(|sibling| sibling["rfilename"].as_str().expect("a file has a name"))
+        .collect();
+    let size_of = |label: &str| {
+        RECORDED_SIZES
+            .iter()
+            .find(|(recorded, _)| *recorded == label)
+            .map_or(0, |(_, size)| *size)
+    };
+    let mut hub = FakeHub::default()
+        .searching(page.iter().map(summary).collect())
+        .with_info(summary(&info));
+    let head = chat_model("phi3", RECORDED_TRAINED_CTX).bytes();
+    for variant in variants_of(paths.iter().map(|path| (*path, 0))) {
+        for path in &variant.file_paths {
+            let file = hub_file(path, size_of(&variant.label), &format!("oid-{path}"));
+            hub = hub
+                .with_repo(RECORDED_REPO, vec![file])
+                .with_head(path, &head);
         }
     }
+    hub
 }
 
-/// A Hub held in memory.
-#[derive(Default)]
-pub(crate) struct TestHub {
-    /// Answer every request with this error instead.
-    pub(crate) refusal: Option<fn() -> HfPortError>,
-    /// Files of the Hub's own, beside the recorded repository's.
-    pub(crate) files: Vec<HubFile>,
-    /// The address of the server that serves [`Self::files`].
-    pub(crate) file_server: Option<String>,
-}
-
-impl TestHub {
-    fn refused(&self) -> HfPortResult<()> {
-        self.refusal.map_or(Ok(()), |refusal| Err(refusal()))
-    }
-
-    /// The recorded repository's variants, grouped and labelled as the
-    /// Hub's listing is, each at its size in [`RECORDED_SIZES`].
-    fn recorded_variants() -> Vec<HfQuantInfo> {
-        let info: Value = serde_json::from_str(MODEL_INFO).expect("the recording is JSON");
-        let paths = info["siblings"]
-            .as_array()
-            .expect("the recording lists files")
-            .iter()
-            .map(|sibling| sibling["rfilename"].as_str().expect("a file has a name"));
-        variants_of(paths.map(|path| (path, 0)))
-            .into_iter()
-            .map(|variant| HfQuantInfo {
-                total_size: RECORDED_SIZES
-                    .iter()
-                    .find(|(label, _)| *label == variant.label)
-                    .map_or(0, |(_, size)| *size),
-                ..variant
-            })
-            .collect()
-    }
-
-    /// This Hub's own files of `repo`, as variants.
-    fn variants_of_repo(&self, repo: &str) -> Vec<HfQuantInfo> {
-        variants_of(
-            self.files_of(repo)
-                .map(|file| (file.path.as_str(), file.bytes.len() as u64)),
-        )
-    }
-
-    fn files_of<'a>(&'a self, repo: &'a str) -> impl Iterator<Item = &'a HubFile> {
-        self.files.iter().filter(move |file| file.repo == repo)
-    }
+/// `hub` with `files` too, each in its repository with its bytes as its
+/// head and its SHA-256 as its digest.
+pub(crate) fn holding(hub: FakeHub, files: Vec<HubFile>) -> FakeHub {
+    files.into_iter().fold(hub, |hub, file| {
+        let held = hub_file(&file.path, file.bytes.len() as u64, &file.digest());
+        hub.with_repo(&file.repo, vec![held])
+            .with_head(&file.path, &file.bytes)
+    })
 }
 
 /// A recorded repository's summary, read as gglib-hf reads it.
@@ -142,100 +123,5 @@ fn summary(recorded: &Value) -> HfRepoInfo {
         context_length: recorded["gguf"]["context_length"].as_u64(),
         tags: Vec::new(),
         file_paths: Vec::new(),
-    }
-}
-
-#[async_trait]
-impl HfClientPort for TestHub {
-    async fn search(&self, _options: &HfSearchOptions) -> HfPortResult<HfSearchResult> {
-        self.refused()?;
-        let page: Vec<Value> = serde_json::from_str(SEARCH_PAGE).expect("the recording is JSON");
-        Ok(HfSearchResult {
-            items: page.iter().map(summary).collect(),
-            next_cursor: Some("next".to_owned()),
-        })
-    }
-
-    async fn list_quantizations(&self, model_id: &str) -> HfPortResult<Vec<HfQuantInfo>> {
-        self.refused()?;
-        if model_id == RECORDED_REPO {
-            return Ok(Self::recorded_variants());
-        }
-        Ok(self.variants_of_repo(model_id))
-    }
-
-    async fn list_gguf_files(&self, model_id: &str) -> HfPortResult<Vec<HfFileInfo>> {
-        self.refused()?;
-        Ok(self.files_of(model_id).map(HubFile::info).collect())
-    }
-
-    async fn get_quantization_files(
-        &self,
-        model_id: &str,
-        quantization: &str,
-    ) -> HfPortResult<Vec<HfFileInfo>> {
-        self.refused()?;
-        let variants = self.variants_of_repo(model_id);
-        let paths = match_variant(&variants, quantization)
-            .map(|v| v.file_paths.clone())
-            .unwrap_or_default();
-        let files: Vec<HfFileInfo> = self
-            .files_of(model_id)
-            .filter(|file| paths.contains(&file.path))
-            .map(HubFile::info)
-            .collect();
-        if files.is_empty() {
-            return Err(HfPortError::QuantizationNotFound {
-                model_id: model_id.to_owned(),
-                quantization: quantization.to_owned(),
-            });
-        }
-        Ok(files)
-    }
-
-    async fn get_commit_sha(&self, _model_id: &str) -> HfPortResult<String> {
-        self.refused()?;
-        Ok("0".repeat(40))
-    }
-
-    async fn get_model_info(&self, model_id: &str) -> HfPortResult<HfRepoInfo> {
-        self.refused()?;
-        if model_id == RECORDED_REPO {
-            let info: Value = serde_json::from_str(MODEL_INFO).expect("the recording is JSON");
-            return Ok(summary(&info));
-        }
-        Err(HfPortError::ModelNotFound {
-            model_id: model_id.to_owned(),
-        })
-    }
-
-    /// The head of one of the Hub's own files, or else [`chat_model`]'s.
-    async fn read_head(&self, model_id: &str, path: &str, max_bytes: u64) -> HfPortResult<Vec<u8>> {
-        self.refused()?;
-        let whole = self
-            .files_of(model_id)
-            .find(|file| file.path == path)
-            .map_or_else(
-                || chat_model("phi3", RECORDED_TRAINED_CTX).bytes(),
-                |file| file.bytes.clone(),
-            );
-        let cap = usize::try_from(max_bytes).unwrap_or(usize::MAX);
-        Ok(whole[..whole.len().min(cap)].to_vec())
-    }
-
-    fn file_url(&self, model_id: &str, path: &str, revision: &str) -> String {
-        let server = self
-            .file_server
-            .as_deref()
-            .unwrap_or("http://no-server.invalid");
-        format!("{server}/{model_id}/resolve/{revision}/{path}")
-    }
-
-    async fn file_at(&self, model_id: &str, path: &str) -> HfPortResult<Option<HfFileInfo>> {
-        self.refused()?;
-        Ok(self
-            .files_of(model_id)
-            .find(|file| file.path == path)
-            .map(HubFile::info))
     }
 }
