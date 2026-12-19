@@ -261,8 +261,9 @@ impl Library {
     ///
     /// # Errors
     ///
-    /// The Hub's, when it refuses the repository or quantization, and the
-    /// download manager's, when it cannot queue it.
+    /// The download manager's: [`GglibError::NotFound`] for a repository or
+    /// quantization the Hub does not have, the Hub's own refusal of one
+    /// that wants a token, and why it could not queue it otherwise.
     pub async fn download(
         self: Arc<Self>,
         repo: String,
@@ -270,8 +271,7 @@ impl Library {
     ) -> Result<Arc<DownloadWatch>, GglibError> {
         in_runtime(async move {
             let (downloads, feed) = (Arc::clone(&self.downloads), Arc::clone(&self.feed));
-            let watch =
-                downloads::start(self.hub.as_ref(), downloads, feed, repo, quantization).await?;
+            let watch = downloads::start(downloads, feed, repo, quantization).await?;
             Ok(Arc::new(watch))
         })
         .await

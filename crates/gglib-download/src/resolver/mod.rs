@@ -10,8 +10,8 @@ use gglib_core::ports::huggingface::{
     no_sha256_refusal, variant_role,
 };
 use gglib_core::ports::{
-    GgufParserPort, HfClientPort, HfFileInfo, HfQuantInfo, Listing, QuantizationResolver,
-    RepoSnapshot, Resolution, ResolvedFile,
+    GgufParserPort, HfClientPort, HfFileInfo, HfPortError, HfQuantInfo, Listing,
+    QuantizationResolver, RepoSnapshot, Resolution, ResolvedFile,
 };
 
 /// Resolver that uses the `HuggingFace` client port.
@@ -123,10 +123,22 @@ fn resolved(
 
 impl HfQuantizationResolver {
     /// What `repo_id` holds, asked of the Hub once.
+    ///
+    /// # Errors
+    ///
+    /// A repository the Hub does not have is [`DownloadError::NotFound`],
+    /// and one it shows only with a token a network error of status 401,
+    /// as a refused transfer is: every surface reads each as it reads that.
     async fn snapshot(&self, repo_id: &str) -> Result<RepoSnapshot, DownloadError> {
         self.hf_client.snapshot(repo_id).await.map_err(|e| {
-            DownloadError::from_hub(e, |e| {
-                DownloadError::resolution_failed(format!("Failed to list variants: {e}"))
+            DownloadError::from_hub(e, |e| match e {
+                HfPortError::ModelNotFound { .. } => DownloadError::not_found(format!(
+                    "{repo_id} is not a repository on Hugging Face"
+                )),
+                HfPortError::AuthRequired { .. } => {
+                    DownloadError::network_with_status(e.to_string(), 401)
+                }
+                e => DownloadError::resolution_failed(format!("Failed to list variants: {e}")),
             })
         })
     }

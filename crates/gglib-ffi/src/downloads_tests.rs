@@ -17,7 +17,7 @@ use crate::test_gguf::chat_model;
 use gglib_core::ports::huggingface::fake_hub::{FakeHub, sha256_hex};
 
 use crate::test_hub::{HubFile, holding, recorded_hub};
-use crate::test_library::{dirs_in, library_over, wait};
+use crate::test_library::{dirs_in, library_over, library_over_shared, wait};
 use crate::test_server::FileServer;
 use crate::{DownloadProgress, DownloadState, DownloadWatch, GglibError};
 
@@ -33,6 +33,7 @@ const SIZE: usize = 3 * MIB;
 /// file it serves.
 struct Rig {
     root: TempDir,
+    hub: Arc<FakeHub>,
     server: FileServer,
     library: Arc<Library>,
     bytes: Vec<u8>,
@@ -47,11 +48,12 @@ fn rig() -> Rig {
         bytes: bytes.clone(),
     };
     let server = FileServer::start(std::slice::from_ref(&file));
-    let hub = holding(recorded_hub(), vec![file]).served_under(&server.url);
+    let hub = Arc::new(holding(recorded_hub(), vec![file]).served_under(&server.url));
     let root = TempDir::new().unwrap();
-    let library = library_over(hub, &root);
+    let library = library_over_shared(Arc::clone(&hub), &root);
     Rig {
         root,
+        hub,
         server,
         library,
         bytes,
@@ -299,4 +301,27 @@ fn a_quantization_the_repository_lacks_is_not_found() {
 
     assert_eq!(missing.err(), Some(GglibError::NotFound));
     assert!(rig.server.asked().is_empty());
+}
+
+#[test]
+fn a_repository_the_hub_does_not_have_is_not_found() {
+    let rig = rig();
+
+    let missing = within(
+        Arc::clone(&rig.library).download("tester/nothing-GGUF".to_owned(), QUANT.to_owned()),
+    );
+
+    assert_eq!(missing.err(), Some(GglibError::NotFound));
+    assert!(rig.server.asked().is_empty());
+}
+
+/// Starting a download, and fetching and registering it, asks the Hub for
+/// what the repository holds once in all.
+#[test]
+fn a_download_asks_the_hub_for_the_repository_once() {
+    let rig = rig();
+
+    follow(&rig.download());
+
+    assert_eq!(rig.hub.snapshots_of(REPO), 1);
 }

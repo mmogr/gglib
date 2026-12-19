@@ -33,7 +33,7 @@ use std::sync::Arc;
 use gglib_core::download::{
     Contender, DownloadError, FitJudge, MemoryFit, NoWeights, Pick, PickReason, pick_variant,
 };
-use gglib_core::ports::huggingface::{label_refusal, largest_projector};
+use gglib_core::ports::huggingface::{LabelMismatch, label_refusal, largest_projector};
 use gglib_core::ports::{HfQuantInfo, QuantizationResolver};
 
 use crate::resolver::requested_variant;
@@ -91,7 +91,11 @@ impl QuantizationSelector {
                 requested_variant(self.resolver.as_ref(), repo_id, commit, available, request)
                     .await?
                     .map_err(|mismatch| {
-                        DownloadError::other(label_refusal(repo_id, request, &labels, &mismatch))
+                        let said = label_refusal(repo_id, request, &labels, &mismatch);
+                        match mismatch {
+                            LabelMismatch::None => DownloadError::not_found(said),
+                            LabelMismatch::Ambiguous(_) => DownloadError::other(said),
+                        }
                     })?
                     .label
                     .clone();

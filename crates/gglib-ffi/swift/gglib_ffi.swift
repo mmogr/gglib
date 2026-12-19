@@ -943,8 +943,9 @@ public protocol LibraryProtocol: AnyObject, Sendable {
      *
      * # Errors
      *
-     * The Hub's, when it refuses the repository or quantization, and the
-     * download manager's, when it cannot queue it.
+     * The download manager's: [`GglibError::NotFound`] for a repository or
+     * quantization the Hub does not have, the Hub's own refusal of one
+     * that wants a token, and why it could not queue it otherwise.
      */
     func download(repo: String, quantization: String) async throws  -> DownloadWatch
     
@@ -1107,8 +1108,9 @@ open class Library: LibraryProtocol, @unchecked Sendable {
      *
      * # Errors
      *
-     * The Hub's, when it refuses the repository or quantization, and the
-     * download manager's, when it cannot queue it.
+     * The download manager's: [`GglibError::NotFound`] for a repository or
+     * quantization the Hub does not have, the Hub's own refusal of one
+     * that wants a token, and why it could not queue it otherwise.
      */
 open func download(repo: String, quantization: String)async throws  -> DownloadWatch  {
     return
@@ -3703,7 +3705,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_gglib_ffi_checksum_method_enginewatch_next() != 14286) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_gglib_ffi_checksum_method_library_download() != 4777) {
+    if (uniffi_gglib_ffi_checksum_method_library_download() != 39057) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_gglib_ffi_checksum_method_library_installed() != 1005) {
