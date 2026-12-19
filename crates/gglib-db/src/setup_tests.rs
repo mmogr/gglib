@@ -293,6 +293,39 @@ async fn re_registering_a_model_takes_no_id() {
     assert_eq!(ids, [1, 1, 1, 2]);
 }
 
+/// A removed model's id is not given to the next model, nor a removed tool
+/// server's to the next server: what holds an id elsewhere never comes to
+/// mean another row.
+#[tokio::test]
+async fn a_removed_rows_id_is_not_given_again() {
+    use gglib_core::{ModelRepository, NewModel};
+
+    let pool = setup_test_database().await.unwrap();
+    let repo = crate::SqliteModelRepository::new(pool.clone());
+    let model = |key: &str| {
+        NewModel::new(
+            key.to_string(),
+            format!("/m/{key}.gguf").into(),
+            Some(7.0),
+            chrono::Utc::now(),
+        )
+    };
+    repo.insert(&model("first")).await.unwrap();
+    let removed = repo.insert(&model("second")).await.unwrap().id;
+    repo.delete(removed).await.unwrap();
+    assert!(repo.insert(&model("third")).await.unwrap().id > removed);
+
+    let server = "INSERT INTO mcp_servers (name) VALUES ('a server') RETURNING id";
+    scalar(&pool, server).await;
+    let removed = scalar(&pool, server).await;
+    sqlx::query("DELETE FROM mcp_servers WHERE id = ?")
+        .bind(removed)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(scalar(&pool, server).await > removed);
+}
+
 /// Two folders in `dir`: one for a library held open, one for its copy.
 fn held_and_copy(dir: &Path) -> (PathBuf, PathBuf) {
     let (held, copy) = (dir.join("held"), dir.join("copy"));
