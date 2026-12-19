@@ -50,8 +50,10 @@
 # `row.try_get("col").ok()` in `repositories/row_mappers.rs` is not flagged.
 # For the benchmark summary's columns it reads a column a query did not select
 # as `None`, which is how a model row is read with or without its summary
-# joined. For a model's own columns it reads a value that cannot be decoded as
-# `None`, a decision made per column, with a type that says so. This guard is
+# joined. For a model's own columns it is used only on the ones read leniently,
+# which a newer build of the same generation may write values into: it reads a
+# value this build cannot decode as `None`, a decision made per column, with a
+# comment that says why. The fixed-form columns are read strictly. This guard is
 # about statement-level discards of a query's outcome, not about every `Result`
 # sqlx can produce.
 #

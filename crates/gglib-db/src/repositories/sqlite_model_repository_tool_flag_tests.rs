@@ -101,3 +101,17 @@ async fn a_reimport_over_a_non_boolean_answer_takes_the_guess() {
         .unwrap();
     assert_eq!(after(&repo, REASONING).await, REASONING);
 }
+
+/// A stored value that is not JSON, which a newer build may write in this
+/// lenient column, is no answer either, and the upsert still runs: `SQLite`'s
+/// `json_type` refuses text that is not JSON (it answers NULL for a NULL
+/// column), so the upsert asks `json_valid` first.
+#[tokio::test]
+async fn a_reimport_over_caps_that_are_not_json_takes_the_guess() {
+    let repo = launched(SYSTEM, None, true).await;
+    sqlx::query("UPDATE models SET template_caps = 'not json'")
+        .execute(repo.pool())
+        .await
+        .unwrap();
+    assert_eq!(after(&repo, REASONING).await, REASONING);
+}

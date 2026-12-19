@@ -52,8 +52,31 @@ const fn context_length_from_column(column: i64) -> u64 {
     column as u64
 }
 
+/// The error a column of model `id` that does not decode is: a storage
+/// error that names the model and the column.
+fn undecodable(id: i64, column: &str, why: impl std::fmt::Display) -> RepositoryError {
+    RepositoryError::Storage(format!(
+        "model {id}'s {column} column does not decode: {why}"
+    ))
+}
+
 /// Parse a database row into a Model.
+///
+/// The columns whose form never varies (the dates, the numbers, the tags
+/// and the metadata) are read strictly: a value that does not decode is
+/// [`undecodable`]'s error. The ones a newer build of the same generation
+/// may write values into that this build does not know (`image_family`,
+/// `defaults_origin`, `inference_defaults`, `server_defaults`,
+/// `template_caps`, `capabilities`) are read leniently, each as it says.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one field read per column of the model row, in column order; splitting it would split the row"
+)]
 pub(crate) fn row_to_model(row: &sqlx::sqlite::SqliteRow) -> Result<Model, RepositoryError> {
+    let id: i64 = row
+        .try_get("id")
+        .map_err(|e| RepositoryError::Storage(e.to_string()))?;
+
     let context_length: Option<u64> = row
         .try_get::<Option<i64>, _>("context_length")
         .map_err(|e| RepositoryError::Storage(e.to_string()))?
@@ -62,15 +85,27 @@ pub(crate) fn row_to_model(row: &sqlx::sqlite::SqliteRow) -> Result<Model, Repos
     let metadata_json: String = row
         .try_get("metadata")
         .map_err(|e| RepositoryError::Storage(e.to_string()))?;
+    let metadata =
+        serde_json::from_str(&metadata_json).map_err(|e| undecodable(id, "metadata", e))?;
 
     let tags_json: String = row
         .try_get("tags")
         .map_err(|e| RepositoryError::Storage(e.to_string()))?;
+    let tags = serde_json::from_str(&tags_json).map_err(|e| undecodable(id, "tags", e))?;
 
     let added_at_str: Option<String> = row
         .try_get("added_at")
         .map_err(|e| RepositoryError::Storage(e.to_string()))?;
+    let added_at = parse_datetime(added_at_str.clone())
+        .ok_or_else(|| undecodable(id, "added_at", format!("{added_at_str:?} is no time")))?;
 
+    let expert = |column: &str| {
+        row.try_get::<Option<u32>, _>(column)
+            .map_err(|e| undecodable(id, column, e))
+    };
+
+    // Lenient: a newer build of this generation may write defaults, or an
+    // origin, this build cannot read; they read as none, and as a person's.
     let inference_defaults: Option<InferenceConfig> = row
         .try_get::<Option<String>, _>("inference_defaults")
         .ok()
@@ -84,9 +119,7 @@ pub(crate) fn row_to_model(row: &sqlx::sqlite::SqliteRow) -> Result<Model, Repos
     );
 
     Ok(Model {
-        id: row
-            .try_get::<i64, _>("id")
-            .map_err(|e| RepositoryError::Storage(e.to_string()))?,
+        id,
         name: row
             .try_get("name")
             .map_err(|e| RepositoryError::Storage(e.to_string()))?,
@@ -110,31 +143,28 @@ pub(crate) fn row_to_model(row: &sqlx::sqlite::SqliteRow) -> Result<Model, Repos
         variant_label: row
             .try_get("variant_label")
             .map_err(|e| RepositoryError::Storage(e.to_string()))?,
-        // A number outside `u32` is no type llama.cpp writes; read as none.
+        // A number outside `u32` is no type llama.cpp writes.
         file_type: row
             .try_get::<Option<i64>, _>("file_type")
             .map_err(|e| RepositoryError::Storage(e.to_string()))?
-            .and_then(|number| u32::try_from(number).ok())
+            .map(|number| u32::try_from(number).map_err(|e| undecodable(id, "file_type", e)))
+            .transpose()?
             .map(gglib_core::domain::FileType),
         bits_per_weight: row
             .try_get("bits_per_weight")
             .map_err(|e| RepositoryError::Storage(e.to_string()))?,
         context_length,
-        expert_count: row.try_get::<Option<u32>, _>("expert_count").ok().flatten(),
-        expert_used_count: row
-            .try_get::<Option<u32>, _>("expert_used_count")
-            .ok()
-            .flatten(),
-        expert_shared_count: row
-            .try_get::<Option<u32>, _>("expert_shared_count")
-            .ok()
-            .flatten(),
-        metadata: serde_json::from_str(&metadata_json).unwrap_or_default(),
-        added_at: parse_datetime(added_at_str).unwrap_or_else(Utc::now),
+        expert_count: expert("expert_count")?,
+        expert_used_count: expert("expert_used_count")?,
+        expert_shared_count: expert("expert_shared_count")?,
+        metadata,
+        added_at,
         hf_repo_id: row
             .try_get("hf_repo_id")
             .map_err(|e| RepositoryError::Storage(e.to_string()))?,
-        tags: serde_json::from_str(&tags_json).unwrap_or_default(),
+        tags,
+        // Lenient: bits a newer build knows and this one does not are
+        // dropped.
         capabilities: row
             .try_get::<u32, _>("capabilities")
             .ok()
@@ -142,14 +172,15 @@ pub(crate) fn row_to_model(row: &sqlx::sqlite::SqliteRow) -> Result<Model, Repos
             .unwrap_or_default(),
         inference_defaults,
         defaults_origin,
+        // Lenient, as the inference defaults are.
         server_defaults: row
             .try_get::<Option<String>, _>("server_defaults")
             .ok()
             .flatten()
             .and_then(|json| serde_json::from_str(&json).ok()),
-        // Same tolerant parse: a NULL column is "never observed" (ADR 0007's
-        // third state), and unreadable JSON degrades to the same answer
-        // rather than failing the whole row.
+        // Lenient: a NULL column is "never observed" (ADR 0007's third
+        // state), and JSON a newer build wrote that this one cannot read
+        // degrades to the same answer rather than failing the whole row.
         template_caps: row
             .try_get::<Option<String>, _>("template_caps")
             .ok()
@@ -158,8 +189,8 @@ pub(crate) fn row_to_model(row: &sqlx::sqlite::SqliteRow) -> Result<Model, Repos
         // Defensively attempt to read benchmark summary columns (only present
         // when the query includes a LEFT JOIN with model_benchmark_summaries).
         benchmark_summary: try_read_summary(row),
-        // A name this build does not know reads as no family, as unreadable
-        // JSON reads as no spec above.
+        // Lenient: a family a newer build knows and this one does not reads
+        // as no family.
         image_family: row
             .try_get::<Option<String>, _>("image_family")
             .ok()

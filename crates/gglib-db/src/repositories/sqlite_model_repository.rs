@@ -321,12 +321,14 @@ impl ModelRepository for SqliteModelRepository {
         self.with_components(stored).await
     }
 
-    /// The seven columns read leniently, `metadata`, `tags` and the five
-    /// from `inference_defaults` to `image_family`, keep their stored text
-    /// unless the edit changes their value, so text
-    /// this build cannot read survives an edit to another field. Clearing such
-    /// a value keeps it too; it already reads as none. `capabilities` is still
-    /// written whole, so bits this build doesn't know are dropped.
+    /// Five of the columns read leniently, `inference_defaults`,
+    /// `defaults_origin`, `server_defaults`, `template_caps` and
+    /// `image_family`, keep their stored text unless the edit changes their
+    /// value, so text this build cannot read survives an edit to another
+    /// field. Clearing such a value keeps it too; it already reads as none.
+    /// `capabilities`, the sixth, is written whole, so bits this build
+    /// doesn't know are dropped. Every other column is written as the model
+    /// holds it.
     async fn update(&self, model: &Model) -> Result<(), RepositoryError> {
         let metadata_json = serde_json::to_string(&model.metadata)
             .map_err(|e| RepositoryError::Serialization(e.to_string()))?;
@@ -365,7 +367,7 @@ impl ModelRepository for SqliteModelRepository {
         let held = held_row(&mut tx, model.id).await?;
         let defaults_changed = model.inference_defaults != held.inference_defaults;
         sqlx::query(
-            "UPDATE models SET name = ?, file_path = ?, projector_path = ?, param_count_b = ?, architecture = ?, variant_label = ?, file_type = ?, bits_per_weight = ?, context_length = ?, metadata = IIF(?, ?, metadata), hf_repo_id = ?, tags = IIF(?, ?, tags), capabilities = ?, inference_defaults = IIF(?, ?, inference_defaults), defaults_origin = IIF(?, ?, defaults_origin), server_defaults = IIF(?, ?, server_defaults), template_caps = IIF(?, ?, template_caps), image_family = IIF(?, ?, image_family) WHERE id = ?"
+            "UPDATE models SET name = ?, file_path = ?, projector_path = ?, param_count_b = ?, architecture = ?, variant_label = ?, file_type = ?, bits_per_weight = ?, context_length = ?, metadata = ?, hf_repo_id = ?, tags = ?, capabilities = ?, inference_defaults = IIF(?, ?, inference_defaults), defaults_origin = IIF(?, ?, defaults_origin), server_defaults = IIF(?, ?, server_defaults), template_caps = IIF(?, ?, template_caps), image_family = IIF(?, ?, image_family) WHERE id = ?"
         )
             .bind(&model.name)
             // Normalised exactly as `insert` does. `find_by_path` is a plain
@@ -381,10 +383,8 @@ impl ModelRepository for SqliteModelRepository {
             .bind(model.file_type.map(|file_type| i64::from(file_type.0)))
             .bind(model.bits_per_weight)
             .bind(model.context_length.map(context_length_column))
-            .bind(model.metadata != held.metadata)
             .bind(&metadata_json)
             .bind(&model.hf_repo_id)
-            .bind(model.tags != held.tags)
             .bind(&tags_json)
             .bind(i64::from(model.capabilities.bits()))
             .bind(defaults_changed)

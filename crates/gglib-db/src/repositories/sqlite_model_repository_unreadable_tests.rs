@@ -1,8 +1,9 @@
-//! Columns read leniently: text this build cannot read degrades to none
-//! rather than failing every read of the row, and an edit to another field
-//! keeps it.
+//! How a row's columns read text this build cannot decode. The lenient
+//! ones, which a newer build of the same generation may write values into:
+//! the text degrades to none rather than failing every read of the row,
+//! and an edit to another field keeps it. The fixed-form ones: the read is
+//! an error that names the model and the column.
 
-use std::collections::HashMap;
 use std::path::PathBuf;
 
 use chrono::Utc;
@@ -75,10 +76,9 @@ async fn unreadable_template_caps_reads_as_none() {
     assert_eq!(fetched.template_caps, None);
 }
 
-/// Each lenient column, holding text this build cannot read.
-const UNREADABLE: [(&str, &str); 7] = [
-    ("tags", "not json"),
-    ("metadata", r#"{"general.name":1}"#),
+/// Each lenient column that keeps its text, holding text this build cannot
+/// read.
+const UNREADABLE: [(&str, &str); 5] = [
     ("inference_defaults", r#"{"temperature":"warm"}"#),
     ("defaults_origin", "published"),
     ("server_defaults", "not json"),
@@ -155,26 +155,74 @@ async fn a_new_value_replaces_unreadable_text() {
     assert_eq!(read.template_caps, Some(caps));
 }
 
-/// The rest of the seven take a new value too.
+/// The image family takes a new value too.
 #[tokio::test]
-async fn a_new_value_replaces_unreadable_text_in_each_other_column() {
+async fn a_new_value_replaces_an_unknown_image_family() {
     let repo = repo().await;
     let id = repo.insert(&make_model("Omicron")).await.unwrap().id;
-    for (column, text) in [
-        ("metadata", r#"{"general.name":1}"#),
-        ("image_family", "flux9"),
-    ] {
-        plant(&repo, id, column, text).await;
-    }
+    plant(&repo, id, "image_family", "flux9").await;
 
     let mut model = repo.get_by_id(id).await.unwrap();
-    model.metadata = HashMap::from([("general.name".to_string(), "Omicron".to_string())]);
     model.image_family = Some(ImageFamily::Sdxl);
     repo.update(&model).await.unwrap();
 
+    assert_eq!(
+        repo.get_by_id(id).await.unwrap().image_family,
+        Some(ImageFamily::Sdxl)
+    );
+}
+
+/// Unknown capability bits read as the bits this build knows.
+#[tokio::test]
+async fn unknown_capability_bits_are_dropped_on_read() {
+    let repo = repo().await;
+    let id = repo.insert(&make_model("Pi")).await.unwrap().id;
+    sqlx::query("UPDATE models SET capabilities = ? WHERE id = ?")
+        .bind(i64::from(u32::MAX))
+        .bind(id)
+        .execute(&repo.pool)
+        .await
+        .unwrap();
+
     let read = repo.get_by_id(id).await.unwrap();
-    assert_eq!(read.metadata, model.metadata);
-    assert_eq!(read.image_family, Some(ImageFamily::Sdxl));
+
+    assert_eq!(read.capabilities, gglib_core::ModelCapabilities::all());
+}
+
+/// Each fixed-form column, holding text no build of this generation writes.
+const UNDECODABLE: [(&str, &str); 7] = [
+    ("added_at", "yesterday"),
+    ("expert_count", "-1"),
+    ("expert_used_count", "many"),
+    ("expert_shared_count", "-2"),
+    ("file_type", "4294967296"),
+    ("tags", "not json"),
+    ("metadata", r#"{"general.name":1}"#),
+];
+
+/// A fixed-form column whose text does not decode fails the read, in an
+/// error that names the model and the column: nothing gglib writes makes
+/// it, so it is not read as anything.
+#[tokio::test]
+async fn a_fixed_form_column_that_does_not_decode_is_an_error_naming_the_model_and_column() {
+    for (column, text) in UNDECODABLE {
+        let repo = repo().await;
+        let id = repo.insert(&make_model("Rho")).await.unwrap().id;
+        sqlx::query(&format!("UPDATE models SET {column} = ? WHERE id = ?"))
+            .bind(text)
+            .bind(id)
+            .execute(&repo.pool)
+            .await
+            .unwrap();
+
+        let refused = repo.get_by_id(id).await.unwrap_err();
+
+        assert!(
+            matches!(&refused, RepositoryError::Storage(why)
+                if why.starts_with(&format!("model {id}'s {column} column does not decode"))),
+            "{column}: {refused:?}"
+        );
+    }
 }
 
 #[tokio::test]
