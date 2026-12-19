@@ -87,8 +87,6 @@ tracing = { workspace = true }
 # `net` and `io-util` for the fake file server the download tests fetch
 # from.
 tokio = { workspace = true, features = ["net", "io-util"] }
-# The Hub a test library is built over.
-async-trait = { workspace = true }
 # The connection the fake file server answers on, with the request read.
 gglib-test-http = { workspace = true }
 # The Hub's recorded answers the fake Hub reads.

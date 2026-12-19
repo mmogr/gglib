@@ -39,13 +39,6 @@ fn map_error(err: HfError) -> HfPortError {
         }
         HfError::InvalidResponse { message } => HfPortError::InvalidResponse { message },
         HfError::ModelNotFound { model_id } => HfPortError::ModelNotFound { model_id },
-        HfError::QuantizationNotFound {
-            model_id,
-            quantization,
-        } => HfPortError::QuantizationNotFound {
-            model_id,
-            quantization,
-        },
         HfError::Network(e) => HfPortError::Network {
             message: e.to_string(),
         },

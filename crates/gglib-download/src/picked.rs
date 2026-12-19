@@ -15,8 +15,8 @@ use crate::variant_reader::HubSource;
 /// quantization is asked for, against `budget_bytes`; `None` when the
 /// repository holds no model.
 ///
-/// The download's own choice, made as a download makes it: the repository
-/// listed and each variant's role read from its head, then each head read
+/// The download's own choice, made as a download makes it: the repository's
+/// snapshot read and each variant's role read from its head, then each head read
 /// as the pick walks, and a header a head stops short of read further in
 /// steps, all through one cache (`QuantizationSelector`'s `pick_among`).
 /// It costs those reads, seconds and megabytes on a large repository, so a
@@ -24,7 +24,7 @@ use crate::variant_reader::HubSource;
 ///
 /// # Errors
 ///
-/// What listing the repository answers when it fails, and
+/// What asking for the repository's snapshot answers when it fails, and
 /// [`DownloadError::HubLimited`] when the Hub's rate limit refused a read
 /// the pick asked for.
 pub async fn download_pick(

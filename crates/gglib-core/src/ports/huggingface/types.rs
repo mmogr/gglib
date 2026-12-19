@@ -42,7 +42,7 @@ pub struct HfRepoInfo {
     #[serde(default)]
     pub tags: Vec<String>,
     /// The paths of the repository's files the answer named (its
-    /// `siblings`), which a search's hit is listed by without its file tree.
+    /// `siblings`), which a search's hit is listed by without its snapshot.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub file_paths: Vec<String>,
 }

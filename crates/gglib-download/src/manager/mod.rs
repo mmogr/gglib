@@ -1204,9 +1204,9 @@ impl DownloadManagerImpl {
     ) -> Result<DownloadId, DownloadError> {
         let repo_id = repo_id.into();
 
-        // One Hub cache for the choice and its resolution: the listing and
-        // each file's head are read once, and a longer read of a header
-        // goes on from where the last one ended.
+        // One Hub cache for the choice and its resolution: the repository's
+        // snapshot and each file's head are read once, and a longer read of
+        // a header goes on from where the last one ended.
         let hub: Arc<dyn HfClientPort> = Arc::new(CachedHub::new(Arc::clone(&self.hf_client)));
         let resolver = Arc::new(HfQuantizationResolver::new(
             Arc::clone(&hub),

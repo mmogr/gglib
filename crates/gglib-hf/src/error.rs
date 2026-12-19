@@ -37,15 +37,6 @@ pub enum HfError {
         model_id: String,
     },
 
-    /// The requested quantization was not found for the model.
-    #[error("Quantization '{quantization}' not found for model '{model_id}'")]
-    QuantizationNotFound {
-        /// The model ID
-        model_id: String,
-        /// The quantization that was not found
-        quantization: String,
-    },
-
     /// Hugging Face's rate limit refused the request, or the allowance it
     /// counts against was known to be spent and it was not sent.
     #[error("Hugging Face's rate limit lifts in {}", clock(*.resets_in))]
@@ -100,17 +91,6 @@ mod tests {
         let msg = error.to_string();
         assert!(msg.contains("TheBloke/NonExistent-GGUF"));
         assert!(msg.contains("not found"));
-    }
-
-    #[test]
-    fn test_quantization_not_found_error_message() {
-        let error = HfError::QuantizationNotFound {
-            model_id: "TheBloke/Llama-2-7B-GGUF".to_string(),
-            quantization: "Q99_Z".to_string(),
-        };
-        let msg = error.to_string();
-        assert!(msg.contains("Q99_Z"));
-        assert!(msg.contains("TheBloke/Llama-2-7B-GGUF"));
     }
 
     #[test]
