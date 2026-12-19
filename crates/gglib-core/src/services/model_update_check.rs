@@ -8,7 +8,7 @@
 //! model's components not at all, since each lives in a repository of its
 //! own. A file is changed when its SHA-256 on the Hub is not the one
 //! recorded, added when the variant holds it and no record does, and gone
-//! when a record names it and the Hub no longer holds it. The repository's
+//! when a record names it and the Hub does not hold it. The repository's
 //! commit is not compared: a commit that touches none of the model's files
 //! changes nothing.
 //!
@@ -35,7 +35,7 @@ pub enum FileChangeKind {
     /// The model's variant holds the file, and the model has no record of
     /// it.
     Added,
-    /// The model has a record of the file, and the Hub no longer holds it
+    /// The model has a record of the file, and the Hub does not hold it
     /// where the record says.
     Gone,
 }
@@ -91,7 +91,7 @@ pub enum UpdateCheckError {
         name: String,
     },
     /// The Hub's own answer: its rate limit, a repository it does not have,
-    /// a label it no longer has ([`HfPortError::QuantizationNotFound`]), or
+    /// a label it does not have ([`HfPortError::QuantizationNotFound`]), or
     /// a failure to answer.
     Hub(HfPortError),
     /// A file the comparison needs has no SHA-256 on Hugging Face

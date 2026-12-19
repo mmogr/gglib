@@ -1,7 +1,4 @@
-//! `HuggingFace` API operations for CLI.
-//!
-//! Provides search, browse, and quantization listing for CLI commands.
-//! These operations don't require database access.
+//! The Hub client `gglib model upgrade`'s off-queue download asks.
 
 use std::sync::Arc;
 

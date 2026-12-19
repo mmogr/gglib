@@ -116,7 +116,7 @@ async fn a_model_not_from_the_hub_is_a_conflict_and_the_hub_is_not_asked() {
     assert_eq!(hub.snapshots_of(UPGRADE_REPO), 0);
 }
 
-/// A label the repository no longer has is a conflict that names it and
+/// A label the repository does not have is a conflict that names it and
 /// says to download the model again.
 #[tokio::test]
 async fn a_label_the_repository_no_longer_has_is_a_conflict_that_names_it() {

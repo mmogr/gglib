@@ -96,7 +96,7 @@ This crate is in the **Adapter Layer** — it exposes gglib functionality via HT
 | `DELETE` | `/api/models/{id}/tags/{tag}` | Remove a tag |
 | `GET` | `/api/models/tags` | Every tag in use |
 | `POST` | `/api/models/{id}/verify` | Verify model integrity (streams progress via SSE) |
-| `GET` | `/api/models/{id}/updates` | The update check (`gglib model check-updates`): the model's files compared with what its repository holds now, each one that differs, and the line that says how; 409 for a model not from `HuggingFace` or whose label its repository no longer has |
+| `GET` | `/api/models/{id}/updates` | The update check (`gglib model check-updates`): the model's files compared with what its repository holds now, each one that differs, and the line that says how; 409 for a model not from `HuggingFace` or whose label its repository does not have |
 | `POST` | `/api/models/{id}/repair` | Delete a model's unhealthy files and queue the download that fetches them again; answers that download's id and the files |
 | `GET` | `/api/models/downloads/queue` | Download queue snapshot |
 | `POST` | `/api/models/downloads/queue` | Queue a download; answers `{ "id" }`, the download's ID |

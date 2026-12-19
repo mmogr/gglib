@@ -106,7 +106,7 @@ fn a_changed_projector_is_one_changed_file() {
     assert_eq!(check.line, "1 file changed");
 }
 
-/// A projector the repository no longer holds is gone.
+/// A projector the repository does not hold is gone.
 #[test]
 fn a_projector_the_repository_dropped_is_gone() {
     let records = [
@@ -213,7 +213,7 @@ fn changes_are_listed_changed_then_added_then_gone_each_by_path() {
     assert_eq!(check.line, "1 file changed, 1 added, 2 gone");
 }
 
-/// A label the repository no longer has is the Hub's not-found, and its
+/// A label the repository does not have is the Hub's not-found, and its
 /// sentence names the label and says to download the model again.
 #[test]
 fn a_label_the_repository_no_longer_has_is_refused_by_name() {

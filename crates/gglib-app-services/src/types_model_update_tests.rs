@@ -276,3 +276,50 @@ fn the_label_of_a_hub_model_cannot_be_edited() {
     assert_eq!(same.name, "renamed");
     assert_eq!(local.variant_label.as_deref(), Some("Q4_K_M"));
 }
+
+/// A label edit refused on a model from the Hub writes nothing through
+/// `ModelOps::update`, the links the same request carried included.
+#[tokio::test]
+async fn a_refused_label_edit_unlinks_nothing() {
+    let core = test_core().await;
+    let seeded = core
+        .models()
+        .add({
+            let mut new = NewModel::new(
+                "qwen".to_owned(),
+                PathBuf::from("/models/qwen.gguf"),
+                Some(7.0),
+                chrono::Utc::now(),
+            );
+            new.hf_repo_id = Some("Qwen/Qwen3-8B-GGUF".to_owned());
+            new.variant_label = Some("Q8_0".to_owned());
+            new.projector_path = Some(PathBuf::from("/models/mmproj.gguf"));
+            new
+        })
+        .await
+        .expect("the model is stored");
+    let ops = ModelOps::new(ModelDeps {
+        core: Arc::clone(&core),
+        runtime: Arc::new(NoopModelRuntime),
+        gguf_parser: Arc::new(NoopGgufParser),
+        emitter: Arc::new(NoopEmitter::new()),
+    });
+    let request: UpdateModelRequest =
+        serde_json::from_str(r#"{"quantization": "Q4_K_M", "projectorPath": null}"#)
+            .expect("the body parses");
+
+    let refused = ops.update(seeded.id, request).await.unwrap_err();
+
+    assert!(
+        matches!(refused, GuiError::ValidationFailed(_)),
+        "{refused}"
+    );
+    let stored = core
+        .models()
+        .get_by_id(seeded.id)
+        .await
+        .expect("the row reads")
+        .expect("the row is there");
+    assert_eq!(stored.variant_label.as_deref(), Some("Q8_0"));
+    assert!(stored.projector_path.is_some(), "the link is kept");
+}

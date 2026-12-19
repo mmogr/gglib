@@ -130,7 +130,7 @@ pub(crate) async fn verify(
 /// GET /api/models/{id}/updates
 ///
 /// 404 for a model that is not there; 409 for one that did not come from
-/// the Hub, or whose label its repository no longer has; 429 at the Hub's
+/// the Hub, or whose label its repository does not have; 429 at the Hub's
 /// rate limit.
 ///
 /// [`ModelOps::check_update`]: gglib_app_services::ModelOps::check_update

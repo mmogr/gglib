@@ -127,7 +127,6 @@ impl ModelRegistrarPort for ModelRegistrar {
 
         let origin = ModelOrigin::HuggingFace(HfOrigin {
             repo_id: &download.repo_id,
-            commit_sha: &download.commit_sha,
             hf_tags: &download.hf_tags,
             variant_label: download.variant_label.clone(),
             file_paths: download.file_paths.as_deref(),

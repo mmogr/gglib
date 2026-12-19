@@ -277,7 +277,7 @@ model's files, a README edit say, is no update. `upgrade <model>` makes the
 same check, and when the model is not up to date, lists the files, asks, and
 downloads them; a file on disk is replaced once its new copy is in.
 
-- A model whose label its repository no longer has is told so by both, and
+- A model whose label its repository does not have is told so by both, and
   by `repair`: download it again to check or update it.
 - Like `remove`, `upgrade` refuses a model that is being served under the
   same data root, before it asks the Hub anything; `-y` skips the

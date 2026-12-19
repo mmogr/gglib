@@ -29,7 +29,7 @@ struct Due {
 
 /// What an update check that could not be made is to a caller of model
 /// `id`'s: a model that is not there is not found; one with nothing to
-/// compare, or whose label its repository no longer has, a conflict in the
+/// compare, or whose label its repository does not have, a conflict in the
 /// check's sentence; the Hub's rate limit [`GuiError::HubLimited`]; and any
 /// other failure internal.
 fn check_refused(id: i64, error: UpdateCheckError) -> GuiError {
@@ -71,7 +71,7 @@ impl ModelOps {
     /// # Errors
     ///
     /// Not found for a model that is not there; a conflict for one that did
-    /// not come from the Hub, or whose label its repository no longer has;
+    /// not come from the Hub, or whose label its repository does not have;
     /// [`GuiError::HubLimited`] at the Hub's rate limit; otherwise internal.
     pub async fn check_update(&self, id: i64) -> Result<UpdateCheck, GuiError> {
         self.deps

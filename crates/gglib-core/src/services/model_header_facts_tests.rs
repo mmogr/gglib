@@ -292,7 +292,6 @@ fn a_split_counts_every_shards_tensors_by_either_door() {
 
     let download = ModelOrigin::HuggingFace(HfOrigin {
         repo_id: "some/Big-GGUF",
-        commit_sha: "abc123",
         hf_tags: &[],
         variant_label: None,
         file_paths: Some(&named),
