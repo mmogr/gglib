@@ -1,51 +1,46 @@
-//! `apply_upgrade_with` and `check_update_with`, with a hand-written check
-//! and download in place of the Hub.
+//! The update check and `apply_upgrade_with`, over a stand-in Hub and the
+//! model's records, with a hand-written download in place of the transfer.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use gglib_core::domain::NewModel;
 use gglib_core::download::{DownloadId, RowFacts, row};
-use gglib_core::ports::{ModelRuntimePort, NoopEmitter, NoopGgufParser, NoopModelRuntime};
-use gglib_core::services::AppCore;
+use gglib_core::ports::huggingface::fake_hub::{FakeHub, hub_file};
+use gglib_core::ports::{
+    AskedDownloads, ModelRuntimePort, NoopEmitter, NoopGgufParser, NoopModelRuntime,
+};
+use gglib_core::services::{AppCore, FileChangeKind};
 
 use super::*;
 use crate::models::ModelDeps;
 use crate::test_support::RunningRuntime;
+use crate::test_support_hf::{
+    RECORDED, UPGRADE_REPO, UPGRADE_WEIGHTS, upgrade_hub, upgrade_library,
+};
 use crate::types::RemoveModelRequest;
-
-const REPO: &str = "owner/zeta-GGUF";
-const RECORDED: &str = "1111111111111111111111111111111111111111";
-const NEWER: &str = "2222222222222222222222222222222222222222";
 
 /// Not a token of any account.
 const FAKE_TOKEN: &str = "hf_fake_token_for_a_test";
 
-/// A library holding one model downloaded from [`REPO`] at [`RECORDED`],
+/// A library over `hub` holding one model of [`UPGRADE_REPO`] at
+/// `/models/old`, asking the Hub as `token`: the core, operations over it,
 /// and the model's id.
-async fn library() -> (Arc<AppCore>, ModelOps, i64) {
-    library_asking_as(None).await
-}
-
-/// [`library`], over a core that asks the Hub as `token`.
-async fn library_asking_as(token: Option<&str>) -> (Arc<AppCore>, ModelOps, i64) {
-    gglib_core::paths::isolate_data_root();
-    let pool = gglib_db::setup_test_database().await.expect("a database");
-    let core = AppCore::bare(gglib_db::CoreFactory::build_repos(pool));
-    let core = Arc::new(core.with_hf_token(token.map(str::to_string)));
-    let mut model = NewModel::new(
-        "zeta".to_string(),
-        PathBuf::from("/models/old/zeta.Q8_0.gguf"),
-        Some(8.0),
-        chrono::Utc::now(),
-    );
-    model.hf_repo_id = Some(REPO.to_string());
-    model.hf_commit_sha = Some(RECORDED.to_string());
-    model.variant_label = Some("Q8_0".to_string());
-    let id = core.models().add(model).await.expect("a model").id;
-
+async fn library_over(hub: &Arc<FakeHub>, token: Option<&str>) -> (Arc<AppCore>, ModelOps, i64) {
+    let path = Path::new("/models/old/zeta.Q8_0.gguf");
+    let (core, id) = upgrade_library(hub, Arc::new(AskedDownloads::default()), token, path).await;
     let ops = ops_asking(&core, Arc::new(NoopModelRuntime));
     (core, ops, id)
+}
+
+/// A Hub on which the model's weights changed.
+fn changed() -> Arc<FakeHub> {
+    Arc::new(upgrade_hub("newer"))
+}
+
+/// A Hub on which the model's weights are as recorded.
+fn current() -> Arc<FakeHub> {
+    Arc::new(upgrade_hub(RECORDED))
 }
 
 /// `ModelOps` over `core` that asks `runtime` what is being served.
@@ -66,250 +61,244 @@ fn recording() -> (RowCallback, Arc<Mutex<Vec<String>>>) {
     (rows, seen)
 }
 
-/// A check that finds `latest` on the Hub.
-fn finds(
-    repo: &str,
-    recorded: Option<String>,
-    latest: &str,
-) -> std::future::Ready<anyhow::Result<UpdateCheckResult>> {
-    assert_eq!(repo, REPO);
-    std::future::ready(Ok(UpdateCheckResult {
-        has_update: recorded.as_deref() != Some(latest),
-        current_sha: recorded,
-        latest_sha: latest.to_string(),
-    }))
+/// What a download of `request` fetched: the file at `landed`.
+fn fetched(request: CliUpdateRequest, landed: PathBuf) -> CliDownloadResult {
+    CliDownloadResult {
+        downloaded_paths: vec![landed.clone()],
+        primary_path: landed,
+        quantization: request.quantization,
+        repo_id: request.repo_id,
+        commit_sha: "c".repeat(40),
+        files: Vec::new(),
+    }
 }
+
+// ── The check ────────────────────────────────────────────────────────────
+
+/// The check names the file that changed, from one request.
+#[tokio::test]
+async fn the_check_names_a_changed_file_from_one_request() {
+    let hub = changed();
+    let (_core, ops, id) = library_over(&hub, None).await;
+
+    let check = ops.check_update(id).await.expect("a check");
+
+    assert!(!check.up_to_date);
+    assert_eq!(check.changes.len(), 1);
+    assert_eq!(
+        (check.changes[0].change, check.changes[0].path.as_str()),
+        (FileChangeKind::Changed, UPGRADE_WEIGHTS)
+    );
+    assert_eq!(check.line, "1 file changed");
+    assert_eq!(hub.snapshots_of(UPGRADE_REPO), 1);
+}
+
+/// A model that did not come from the Hub, or names no variant there, is a
+/// conflict in the check's own words, and the Hub is not asked.
+#[tokio::test]
+async fn a_model_not_from_the_hub_is_a_conflict_and_the_hub_is_not_asked() {
+    let hub = current();
+    let (core, ops, _) = library_over(&hub, None).await;
+    let local = another_model(&core, |model| model.hf_repo_id = None).await;
+    let unlabelled = another_model(&core, |model| model.variant_label = None).await;
+
+    for id in [local, unlabelled] {
+        let refused = ops.check_update(id).await.unwrap_err();
+
+        assert!(
+            matches!(&refused, GuiError::Conflict(why)
+                if why == "'other' did not come from HuggingFace, so there is nothing to \
+                           compare its files with"),
+            "{refused}"
+        );
+    }
+    assert_eq!(hub.snapshots_of(UPGRADE_REPO), 0);
+}
+
+/// A label the repository no longer has is a conflict that names it and
+/// says to download the model again.
+#[tokio::test]
+async fn a_label_the_repository_no_longer_has_is_a_conflict_that_names_it() {
+    let hub = Arc::new(FakeHub::repo(
+        UPGRADE_REPO,
+        vec![hub_file("zeta.Q4_K_M.gguf", 1, "q4")],
+    ));
+    let (_core, ops, id) = library_over(&hub, None).await;
+
+    let refused = ops.check_update(id).await.unwrap_err();
+
+    assert!(
+        matches!(&refused, GuiError::Conflict(why)
+            if why.contains("labelled 'Q8_0' any more") && why.contains("download the model again")),
+        "{refused}"
+    );
+}
+
+/// The Hub's rate limit is [`GuiError::HubLimited`], which the routes answer
+/// with 429; a model that is not there is not found.
+#[tokio::test]
+async fn the_hubs_rate_limit_is_hub_limited_and_a_missing_model_not_found() {
+    let hub = Arc::new(upgrade_hub(RECORDED).api_limited());
+    let (_core, ops, id) = library_over(&hub, None).await;
+
+    let limited = ops.check_update(id).await.unwrap_err();
+    let missing = ops.check_update(id + 100).await.unwrap_err();
+
+    assert!(
+        matches!(&limited, GuiError::HubLimited { message, .. }
+            if message == "Could not check for updates: Hugging Face's rate limit lifts in 2:14"),
+        "{limited:?}"
+    );
+    assert!(
+        matches!(
+            &missing,
+            GuiError::NotFound {
+                entity: "model",
+                ..
+            }
+        ),
+        "{missing:?}"
+    );
+}
+
+// ── The upgrade ──────────────────────────────────────────────────────────
 
 /// The download is given the caller's sink, so a row it hands over reaches
 /// the caller, and what it fetched is what the model's row is rewritten to.
 #[tokio::test]
 async fn the_download_hands_its_row_to_the_callers_sink() {
-    let (core, ops, id) = library().await;
+    let (core, ops, id) = library_over(&changed(), None).await;
     let (rows, seen) = recording();
-    let fetched = PathBuf::from("/models/new/zeta.Q8_0.gguf");
+    let landed = PathBuf::from("/models/new/zeta.Q8_0.gguf");
 
-    let landed = fetched.clone();
+    let to = landed.clone();
     let download = |request: CliUpdateRequest, rows: Option<RowCallback>| async move {
         let rows = rows.expect("the caller's sink for the row");
         let download = DownloadId::new(request.repo_id.as_str(), Some(&request.quantization));
         rows(&row(&RowFacts::waiting(&download, 1, None, None)));
-        Ok(CliDownloadResult {
-            downloaded_paths: vec![landed.clone()],
-            primary_path: landed,
-            quantization: request.quantization,
-            repo_id: request.repo_id,
-            commit_sha: NEWER.to_string(),
-            files: Vec::new(),
-        })
+        Ok(fetched(request, to))
     };
     let outcome = ops
-        .apply_upgrade_with(
-            id,
-            Some(rows),
-            |repo, recorded, _| finds(&repo, recorded, NEWER),
-            download,
-        )
+        .apply_upgrade_with(id, Some(rows), download)
         .await
         .expect("an upgrade");
 
     assert!(outcome.updated);
-    assert_eq!(outcome.latest_sha, NEWER);
     assert_eq!(*seen.lock().unwrap(), ["owner/zeta-GGUF:Q8_0"]);
     let model = crate::helpers::resolve_model(core.models(), id)
         .await
         .unwrap();
-    assert_eq!(model.file_path, fetched);
-    assert_eq!(model.hf_commit_sha.as_deref(), Some(NEWER));
+    assert_eq!(model.file_path, landed);
 }
 
-/// A model already at the Hub's revision is not downloaded.
+/// A model the check finds up to date is not downloaded.
 #[tokio::test]
-async fn a_current_model_is_not_downloaded() {
-    let (core, ops, id) = library().await;
+async fn an_up_to_date_model_is_not_downloaded() {
+    let hub = current();
+    let (core, ops, id) = library_over(&hub, None).await;
     let (rows, seen) = recording();
 
     let download = |_, _| -> std::future::Ready<anyhow::Result<CliDownloadResult>> {
-        panic!("a current model was downloaded")
+        panic!("an up-to-date model was downloaded")
     };
     let outcome = ops
-        .apply_upgrade_with(
-            id,
-            Some(rows),
-            |repo, recorded, _| finds(&repo, recorded, RECORDED),
-            download,
-        )
+        .apply_upgrade_with(id, Some(rows), download)
         .await
         .expect("a check");
 
     assert!(!outcome.updated);
+    assert_eq!(outcome.file_path, None);
     assert!(seen.lock().unwrap().is_empty());
     let model = crate::helpers::resolve_model(core.models(), id)
         .await
         .unwrap();
-    assert_eq!(model.hf_commit_sha.as_deref(), Some(RECORDED));
+    assert_eq!(model.file_path, Path::new("/models/old/zeta.Q8_0.gguf"));
+    assert_eq!(hub.snapshots_of(UPGRADE_REPO), 1);
 }
 
-/// The check and the download both ask the Hub with the core's token: the
-/// one the shared bootstrap wired, on whichever surface runs the upgrade.
+/// The download asks the Hub with the core's token: the one the shared
+/// bootstrap wired, on whichever surface runs the upgrade.
 #[tokio::test]
-async fn an_upgrade_asks_the_hub_with_the_cores_token() {
+async fn an_upgrade_downloads_with_the_cores_token() {
     for token in [Some(FAKE_TOKEN), None] {
-        let (_core, ops, id) = library_asking_as(token).await;
+        let (_core, ops, id) = library_over(&changed(), token).await;
         let asked = Arc::new(Mutex::new(Vec::new()));
 
-        let checked = Arc::clone(&asked);
-        let check = move |repo: String, recorded, token: Option<String>| {
-            checked.lock().unwrap().push(("check", token));
-            finds(&repo, recorded, NEWER)
-        };
         let downloaded = Arc::clone(&asked);
         let download = move |request: CliUpdateRequest, _| {
-            downloaded.lock().unwrap().push(("download", request.token));
-            std::future::ready(Ok(CliDownloadResult {
-                downloaded_paths: vec![request.model_path.clone()],
-                primary_path: request.model_path,
-                quantization: request.quantization,
-                repo_id: request.repo_id,
-                commit_sha: NEWER.to_string(),
-                files: Vec::new(),
-            }))
+            downloaded.lock().unwrap().push(request.token.clone());
+            let landed = request.model_path.clone();
+            std::future::ready(Ok(fetched(request, landed)))
         };
-        ops.apply_upgrade_with(id, None, check, download)
+        ops.apply_upgrade_with(id, None, download)
             .await
             .expect("an upgrade");
 
-        let token = token.map(str::to_string);
-        assert_eq!(
-            *asked.lock().unwrap(),
-            [("check", token.clone()), ("download", token)]
-        );
+        assert_eq!(*asked.lock().unwrap(), [token.map(str::to_string)]);
     }
 }
 
-/// A second model of [`REPO`], recorded at [`RECORDED`], as `edit` leaves it.
+/// A second model of [`UPGRADE_REPO`], as `edit` leaves it.
 async fn another_model(core: &AppCore, edit: impl FnOnce(&mut NewModel)) -> i64 {
     let path = PathBuf::from("/models/other/other.gguf");
     let mut model = NewModel::new("other".to_string(), path, Some(8.0), chrono::Utc::now());
-    model.hf_repo_id = Some(REPO.to_string());
-    model.hf_commit_sha = Some(RECORDED.to_string());
+    model.hf_repo_id = Some(UPGRADE_REPO.to_string());
+    model.variant_label = Some("Q8_0".to_string());
     edit(&mut model);
     core.models().add(model).await.expect("a model").id
 }
 
-/// The check asks about the repository alone. A model with no stored
-/// quantization is checked, with the core's token, where an upgrade of it
-/// is refused before the Hub is asked.
+/// A model with no label is refused an upgrade before the Hub is asked.
 #[tokio::test]
-async fn a_model_with_no_stored_quantization_is_checked_and_not_upgraded() {
-    let (core, ops, _) = library_asking_as(Some(FAKE_TOKEN)).await;
+async fn a_model_with_no_label_is_refused_an_upgrade_before_the_hub_is_asked() {
+    let hub = changed();
+    let (core, ops, _) = library_over(&hub, None).await;
     let id = another_model(&core, |model| model.variant_label = None).await;
 
-    let check = ops
-        .check_update_with(id, |repo, recorded, token| {
-            assert_eq!(token.as_deref(), Some(FAKE_TOKEN));
-            finds(&repo, recorded, NEWER)
-        })
-        .await
-        .expect("a check");
-
-    assert!(check.has_update);
-    let current = check.current.expect("the recorded revision");
-    assert_eq!(current.value, RECORDED);
-    assert_eq!(current.short, &RECORDED[..12], "a sha is shown short");
-    assert_eq!(check.latest_sha, NEWER);
-    assert_eq!(check.latest.value, NEWER);
-    assert_eq!(
-        check.latest.short,
-        &NEWER[..12],
-        "shown as the current one is"
-    );
-    let refused = ops.check_upgrade(id).await.unwrap_err();
-    assert!(
-        matches!(&refused, GuiError::ValidationFailed(why) if why.contains("quantization")),
-        "{refused}"
-    );
-}
-
-/// With no recorded revision the check still answers: there is an update,
-/// and no baseline it was compared with.
-#[tokio::test]
-async fn a_model_with_no_recorded_revision_has_an_update_and_no_baseline() {
-    let (core, ops, _) = library().await;
-    let id = another_model(&core, |model| model.hf_commit_sha = None).await;
-
-    let check = ops
-        .check_update_with(id, |repo, recorded, _| finds(&repo, recorded, NEWER))
-        .await
-        .expect("a check");
-
-    assert!(check.has_update);
-    assert_eq!(check.current, None);
-}
-
-/// A model that did not come from the Hub has no repository to ask about,
-/// and the Hub is not asked.
-#[tokio::test]
-async fn a_model_with_no_repository_is_not_checked() {
-    let (core, ops, _) = library().await;
-    let id = another_model(&core, |model| model.hf_repo_id = None).await;
-
-    let asked = |_, _, _| -> std::future::Ready<anyhow::Result<UpdateCheckResult>> {
-        panic!("the Hub was asked about a model with no repository")
+    let download = |_, _| -> std::future::Ready<anyhow::Result<CliDownloadResult>> {
+        panic!("a model with no label was downloaded")
     };
-    let refused = ops.check_update_with(id, asked).await.unwrap_err();
+    let refused = ops
+        .apply_upgrade_with(id, None, download)
+        .await
+        .unwrap_err();
 
     assert!(
         matches!(&refused, GuiError::ValidationFailed(why) if why.contains("HuggingFace")),
         "{refused}"
     );
+    assert_eq!(hub.snapshots_of(UPGRADE_REPO), 0);
 }
 
 /// What a llama-server serving the model has open.
 const WEIGHTS: &[u8] = b"the weights a llama-server has open";
 
-/// A model of [`REPO`] an upgrade can be applied to, whose file is on disk
-/// in `dir` and holds [`WEIGHTS`]: the model's id, and the file.
-async fn model_on_disk(core: &AppCore, dir: &std::path::Path) -> (i64, PathBuf) {
-    let weights = dir.join("other.Q8_0.gguf");
+/// The model of a library over `hub`, its file on disk in `dir` holding
+/// [`WEIGHTS`]: the core, the model's id, and the file.
+async fn model_on_disk(hub: &Arc<FakeHub>, dir: &Path) -> (Arc<AppCore>, i64, PathBuf) {
+    let weights = dir.join(UPGRADE_WEIGHTS);
     std::fs::write(&weights, WEIGHTS).expect("the file is written");
     let weights = gglib_core::paths::canonical(&weights).expect("its canonical path");
-    let id = another_model(core, |model| {
-        model.file_path = weights.clone();
-        model.variant_label = Some("Q8_0".to_string());
-    })
-    .await;
-    (id, weights)
+    let (core, id) =
+        upgrade_library(hub, Arc::new(AskedDownloads::default()), None, &weights).await;
+    (core, id, weights)
 }
 
-/// Upgrade `id` through `ops` against a Hub holding [`NEWER`]: how it
-/// ended, and what it asked of the Hub, in order. The download does what a
-/// forced one does to the file it replaces: the file is gone before
-/// anything is written in its place.
-async fn upgrade(ops: &ModelOps, id: i64) -> (Result<UpgradeOutcome, GuiError>, Vec<&'static str>) {
-    let asked = Arc::new(Mutex::new(Vec::new()));
-
-    let checked = Arc::clone(&asked);
-    let check = move |repo: String, recorded, _| {
-        checked.lock().unwrap().push("check");
-        finds(&repo, recorded, NEWER)
-    };
-    let downloaded = Arc::clone(&asked);
+/// Upgrade `id` through `ops`: how it ended, and whether it downloaded.
+/// The download does what a forced one does to the file it replaces: the
+/// file is gone before anything is written in its place.
+async fn upgrade(ops: &ModelOps, id: i64) -> (Result<UpgradeOutcome, GuiError>, bool) {
+    let downloaded = Arc::new(Mutex::new(false));
+    let did = Arc::clone(&downloaded);
     let download = move |request: CliUpdateRequest, _| {
-        downloaded.lock().unwrap().push("download");
+        *did.lock().unwrap() = true;
         std::fs::remove_file(&request.model_path).expect("the file it replaces");
-        std::future::ready(Ok(CliDownloadResult {
-            downloaded_paths: vec![request.model_path.clone()],
-            primary_path: request.model_path,
-            quantization: request.quantization,
-            repo_id: request.repo_id,
-            commit_sha: NEWER.to_string(),
-            files: Vec::new(),
-        }))
+        let landed = request.model_path.clone();
+        std::future::ready(Ok(fetched(request, landed)))
     };
-    let ended = ops.apply_upgrade_with(id, None, check, download).await;
-
-    let asked = asked.lock().unwrap().clone();
-    (ended, asked)
+    let ended = ops.apply_upgrade_with(id, None, download).await;
+    let downloaded = *downloaded.lock().unwrap();
+    (ended, downloaded)
 }
 
 /// A llama-server has the file of the model it serves open. An upgrade of
@@ -317,26 +306,26 @@ async fn upgrade(ops: &ModelOps, id: i64) -> (Result<UpgradeOutcome, GuiError>, 
 /// still there, as it was, and so is the row; the server is left running.
 #[tokio::test]
 async fn a_model_being_served_is_refused_before_the_hub_is_asked_and_keeps_its_file() {
-    let (core, _, _) = library().await;
+    let hub = changed();
     let dir = tempfile::tempdir().unwrap();
-    let (id, weights) = model_on_disk(&core, dir.path()).await;
+    let (core, id, weights) = model_on_disk(&hub, dir.path()).await;
     let runtime = Arc::new(RunningRuntime::new(id, 9001));
     let ops = ops_asking(&core, Arc::clone(&runtime) as Arc<dyn ModelRuntimePort>);
 
-    let (ended, asked) = upgrade(&ops, id).await;
+    let (ended, downloaded) = upgrade(&ops, id).await;
 
     let refused = ended.expect_err("the model is being served");
     assert_eq!(
         refused.to_string(),
-        "conflict: Model 'other' is being served on port 9001. Stop its server first."
+        "conflict: Model 'zeta' is being served on port 9001. Stop its server first."
     );
-    assert!(asked.is_empty(), "{asked:?}");
+    assert!(!downloaded);
+    assert_eq!(hub.snapshots_of(UPGRADE_REPO), 0);
     assert_eq!(std::fs::read(&weights).unwrap(), WEIGHTS);
     let model = crate::helpers::resolve_model(core.models(), id)
         .await
         .unwrap();
     assert_eq!(model.file_path, weights);
-    assert_eq!(model.hf_commit_sha.as_deref(), Some(RECORDED));
     assert!(!runtime.stopped(), "a refused upgrade stopped the server");
 }
 
@@ -345,9 +334,8 @@ async fn a_model_being_served_is_refused_before_the_hub_is_asked_and_keeps_its_f
 /// as the same kind of error.
 #[tokio::test]
 async fn a_removal_and_an_upgrade_of_a_served_model_are_refused_alike() {
-    let (core, _, _) = library().await;
     let dir = tempfile::tempdir().unwrap();
-    let (id, _) = model_on_disk(&core, dir.path()).await;
+    let (core, id, _) = model_on_disk(&changed(), dir.path()).await;
     let ops = ops_asking(&core, Arc::new(RunningRuntime::new(id, 9001)));
 
     let (upgrade, _) = upgrade(&ops, id).await;
@@ -364,18 +352,16 @@ async fn a_removal_and_an_upgrade_of_a_served_model_are_refused_alike() {
 /// rewritten.
 #[tokio::test]
 async fn a_server_for_one_model_does_not_block_the_upgrade_of_another() {
-    let (core, _, served) = library().await;
+    let hub = changed();
     let dir = tempfile::tempdir().unwrap();
-    let (id, weights) = model_on_disk(&core, dir.path()).await;
+    let (core, id, weights) = model_on_disk(&hub, dir.path()).await;
+    let served = another_model(&core, |_| {}).await;
     let ops = ops_asking(&core, Arc::new(RunningRuntime::new(served, 9001)));
 
-    let (ended, asked) = upgrade(&ops, id).await;
+    let (ended, downloaded) = upgrade(&ops, id).await;
 
     assert!(ended.expect("an upgrade").updated);
-    assert_eq!(asked, ["check", "download"]);
+    assert!(downloaded);
+    assert_eq!(hub.snapshots_of(UPGRADE_REPO), 1);
     assert!(!weights.exists(), "the download left the file it replaces");
-    let model = crate::helpers::resolve_model(core.models(), id)
-        .await
-        .unwrap();
-    assert_eq!(model.hf_commit_sha.as_deref(), Some(NEWER));
 }

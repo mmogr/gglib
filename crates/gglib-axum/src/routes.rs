@@ -139,10 +139,6 @@ fn model_routes() -> Router<AppState> {
         )
         .route("/{id}/retag", post(handlers::model::models::retag))
         .route(
-            "/{id}/upgrade-check",
-            get(handlers::model::models::check_upgrade),
-        )
-        .route(
             "/{id}/upgrade",
             post(handlers::model::models::queue_upgrade),
         )

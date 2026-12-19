@@ -66,7 +66,7 @@ describe('the state words are the ones the CLI records', () => {
     expect(asRows(map)).toEqual(recorded);
   });
 
-  it('every table the file records has a map here, but damaged, a fixture', () => {
+  it('every table the file records has a map here, but damaged and update, fixtures', () => {
     expect(Object.keys(WORDS)).toEqual([
       'endpoint',
       'residency',
@@ -81,6 +81,9 @@ describe('the state words are the ones the CLI records', () => {
       // `damaged_line` by count, served on the report: the fixture
       // places/verification.test.tsx reads, not a map of states.
       'damaged',
+      // `update_line` by the counts changed, added and gone, served on the
+      // update check: a fixture as `damaged` is.
+      'update',
     ]);
   });
 });

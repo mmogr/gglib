@@ -10,9 +10,9 @@ separated from the queue-based
 
 # What lives here
 
-- [`check_update`] / [`update_model`] — update path for `model upgrade`.
-  `update_model` hands the download's row to a [`RowCallback`] while its
-  files are fetched
+- [`update_model`] — the download of `model upgrade`, made once
+  `ModelOps::check_update` has found files that differ. It hands the
+  download's row to a [`RowCallback`] while its files are fetched
 
 # What moved out
 

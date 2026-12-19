@@ -7,22 +7,14 @@ use serde::{Deserialize, Serialize};
 use crate::error::HttpError;
 use crate::state::AppState;
 use gglib_core::Model;
-use gglib_core::ports::{AppEventEmitter, RepositoryError};
-use gglib_core::services::{RepairStarted, UpdateCheckResult, VerificationReport};
+use gglib_core::ports::AppEventEmitter;
+use gglib_core::services::{RepairStarted, UpdateCheck, VerificationReport};
 
 /// Response from verify endpoint.
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub(crate) struct VerifyResponse {
     pub report: VerificationReport,
-}
-
-/// Response from check updates endpoint.
-#[derive(Debug, Serialize)]
-#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
-pub(crate) struct CheckUpdatesResponse {
-    pub result: UpdateCheckResult,
-    pub message: String,
 }
 
 /// Request body for repair endpoint.
@@ -132,49 +124,37 @@ pub(crate) async fn verify(
     Ok(Json(VerifyResponse { report }))
 }
 
-/// Check for model updates on `HuggingFace`.
+/// The model's update check ([`ModelOps::check_update`]): its files
+/// compared with what its repository holds now, served as it is.
 ///
 /// GET /api/models/{id}/updates
+///
+/// 404 for a model that is not there; 409 for one that did not come from
+/// the Hub, or whose label its repository no longer has; 429 at the Hub's
+/// rate limit.
+///
+/// [`ModelOps::check_update`]: gglib_app_services::ModelOps::check_update
 pub(crate) async fn check_updates(
     State(state): State<AppState>,
     Path(id): Path<i64>,
-) -> Result<Json<CheckUpdatesResponse>, HttpError> {
+) -> Result<Json<UpdateCheck>, HttpError> {
+    // Asked first, so the 404 is in the words of the other verification
+    // routes.
     let model = model_named(&state, id).await?;
-
     tracing::info!(
         target: "gglib.verification",
         model_id = id,
         model_name = %model.name,
         "Checking for updates",
     );
-
-    // Check for updates
-    let result = state
-        .core
-        .verification()
-        .check_for_updates(id)
-        .await
-        .map_err(|e| match e {
-            // A model the check cannot be made for, said in its own words.
-            RepositoryError::Constraint(why) => HttpError::Conflict(why),
-            e => HttpError::Internal(format!("Failed to check for updates: {e}")),
-        })?;
-
-    let message = if result.update_available {
-        let changed_shards = result.details.as_ref().map_or(0, |d| d.changed_shards);
-        format!("Updates available: {changed_shards} shards can be updated")
-    } else {
-        "Model is up to date".to_string()
-    };
-
+    let check = state.models.check_update(id).await?;
     tracing::info!(
         target: "gglib.verification",
         model_id = id,
-        update_available = result.update_available,
+        up_to_date = check.up_to_date,
         "Update check complete",
     );
-
-    Ok(Json(CheckUpdatesResponse { result, message }))
+    Ok(Json(check))
 }
 
 /// Repair model by re-downloading corrupt shards.

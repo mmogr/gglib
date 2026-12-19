@@ -194,43 +194,6 @@ pub struct ShardHealthReport {
     pub health: ShardHealth,
 }
 
-/// Result of checking for model updates.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
-pub struct UpdateCheckResult {
-    /// Model ID that was checked.
-    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
-    pub model_id: i64,
-    /// Whether an update is available.
-    pub update_available: bool,
-    /// Details about what changed (if update available).
-    pub details: Option<UpdateDetails>,
-}
-
-/// Details about available updates.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
-pub struct UpdateDetails {
-    /// Number of shards that have changed.
-    pub changed_shards: usize,
-    /// OID changes per shard.
-    pub changes: Vec<ShardUpdate>,
-}
-
-/// Update information for a single shard.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
-pub struct ShardUpdate {
-    /// Shard index.
-    pub index: usize,
-    /// File path.
-    pub file_path: String,
-    /// Old OID (local).
-    pub old_oid: String,
-    /// New OID (remote).
-    pub new_oid: String,
-}
-
 /// Where a file being verified stands among its model's files.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct FilePlace {

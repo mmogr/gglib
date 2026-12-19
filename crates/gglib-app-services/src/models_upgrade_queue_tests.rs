@@ -1,51 +1,44 @@
-//! `queue_upgrade_with`, with a hand-written check in place of the Hub and
-//! a recording download manager in place of the queue.
+//! `queue_upgrade`, over a stand-in Hub and the model's records, with a
+//! recording download manager in place of the queue.
 
-use std::path::PathBuf;
+use std::path::Path;
 use std::sync::Mutex;
 
-use gglib_core::domain::NewModel;
+use gglib_core::ports::huggingface::fake_hub::FakeHub;
 use gglib_core::ports::{ModelRuntimePort, NoopEmitter, NoopGgufParser, NoopModelRuntime};
 use gglib_core::services::AppCore;
 
 use super::*;
 use crate::models::ModelDeps;
 use crate::test_support::{MockDownloadManager, RunningRuntime};
+use crate::test_support_hf::{RECORDED, UPGRADE_REPO, upgrade_hub, upgrade_library};
 
-const REPO: &str = "owner/zeta-GGUF";
-const RECORDED: &str = "1111111111111111111111111111111111111111";
-const NEWER: &str = "2222222222222222222222222222222222222222";
-
-/// A library holding one model downloaded from [`REPO`] at [`RECORDED`],
+/// A library holding one model downloaded from [`UPGRADE_REPO`], over a Hub,
 /// whose downloads queue on a manager that keeps what it is asked.
 struct Library {
     core: Arc<AppCore>,
+    hub: Arc<FakeHub>,
     calls: Arc<Mutex<Vec<String>>>,
     id: i64,
 }
 
-async fn library() -> Library {
-    library_queueing_on(MockDownloadManager::new()).await
+/// [`Library`] over `hub`, whose downloads queue on `manager`.
+async fn library_over(hub: FakeHub, manager: MockDownloadManager) -> Library {
+    let calls = Arc::clone(&manager.calls);
+    let hub = Arc::new(hub);
+    let path = Path::new("/models/old/zeta.Q8_0.gguf");
+    let (core, id) = upgrade_library(&hub, Arc::new(manager), None, path).await;
+    Library {
+        core,
+        hub,
+        calls,
+        id,
+    }
 }
 
-/// [`library`], whose downloads queue on `manager`.
-async fn library_queueing_on(manager: MockDownloadManager) -> Library {
-    gglib_core::paths::isolate_data_root();
-    let pool = gglib_db::setup_test_database().await.expect("a database");
-    let calls = Arc::clone(&manager.calls);
-    let repos = gglib_db::CoreFactory::build_repos(pool);
-    let core = Arc::new(AppCore::queueing_on(repos, Arc::new(manager)));
-    let mut model = NewModel::new(
-        "zeta".to_string(),
-        PathBuf::from("/models/old/zeta.Q8_0.gguf"),
-        Some(8.0),
-        chrono::Utc::now(),
-    );
-    model.hf_repo_id = Some(REPO.to_string());
-    model.hf_commit_sha = Some(RECORDED.to_string());
-    model.variant_label = Some("Q8_0".to_string());
-    let id = core.models().add(model).await.expect("a model").id;
-    Library { core, calls, id }
+/// A library over a Hub on which the model's weights changed.
+async fn changed() -> Library {
+    library_over(upgrade_hub("newer"), MockDownloadManager::new()).await
 }
 
 impl Library {
@@ -63,55 +56,40 @@ impl Library {
         self.calls.lock().unwrap().clone()
     }
 
-    async fn recorded_sha(&self) -> Option<String> {
-        let model = crate::helpers::resolve_model(self.core.models(), self.id);
-        model.await.unwrap().hf_commit_sha
+    fn snapshots(&self) -> usize {
+        self.hub.snapshots_of(UPGRADE_REPO)
     }
 }
 
-/// A check that finds `latest` on the Hub.
-fn finds(
-    recorded: Option<String>,
-    latest: &str,
-) -> std::future::Ready<anyhow::Result<UpdateCheckResult>> {
-    std::future::ready(Ok(UpdateCheckResult {
-        has_update: recorded.as_deref() != Some(latest),
-        current_sha: recorded,
-        latest_sha: latest.to_string(),
-    }))
-}
-
-/// A model with a newer commit on the Hub has its upgrade queued: its
-/// repository, quantization and id. The answer is the download's ID and the
-/// commit the check found, at once; the row is rewritten when the download
-/// completes, not here.
+/// A model with a changed file has its upgrade queued: its repository,
+/// label and id. The answer is the download's ID, at once; the row is
+/// rewritten when the download completes, not here.
 #[tokio::test]
-async fn an_upgrade_is_queued_when_the_check_finds_a_newer_commit() {
-    let library = library().await;
+async fn an_upgrade_is_queued_when_the_check_finds_a_changed_file() {
+    let library = changed().await;
     let ops = library.ops(Arc::new(NoopModelRuntime));
 
     let queued = ops
-        .queue_upgrade_with(library.id, |repo, recorded, _| {
-            assert_eq!(repo, REPO);
-            finds(recorded, NEWER)
-        })
+        .queue_upgrade(library.id)
         .await
         .expect("the upgrade is queued");
 
     assert_eq!(
         queued,
         UpgradeQueued {
-            latest_sha: NEWER.to_string(),
-            id: Some(format!("{REPO}:Q8_0")),
+            id: Some(format!("{UPGRADE_REPO}:Q8_0")),
         }
     );
     let id = library.id;
-    assert_eq!(library.calls(), [format!("queue_upgrade {REPO} Q8_0 {id}")]);
-    assert_eq!(library.recorded_sha().await.as_deref(), Some(RECORDED));
+    assert_eq!(
+        library.calls(),
+        [format!("queue_upgrade {UPGRADE_REPO} Q8_0 {id}")]
+    );
+    assert_eq!(library.snapshots(), 1);
 }
 
 /// An upgrade whose download the Hub's rate limit kept from being chosen is
-/// the limit, led by the upgrade, and the row is left as it was.
+/// the limit, led by the upgrade.
 #[tokio::test]
 async fn an_upgrade_the_hubs_limit_refused_to_queue_is_the_limit() {
     use gglib_core::hub_limit::HubBucket;
@@ -125,16 +103,17 @@ async fn an_upgrade_the_hubs_limit_refused_to_queue_is_the_limit() {
         },
         |_| unreachable!("a rate limit"),
     );
-    let library = library_queueing_on(MockDownloadManager {
-        queue_refusal: Some(limited),
-        ..MockDownloadManager::default()
-    })
+    let library = library_over(
+        upgrade_hub("newer"),
+        MockDownloadManager {
+            queue_refusal: Some(limited),
+            ..MockDownloadManager::default()
+        },
+    )
     .await;
     let ops = library.ops(Arc::new(NoopModelRuntime));
 
-    let refused = ops
-        .queue_upgrade_with(library.id, |_, recorded, _| finds(recorded, NEWER))
-        .await;
+    let refused = ops.queue_upgrade(library.id).await;
 
     let Err(GuiError::HubLimited {
         bucket,
@@ -152,48 +131,42 @@ async fn an_upgrade_the_hubs_limit_refused_to_queue_is_the_limit() {
             "The upgrade could not be queued: Hugging Face's rate limit lifts in 2:14"
         )
     );
-    assert_eq!(library.recorded_sha().await.as_deref(), Some(RECORDED));
 }
 
-/// A model already at the Hub's commit queues nothing, and the answer has
-/// no download to watch.
+/// A model the check finds up to date queues nothing, and the answer has no
+/// download to watch.
 #[tokio::test]
-async fn a_current_model_queues_nothing() {
-    let library = library().await;
+async fn an_up_to_date_model_queues_nothing() {
+    let library = library_over(upgrade_hub(RECORDED), MockDownloadManager::new()).await;
     let ops = library.ops(Arc::new(NoopModelRuntime));
 
-    let queued = ops
-        .queue_upgrade_with(library.id, |_, recorded, _| finds(recorded, RECORDED))
-        .await
-        .expect("a check");
+    let queued = ops.queue_upgrade(library.id).await.expect("a check");
 
-    assert_eq!(queued.id, None);
-    assert_eq!(queued.latest_sha, RECORDED);
+    assert_eq!(queued, UpgradeQueued { id: None });
     assert!(library.calls().is_empty(), "{:?}", library.calls());
+    assert_eq!(library.snapshots(), 1);
 }
 
 /// A model that is being served is refused, as `apply_upgrade` refuses it,
 /// before the Hub is asked anything, and nothing is queued.
 #[tokio::test]
 async fn a_served_model_is_refused_and_nothing_is_queued() {
-    let library = library().await;
+    let library = changed().await;
     let ops = library.ops(Arc::new(RunningRuntime::new(library.id, 9001)));
 
-    let check = |_, _, _| -> std::future::Ready<anyhow::Result<UpdateCheckResult>> {
-        panic!("the Hub was asked about a served model")
-    };
-    let refused = ops.queue_upgrade_with(library.id, check).await.unwrap_err();
+    let refused = ops.queue_upgrade(library.id).await.unwrap_err();
 
     assert!(matches!(refused, GuiError::Conflict(_)), "{refused}");
     assert!(library.calls().is_empty(), "{:?}", library.calls());
+    assert_eq!(library.snapshots(), 0);
 }
 
-/// A model added before its label was kept is refused before the Hub is
-/// asked, though its header names a type: `Q8_0` from the header could be a
-/// download of `UD-Q8_K_XL`, and an upgrade would fetch other files.
+/// A model with no label is refused before the Hub is asked, though its
+/// header names a type: `Q8_0` from the header could be a download of
+/// `UD-Q8_K_XL`, and an upgrade would fetch other files.
 #[tokio::test]
 async fn a_model_with_no_label_is_refused_and_its_header_type_is_not_asked_for() {
-    let library = library().await;
+    let library = changed().await;
     let mut model = crate::helpers::resolve_model(library.core.models(), library.id)
         .await
         .unwrap();
@@ -202,14 +175,12 @@ async fn a_model_with_no_label_is_refused_and_its_header_type_is_not_asked_for()
     library.core.models().update(&model).await.unwrap();
     let ops = library.ops(Arc::new(NoopModelRuntime));
 
-    let check = |_, _, _| -> std::future::Ready<anyhow::Result<UpdateCheckResult>> {
-        panic!("the Hub was asked about a model with no label")
-    };
-    let refused = ops.queue_upgrade_with(library.id, check).await.unwrap_err();
+    let refused = ops.queue_upgrade(library.id).await.unwrap_err();
 
     assert!(
-        matches!(&refused, GuiError::ValidationFailed(why) if why == gglib_core::domain::NO_HUB_LABEL),
+        matches!(&refused, GuiError::ValidationFailed(why) if why.contains("not from HuggingFace")),
         "{refused}"
     );
     assert!(library.calls().is_empty(), "{:?}", library.calls());
+    assert_eq!(library.snapshots(), 0);
 }

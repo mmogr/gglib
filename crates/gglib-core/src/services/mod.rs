@@ -16,6 +16,7 @@ mod model_links;
 mod model_projector;
 mod model_registrar;
 mod model_service;
+mod model_update_check;
 mod model_verification;
 mod model_verification_health;
 mod model_verification_remote;
@@ -24,6 +25,8 @@ mod projector_choices;
 mod secrets;
 mod settings_cache;
 mod settings_service;
+#[cfg(any(test, feature = "test-utils"))]
+pub mod update_check_fixture;
 
 pub use app_core::AppCore;
 pub use attachments::{AttachmentService, checked_image};
@@ -41,9 +44,12 @@ pub use model_import::{
 pub use model_links::{LinkError, LinkRole};
 pub use model_registrar::ModelRegistrar;
 pub use model_service::{ImportMode, ModelService, RetagDiff};
+pub use model_update_check::{
+    FileChange, FileChangeKind, UpdateCheck, UpdateCheckError, update_check, update_line,
+};
 pub use model_verification::{
     Damage, ModelVerificationService, OverallHealth, ShardHealth, ShardHealthReport, ShardProgress,
-    UpdateCheckResult, UpdateDetails, VerificationProgress, VerificationReport, VerifiedFileKind,
+    VerificationProgress, VerificationReport, VerifiedFileKind,
 };
 pub use model_verification_health::damaged_line;
 pub use model_verification_remote::{RepairStarted, missing_after_repair};

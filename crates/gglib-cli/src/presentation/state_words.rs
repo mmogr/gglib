@@ -2,9 +2,10 @@
 //!
 //! `gglib_core::domain::state_words` is the one place a state's word lives,
 //! `ChoiceSource::word` the one place a launch choice's source has its
-//! words, and `OverallHealth::word`, `ShardHealth::word` and
-//! `damaged_line` the one place a file check's verdict, each file's health
-//! and how many files it found damaged have theirs. The test here
+//! words, `OverallHealth::word`, `ShardHealth::word` and `damaged_line`
+//! the one place a file check's verdict, each file's health and how many
+//! files it found damaged have theirs, and `update_line` the one place an
+//! update check's line has its words. The test here
 //! writes every state and every source with its wire name and its word to
 //! the contract file, and fails when the file goes stale, so the GUI's word
 //! tables (held to that file by
@@ -19,7 +20,7 @@ mod tests {
         ChoiceSource, EndpointState, EngineState, KeyState, McpState, ModelsDirState, ReachState,
         ResidencyState,
     };
-    use gglib_core::services::{OverallHealth, ShardHealth, damaged_line};
+    use gglib_core::services::{OverallHealth, ShardHealth, damaged_line, update_line};
     use serde::Serialize;
 
     /// One state: its name on the wire and the word a person reads.
@@ -31,8 +32,9 @@ mod tests {
 
     /// The tables as the file holds them, each in display order: the state
     /// tables, whose choice a launch argument is, a file check's verdict,
-    /// each file's health, and the line for one damaged file and for
-    /// several, by their count.
+    /// each file's health, the line for one damaged file and for several,
+    /// by their count, and an update check's line for files changed, added
+    /// and gone, by those three counts.
     #[derive(Serialize)]
     struct Words {
         endpoint: Vec<Recorded>,
@@ -46,6 +48,7 @@ mod tests {
         verdict: Vec<Recorded>,
         file_health: Vec<Recorded>,
         damaged: Vec<Recorded>,
+        update: Vec<Recorded>,
     }
 
     fn row<S: Serialize>(state: S, word: &str) -> Recorded {
@@ -106,6 +109,13 @@ mod tests {
                 .map(|n: usize| Recorded {
                     state: n.to_string(),
                     word: damaged_line(n).expect("a count above none has a line"),
+                })
+                .collect(),
+            update: [(0, 0, 0), (1, 0, 0), (2, 1, 1), (0, 1, 2)]
+                .into_iter()
+                .map(|(changed, added, gone)| Recorded {
+                    state: format!("{changed},{added},{gone}"),
+                    word: update_line(changed, added, gone),
                 })
                 .collect(),
         }

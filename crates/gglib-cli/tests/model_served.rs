@@ -269,7 +269,7 @@ fn an_upgrade_of_a_model_served_under_this_data_root_is_refused_first() {
     let out = run(root.path(), &["model", "upgrade", "1", "--yes"], "");
     assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
     assert!(
-        stderr(&out).contains("Model is not from HuggingFace"),
+        stderr(&out).contains("'qwen.Q8_0' did not come from HuggingFace"),
         "{}",
         stderr(&out)
     );

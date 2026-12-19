@@ -4,8 +4,7 @@ mod exec;
 mod types;
 mod utils;
 
-pub use api::stored_variant_label;
-pub use exec::{check_update, update_model};
+pub use exec::update_model;
 pub use types::*;
 
 // A file's progress as every download path reports it, the readings a

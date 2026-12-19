@@ -131,14 +131,3 @@ pub struct CliUpdateRequest {
     /// the process's download manager.
     pub connections: usize,
 }
-
-/// Information about available model updates.
-#[derive(Debug, Clone)]
-pub struct UpdateCheckResult {
-    /// Whether an update is available.
-    pub has_update: bool,
-    /// Current local commit SHA (if known).
-    pub current_sha: Option<String>,
-    /// Latest remote commit SHA.
-    pub latest_sha: String,
-}

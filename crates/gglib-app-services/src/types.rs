@@ -4,7 +4,6 @@
 //! They map between domain types and frontend-friendly representations.
 
 use gglib_core::domain::Model;
-use gglib_core::domain::Revision;
 use gglib_core::domain::mcp::{McpLifecycle, McpServerStatus};
 use gglib_core::domain::{McpState, ModelsDirState};
 use gglib_core::ports::ProcessHandle;
@@ -357,35 +356,15 @@ pub struct RetagResponse {
     pub facts_read: bool,
 }
 
-/// Whether a newer `HuggingFace` revision exists for a model.
-///
-/// `current` is the recorded revision, parsed once: a sha shown short, a
-/// ref shown whole. It is `None` when the model was imported without one;
-/// the check treats that as "an update exists" (there is no baseline to
-/// compare against), so callers should present a missing baseline
-/// distinctly rather than as a genuine new revision.
-#[derive(Debug, Clone, Serialize)]
-#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "camelCase")]
-pub struct UpgradeCheck {
-    pub has_update: bool,
-    pub current: Option<Revision>,
-    /// The Hub's latest commit, as recorded by an upgrade.
-    pub latest_sha: String,
-    /// The same commit parsed as `current` is, so the two are shown alike.
-    pub latest: Revision,
-}
-
 /// An upgrade on the download queue, as soon as it is asked for: the
-/// repository's latest revision, and the download that fetches it.
+/// download that fetches the files that differ.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct UpgradeQueued {
-    pub latest_sha: String,
     /// The download's canonical ID: the row to watch, and cancel, in the
-    /// queue. There is none when the model is already at `latestSha`, and
-    /// nothing was queued.
+    /// queue. There is none when the update check found the model up to
+    /// date, and nothing was queued.
     pub id: Option<String>,
 }
 
@@ -393,9 +372,9 @@ pub struct UpgradeQueued {
 /// `gglib model upgrade` does.
 #[derive(Debug, Clone)]
 pub struct UpgradeOutcome {
-    /// False when the model was already at the latest revision.
+    /// False when the update check found the model up to date, and nothing
+    /// was downloaded.
     pub updated: bool,
-    pub latest_sha: String,
     /// The new on-disk path, present only when an upgrade ran.
     pub file_path: Option<String>,
 }

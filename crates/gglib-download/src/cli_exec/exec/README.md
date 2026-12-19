@@ -2,8 +2,7 @@
 
 <!-- module-docs:start -->
 
-The update check behind `model upgrade`, and its off-queue download: it
-resolves the variant's files and fetches them one after another with
+The off-queue download of `model upgrade`: it resolves the variant's files and fetches them one after another with
 `crate::executor`, as one download with one row. A plan carries a sink for notes only when there is a
 `RowCallback` to show them on.
 

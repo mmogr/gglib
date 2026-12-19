@@ -6,8 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gglib_core::domain::{InferenceConfig, ModelFileRole, NewModel, NewModelFile};
-use gglib_core::ports::huggingface::fake_hub::stand_in_sha256;
-use gglib_core::ports::{ModelFilesRepositoryPort, NoopEmitter, NoopModelRuntime, ResolvedFile};
+use gglib_core::ports::huggingface::fake_hub::{FakeHub, hub_file, stand_in_sha256};
+use gglib_core::ports::{
+    AskedDownloads, ModelFilesRepositoryPort, NoopEmitter, NoopModelRuntime, ResolvedFile,
+};
 use gglib_core::services::AppCore;
 use tempfile::TempDir;
 
@@ -16,13 +18,13 @@ use crate::models::ModelDeps;
 use crate::models_projector::tests::FirstBytesParser;
 
 const REPO: &str = "owner/zeta-GGUF";
-const RECORDED: &str = "1111111111111111111111111111111111111111";
 const NEWER: &str = "2222222222222222222222222222222222222222";
 const WEIGHTS: &str = "zeta.Q8_0.gguf";
 const PROJECTOR: &str = "mmproj-F16.gguf";
 
-/// One model of [`REPO`] at [`RECORDED`] whose weights are on disk in `dir`,
-/// with a `model_files` row holding the old OID.
+/// One model of [`REPO`] whose weights are on disk in `dir`, with a
+/// `model_files` row holding the old OID, over a Hub that gives them
+/// another.
 struct Library {
     core: Arc<AppCore>,
     ops: ModelOps,
@@ -44,13 +46,18 @@ async fn library(linked: Option<&str>) -> Library {
     let pool = gglib_db::setup_test_database().await.expect("a database");
     let repos = gglib_db::CoreFactory::build_repos(pool);
     let rows: Arc<dyn ModelFilesRepositoryPort> = Arc::clone(&repos.model_files);
-    let core = Arc::new(AppCore::bare(repos));
+    let hub = FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 7, "newer")]);
+    let core = Arc::new(AppCore::new(
+        repos,
+        Arc::new(hub),
+        Arc::new(AskedDownloads::default()),
+        Arc::new(FirstBytesParser),
+    ));
     let dir = tempfile::tempdir().unwrap();
 
     let weights = file(dir.path(), WEIGHTS, b"weights");
     let mut model = NewModel::new("zeta".to_string(), weights, Some(8.0), chrono::Utc::now());
     model.hf_repo_id = Some(REPO.to_string());
-    model.hf_commit_sha = Some(RECORDED.to_string());
     model.variant_label = Some("Q8_0".to_string());
     model.tags = vec!["mine".to_string()];
     model.inference_defaults = Some(InferenceConfig {
@@ -78,20 +85,7 @@ async fn library(linked: Option<&str>) -> Library {
     Library { core, ops, id, dir }
 }
 
-/// A check that finds [`NEWER`].
-fn newer(
-    _: String,
-    recorded: Option<String>,
-    _: Option<String>,
-) -> std::future::Ready<anyhow::Result<UpdateCheckResult>> {
-    std::future::ready(Ok(UpdateCheckResult {
-        has_update: true,
-        current_sha: recorded,
-        latest_sha: NEWER.to_string(),
-    }))
-}
-
-/// What a forced download of the model at [`NEWER`] answers: the weights
+/// What a forced download of the model at commit [`NEWER`] answers: the weights
 /// again, with a new OID, and [`PROJECTOR`], written in `dir`.
 fn fetched(dir: &Path, request: &CliUpdateRequest) -> CliDownloadResult {
     let projector = file(dir, PROJECTOR, b"projector");
@@ -115,7 +109,7 @@ impl Library {
         let download =
             move |request: CliUpdateRequest, _| std::future::ready(Ok(fetched(&dir, &request)));
         self.ops
-            .apply_upgrade_with(self.id, None, newer, download)
+            .apply_upgrade_with(self.id, None, download)
             .await
             .expect("an upgrade")
     }
@@ -136,7 +130,6 @@ async fn an_unlinked_model_is_linked_to_the_projector_its_upgrade_brought() {
     let model = library.model().await;
     let projector = gglib_core::paths::canonical(library.dir.path().join(PROJECTOR)).unwrap();
     assert_eq!(model.projector_path, Some(projector));
-    assert_eq!(model.hf_commit_sha.as_deref(), Some(NEWER));
 }
 
 #[tokio::test]
@@ -194,7 +187,7 @@ async fn the_model_keeps_its_row_and_its_owners_fields_set_during_the_download()
 
     library
         .ops
-        .apply_upgrade_with(id, None, newer, download)
+        .apply_upgrade_with(id, None, download)
         .await
         .expect("an upgrade");
 
@@ -207,5 +200,4 @@ async fn the_model_keeps_its_row_and_its_owners_fields_set_during_the_download()
     let defaults = model.inference_defaults.as_ref().expect("its defaults");
     assert_eq!(defaults.temperature, Some(0.3));
     assert_eq!(model.quant_label(), Some("Q8_0"));
-    assert_eq!(model.hf_commit_sha.as_deref(), Some(NEWER));
 }

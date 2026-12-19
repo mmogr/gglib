@@ -12,7 +12,7 @@ use super::tests::{WEIGHTS, fixture_over, row, sha256};
 use crate::domain::{ModelFile, NewModelFile, SameFile};
 use crate::ports::huggingface::fake_hub::FakeHub;
 use crate::ports::{ModelFilesRepositoryPort, RepositoryError};
-use crate::services::OverallHealth;
+use crate::services::{OverallHealth, UpdateCheckError};
 
 /// What the store says when it fails.
 const WHY: &str = "the table is gone";
@@ -56,8 +56,13 @@ async fn an_unreadable_store_fails_the_update_check_as_a_storage_error_in_its_wo
     let failed = f.service.check_for_updates(1).await.unwrap_err();
 
     assert!(
-        matches!(&failed, RepositoryError::Storage(why) if why == WHY),
+        matches!(&failed, UpdateCheckError::Repository(RepositoryError::Storage(why)) if why == WHY),
         "{failed:?}"
+    );
+    assert_eq!(
+        f.hub.snapshots_of(super::tests::REPO),
+        0,
+        "the Hub is not asked"
     );
 }
 
