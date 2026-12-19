@@ -57,6 +57,7 @@ pub(crate) async fn image_look(
     client: &dyn HfClientPort,
     parser: &dyn GgufParserPort,
     model_id: &str,
+    revision: &str,
     quants: &[HfQuantInfo],
     models_dir: Option<&Path>,
 ) -> HfPortResult<ImageLook> {
@@ -70,7 +71,7 @@ pub(crate) async fn image_look(
     let Some(path) = quant.file_paths.first() else {
         return Ok(none);
     };
-    let Some(family) = image_family_of(client, parser, model_id, path).await? else {
+    let Some(family) = image_family_of(client, parser, model_id, revision, path).await? else {
         return Ok(none);
     };
     let preview = match companions_of(client, family).await {
@@ -101,7 +102,7 @@ pub(crate) async fn image_preview(
     quants: &[HfQuantInfo],
     models_dir: Option<&Path>,
 ) -> Option<HfImagePreview> {
-    image_look(client, parser, model_id, quants, models_dir)
+    image_look(client, parser, model_id, "main", quants, models_dir)
         .await
         .ok()?
         .preview

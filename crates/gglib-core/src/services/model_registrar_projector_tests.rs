@@ -11,7 +11,7 @@ use crate::domain::{Model, ModelFile, NewModel};
 use crate::paths::canonical_model_path;
 use crate::ports::FirstBytesParser;
 use crate::ports::ResolvedFile;
-use crate::ports::huggingface::fake_hub::stand_in_sha256;
+use crate::ports::huggingface::fake_hub::{FakeHub, stand_in_sha256};
 
 /// Stores what is inserted, under id 1, and finds it by the path it holds,
 /// as the `SQLite` repository does by the resolved one. A link the stored
@@ -157,6 +157,34 @@ async fn the_downloaded_projector_is_linked_and_the_weights_stay_primary() {
     assert_eq!(registered.stored.projector_path, Some(projector));
     assert_eq!(registered.stored.file_path, download.primary_path);
     assert!(registered.stored.image_input());
+}
+
+/// The author's sampling recipe is looked for in the download's own
+/// repository at the commit its files came from; a base repository no
+/// download named a commit of is read at `main`.
+#[tokio::test]
+async fn the_generation_config_is_read_at_the_downloads_commit() {
+    let dir = tempfile::tempdir().unwrap();
+    let download = downloaded(dir.path(), "projector");
+    let hub = Arc::new(FakeHub::default());
+    let registrar = ModelRegistrar::new(
+        Arc::new(OneSlotRepo::default()),
+        Arc::new(FirstBytesParser),
+        Some(Arc::new(RecordedRows::default())),
+    )
+    .with_hf_client(Arc::clone(&hub) as _);
+
+    registrar.register_model(&download).await.unwrap();
+
+    let asked = hub.generation_configs_asked.lock().unwrap().clone();
+    assert_eq!(
+        asked.first(),
+        Some(&("owner/zeta-GGUF".to_owned(), "abc123".to_owned()))
+    );
+    assert!(
+        asked[1..].iter().all(|(_, revision)| revision == "main"),
+        "{asked:?}"
+    );
 }
 
 #[tokio::test]

@@ -163,6 +163,16 @@ impl ResolvedFile {
 #[cfg(any(test, feature = "test-utils"))]
 pub const STAND_IN_REPO: &str = "owner/stand-in-GGUF";
 
+/// A repository's variants as one answer listed them, and the commit that
+/// answer was at, which their heads are read at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listing {
+    /// The commit the repository was at.
+    pub commit: String,
+    /// Its variants, as the listing gives them, no role read.
+    pub variants: Vec<HfQuantInfo>,
+}
+
 // ============================================================================
 // Resolver Trait
 // ============================================================================
@@ -184,11 +194,12 @@ pub trait QuantizationResolver: Send + Sync {
     /// Resolve the files of the variant `label` names, as a download group.
     async fn resolve(&self, repo_id: &str, label: &str) -> Result<Resolution, DownloadError>;
 
-    /// The repository's variants, as its listing gives them, no role read.
-    async fn list_available(&self, repo_id: &str) -> Result<Vec<HfQuantInfo>, DownloadError>;
+    /// The repository's variants, as its listing gives them, no role read,
+    /// and the commit it was at.
+    async fn list_available(&self, repo_id: &str) -> Result<Listing, DownloadError>;
 
-    /// What `variant` of `repo_id` is, from its first file's header; one that
-    /// cannot be read is a model's.
+    /// What `variant` of `repo_id` at `revision` is, from its first file's
+    /// header; one that cannot be read is a model's.
     ///
     /// # Errors
     ///
@@ -197,6 +208,7 @@ pub trait QuantizationResolver: Send + Sync {
     async fn role_of(
         &self,
         repo_id: &str,
+        revision: &str,
         variant: &HfQuantInfo,
     ) -> Result<GgufFileRole, DownloadError>;
 }

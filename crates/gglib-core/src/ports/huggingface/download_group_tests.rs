@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::ports::huggingface::HfPortError;
-use crate::ports::huggingface::fake_hub::{FakeHub, RoleParser, hub_file};
+use crate::ports::huggingface::fake_hub::{FakeHub, RoleParser, commit_of, hub_file};
 
 /// The snapshot `hub` holds of `o/r`, taken without a request.
 fn held(hub: &FakeHub) -> RepoSnapshot {
@@ -83,7 +83,7 @@ async fn a_repository_without_projectors_gives_the_weights_alone() {
 /// nothing but the heads that say which file is the projector, and the
 /// projector comes with its SHA-256.
 #[tokio::test]
-async fn a_group_asks_the_hub_for_heads_alone() {
+async fn a_group_asks_the_hub_for_heads_alone_at_the_snapshots_commit() {
     let hub = FakeHub::repo("o/r", vec![hub_file("m-Q8_0.gguf", 10, "w")])
         .with_projector("o/r", hub_file("mmproj-F16.gguf", 2, "pf"));
 
@@ -97,7 +97,18 @@ async fn a_group_asks_the_hub_for_heads_alone() {
         Some("pf")
     );
     assert_eq!(hub.snapshots_of("o/r"), 0);
-    assert_eq!(hub.heads_asked.lock().unwrap().len(), 2);
+    let revisions: Vec<_> = hub
+        .heads_asked
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(_, _, revision, _)| revision.clone())
+        .collect();
+    assert_eq!(
+        revisions,
+        [commit_of("o/r"), commit_of("o/r")],
+        "each head is read at the snapshot's commit"
+    );
 }
 
 /// Projectors alone are not a download: the missing variant is the answer,

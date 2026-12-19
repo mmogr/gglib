@@ -8,6 +8,9 @@ use crate::domain::image_family_goldens::{Golden, StandIn};
 use crate::ports::huggingface::fake_hub::{FakeHub, hub_file, stand_in_sha256};
 use crate::ports::{GgufCapabilities, GgufMetadata, GgufParseError, HeadMetadata, TensorTable};
 
+/// The commit each head is read at.
+const AT: &str = "89abcdef0123456789abcdef0123456789abcdef";
+
 /// Reads a head that is a measured file's name as that file's tensor table,
 /// the Z-Image stand-in's name as its table, and any other head as a chat
 /// model's, whose metadata runs past it.
@@ -94,7 +97,7 @@ async fn a_flux_head_brings_its_three_companions_from_their_own_repositories() {
         FLUX_WEIGHTS.as_bytes(),
         listed(ImageFamily::Flux1),
     );
-    let (family, companions) = image_companions(&hub, &HeadParser, FLUX_REPO, FLUX_WEIGHTS)
+    let (family, companions) = image_companions(&hub, &HeadParser, FLUX_REPO, AT, FLUX_WEIGHTS)
         .await
         .unwrap()
         .expect("an image model");
@@ -143,13 +146,18 @@ async fn the_head_read_is_the_first_mebibyte_of_the_first_weights_file() {
         listed(ImageFamily::Flux1),
     );
 
-    image_companions(&hub, &HeadParser, FLUX_REPO, FLUX_WEIGHTS)
+    image_companions(&hub, &HeadParser, FLUX_REPO, AT, FLUX_WEIGHTS)
         .await
         .unwrap();
 
     assert_eq!(
         *hub.heads_asked.lock().unwrap(),
-        [(FLUX_REPO.to_owned(), FLUX_WEIGHTS.to_owned(), 1_048_576)]
+        [(
+            FLUX_REPO.to_owned(),
+            FLUX_WEIGHTS.to_owned(),
+            AT.to_owned(),
+            1_048_576
+        )]
     );
     assert_eq!(SNIFF_HEAD_BYTES, 1 << 20);
 }
@@ -162,7 +170,7 @@ async fn a_qwen_image_head_brings_its_vae_and_language_model() {
     let hub = hub(path, path.as_bytes(), listed(ImageFamily::QwenImage21));
 
     let (family, companions) =
-        image_companions(&hub, &HeadParser, "leejet/Qwen-Image-2.1-GGUF", path)
+        image_companions(&hub, &HeadParser, "leejet/Qwen-Image-2.1-GGUF", AT, path)
             .await
             .unwrap()
             .expect("an image model");
@@ -189,7 +197,7 @@ async fn a_z_image_head_brings_the_flux_vae_and_qwen3_4b() {
     let hub = hub(path, path.as_bytes(), listed(ImageFamily::ZImage));
 
     let (family, companions) =
-        image_companions(&hub, &HeadParser, "leejet/Z-Image-Turbo-GGUF", path)
+        image_companions(&hub, &HeadParser, "leejet/Z-Image-Turbo-GGUF", AT, path)
             .await
             .unwrap()
             .expect("an image model");
@@ -231,11 +239,16 @@ async fn a_flux3_klein_head_brings_the_flux2_vae_and_qwen3_vl_4b() {
     let path = "flux3-image-klein-Q8_0.gguf";
     let hub = hub(path, path.as_bytes(), listed(ImageFamily::Flux3Klein));
 
-    let (family, companions) =
-        image_companions(&hub, &HeadParser, "leejet/flux-3-image-klein-GGUF", path)
-            .await
-            .unwrap()
-            .expect("an image model");
+    let (family, companions) = image_companions(
+        &hub,
+        &HeadParser,
+        "leejet/flux-3-image-klein-GGUF",
+        AT,
+        path,
+    )
+    .await
+    .unwrap()
+    .expect("an image model");
 
     assert_eq!(family, ImageFamily::Flux3Klein);
     let found: Vec<_> = companions
@@ -269,7 +282,7 @@ async fn a_flux2_klein_head_brings_the_flux2_vae_and_qwen3_4b() {
     let hub = hub(path, path.as_bytes(), listed(ImageFamily::Flux2Klein));
 
     let (family, companions) =
-        image_companions(&hub, &HeadParser, "leejet/FLUX.2-klein-4B-GGUF", path)
+        image_companions(&hub, &HeadParser, "leejet/FLUX.2-klein-4B-GGUF", AT, path)
             .await
             .unwrap()
             .expect("an image model");
@@ -304,7 +317,7 @@ async fn an_sdxl_head_names_its_family_and_no_companion() {
     let path = "sd_xl_base_1.0.safetensors";
     let hub = hub(path, path.as_bytes(), Vec::new());
 
-    let found = image_companions(&hub, &HeadParser, "o/sdxl", path)
+    let found = image_companions(&hub, &HeadParser, "o/sdxl", AT, path)
         .await
         .unwrap();
 
@@ -318,7 +331,7 @@ async fn an_sdxl_head_names_its_family_and_no_companion() {
 async fn a_chat_models_head_is_no_image_model() {
     let hub = hub("chat.Q8_0.gguf", b"GGUF and a tokenizer", Vec::new());
 
-    let found = image_companions(&hub, &HeadParser, "o/chat-GGUF", "chat.Q8_0.gguf")
+    let found = image_companions(&hub, &HeadParser, "o/chat-GGUF", AT, "chat.Q8_0.gguf")
         .await
         .unwrap();
 
@@ -331,7 +344,7 @@ async fn a_chat_models_head_is_no_image_model() {
 async fn a_head_that_cannot_be_read_is_no_image_model() {
     let hub = FakeHub::default();
 
-    let found = image_companions(&hub, &HeadParser, FLUX_REPO, FLUX_WEIGHTS)
+    let found = image_companions(&hub, &HeadParser, FLUX_REPO, AT, FLUX_WEIGHTS)
         .await
         .unwrap();
 
@@ -349,7 +362,7 @@ async fn a_rate_limited_head_is_a_rate_limit_and_not_a_chat_model() {
     )
     .heads_limited();
 
-    let refused = image_companions(&hub, &HeadParser, FLUX_REPO, FLUX_WEIGHTS).await;
+    let refused = image_companions(&hub, &HeadParser, FLUX_REPO, AT, FLUX_WEIGHTS).await;
 
     assert!(
         matches!(refused, Err(HfPortError::RateLimited { .. })),
@@ -365,7 +378,7 @@ async fn a_companion_the_hub_does_not_hold_is_named_in_the_error() {
     files.retain(|(_, file)| file.path != "t5xxl_fp16.safetensors");
     let hub = hub(FLUX_WEIGHTS, FLUX_WEIGHTS.as_bytes(), files);
 
-    let refused = image_companions(&hub, &HeadParser, FLUX_REPO, FLUX_WEIGHTS)
+    let refused = image_companions(&hub, &HeadParser, FLUX_REPO, AT, FLUX_WEIGHTS)
         .await
         .expect_err("a companion is missing");
 
@@ -388,7 +401,7 @@ async fn a_companion_is_looked_up_in_its_own_repository() {
     let hub = hub(FLUX_WEIGHTS, FLUX_WEIGHTS.as_bytes(), files)
         .with_repo("unsloth/FLUX.1-schnell", Vec::new());
 
-    let refused = image_companions(&hub, &HeadParser, FLUX_REPO, FLUX_WEIGHTS)
+    let refused = image_companions(&hub, &HeadParser, FLUX_REPO, AT, FLUX_WEIGHTS)
         .await
         .expect_err("the VAE is not in its repository");
 
@@ -408,7 +421,7 @@ async fn each_companion_repository_is_asked_for_once() {
         listed(ImageFamily::Flux1),
     );
 
-    image_companions(&hub, &HeadParser, FLUX_REPO, FLUX_WEIGHTS)
+    image_companions(&hub, &HeadParser, FLUX_REPO, AT, FLUX_WEIGHTS)
         .await
         .unwrap()
         .expect("an image model");

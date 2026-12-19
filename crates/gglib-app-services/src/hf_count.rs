@@ -25,6 +25,7 @@ pub(crate) async fn checked_parameters(
     client: &dyn HfClientPort,
     parser: &dyn GgufParserPort,
     model_id: &str,
+    revision: &str,
     hub_parameters_b: Option<f64>,
     variants: &[HfQuantInfo],
 ) -> HfPortResult<Option<f64>> {
@@ -34,7 +35,7 @@ pub(crate) async fn checked_parameters(
     if let Some(count) = sized_parameters_b(hub_parameters_b, variants) {
         return Ok(Some(count));
     }
-    let Some(head) = variant_head(client, parser, model_id, weights).await? else {
+    let Some(head) = variant_head(client, parser, model_id, revision, weights).await? else {
         return Ok(None);
     };
     Ok(head

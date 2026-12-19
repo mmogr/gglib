@@ -37,8 +37,13 @@ pub(crate) const HEADER_READS: [u64; 4] = [1 << 20, 8 << 20, 32 << 20, 128 << 20
 
 /// Where the pick's reader for a repository's variants comes from.
 pub(crate) trait VariantSource: Send + Sync {
-    /// A reader over `variants` of `repo_id`, by their index.
-    fn reader<'a>(&'a self, repo_id: &'a str, variants: &[HfQuantInfo]) -> Box<dyn HubReader + 'a>;
+    /// A reader over `variants` of `repo_id` at `revision`, by their index.
+    fn reader<'a>(
+        &'a self,
+        repo_id: &'a str,
+        revision: &'a str,
+        variants: &[HfQuantInfo],
+    ) -> Box<dyn HubReader + 'a>;
 }
 
 /// A pick's reader that says, once the pick is made, whether a read it
@@ -57,7 +62,12 @@ pub(crate) struct HubSource {
 }
 
 impl VariantSource for HubSource {
-    fn reader<'a>(&'a self, repo_id: &'a str, variants: &[HfQuantInfo]) -> Box<dyn HubReader + 'a> {
+    fn reader<'a>(
+        &'a self,
+        repo_id: &'a str,
+        revision: &'a str,
+        variants: &[HfQuantInfo],
+    ) -> Box<dyn HubReader + 'a> {
         let first_files = variants
             .iter()
             .map(|variant| variant.file_paths.first().cloned().unwrap_or_default())
@@ -66,17 +76,19 @@ impl VariantSource for HubSource {
             self.client.as_ref(),
             self.parser.as_ref(),
             repo_id,
+            revision,
             first_files,
         ))
     }
 }
 
 /// A repository's variants, each by the path of its first file, read from
-/// the Hub.
+/// the Hub at one revision.
 pub(crate) struct HubVariants<'a> {
     client: &'a dyn HfClientPort,
     parser: &'a dyn GgufParserPort,
     repo: &'a str,
+    revision: &'a str,
     first_files: Vec<String>,
     /// Each head read so far, kept so a second ask reads nothing.
     heads: Mutex<HashMap<usize, Option<HeadFacts>>>,
@@ -85,18 +97,20 @@ pub(crate) struct HubVariants<'a> {
 }
 
 impl<'a> HubVariants<'a> {
-    /// The variants of `repo` whose first files are `first_files`, in the
-    /// order the pick's contenders are.
+    /// The variants of `repo` at `revision` whose first files are
+    /// `first_files`, in the order the pick's contenders are.
     pub(crate) fn new(
         client: &'a dyn HfClientPort,
         parser: &'a dyn GgufParserPort,
         repo: &'a str,
+        revision: &'a str,
         first_files: Vec<String>,
     ) -> Self {
         Self {
             client,
             parser,
             repo,
+            revision,
             first_files,
             heads: Mutex::new(HashMap::new()),
             limited: Mutex::new(None),
@@ -106,7 +120,11 @@ impl<'a> HubVariants<'a> {
     /// The first `max_bytes` of `path`, or `None` when they cannot be read.
     /// A rate limit that refused the read is kept.
     async fn read(&self, path: &str, max_bytes: u64) -> Option<Vec<u8>> {
-        match self.client.read_head(self.repo, path, max_bytes).await {
+        match self
+            .client
+            .read_head(self.repo, path, self.revision, max_bytes)
+            .await
+        {
             Ok(bytes) => Some(bytes),
             Err(unread) => {
                 tracing::debug!(repo = self.repo, path, error = %unread, "a variant's file could not be read");

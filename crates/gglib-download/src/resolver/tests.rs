@@ -190,7 +190,7 @@ async fn a_repository_of_only_projectors_offers_no_model() {
         .unwrap_err()
         .to_string();
 
-    assert_eq!(available.len(), 2);
+    assert_eq!(available.variants.len(), 2);
     assert!(auto.contains("only draft or helper files"), "{auto}");
     assert!(
         asked.contains("mmproj-F16 is a projector, not a model"),
@@ -461,8 +461,9 @@ async fn each_file_is_at_its_own_repositorys_commit_and_the_tags_come_along() {
 }
 
 /// A chat model's head names no family: its download is what it always
-/// was. The head of its first weights file is asked twice: for its role, as
-/// the repository's projector is looked for, and for its family.
+/// was. The head of its first weights file is asked twice, at the commit
+/// the repository was resolved at: for its role, as the repository's
+/// projector is looked for, and for its family.
 #[tokio::test]
 async fn a_chat_models_download_has_no_family_and_no_companion() {
     let hub = Arc::new(repo_hub(REPO, &THREE_SHARDS));
@@ -475,13 +476,14 @@ async fn a_chat_models_download_has_no_family_and_no_companion() {
     let first = (
         REPO.to_string(),
         "zeta.Q8_0-00001-of-00003.gguf".to_string(),
+        commit_of(REPO),
     );
     let asked: Vec<_> = hub
         .heads_asked
         .lock()
         .unwrap()
         .iter()
-        .map(|(repo, path, _)| (repo.clone(), path.clone()))
+        .map(|(repo, path, revision, _)| (repo.clone(), path.clone(), revision.clone()))
         .collect();
     assert_eq!(asked, [first.clone(), first]);
 }
@@ -522,8 +524,13 @@ async fn the_available_variants_are_every_gguf_by_its_label() {
     .await
     .unwrap();
 
-    let labels: Vec<&str> = available.iter().map(|v| v.label.as_str()).collect();
+    let labels: Vec<&str> = available
+        .variants
+        .iter()
+        .map(|v| v.label.as_str())
+        .collect();
     assert_eq!(labels, ["Q4_K_M", "Q8_0", "mmproj-BF16", "mmproj-F16"]);
+    assert_eq!(available.commit, commit_of(REPO));
 }
 
 /// One model and two projectors is still "one option": the automatic pick

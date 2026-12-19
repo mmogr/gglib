@@ -53,6 +53,9 @@ fn client(base_url: String) -> DefaultHfClient {
     })
 }
 
+/// The commit each file is read at.
+const AT: &str = "89abcdef0123456789abcdef0123456789abcdef";
+
 /// The value of the request's `name` header, when it has one.
 fn header<'a>(head: &'a str, name: &str) -> Option<&'a str> {
     head.lines().find_map(|line| {
@@ -62,7 +65,7 @@ fn header<'a>(head: &'a str, name: &str) -> Option<&'a str> {
 }
 
 /// A head is asked for with a `Range` of exactly its length, at the file's
-/// resolve address, as the client's account.
+/// resolve address at the revision asked, as the client's account.
 #[tokio::test]
 async fn a_head_is_asked_for_with_a_range_of_its_length() {
     let (base_url, served) = hub("206 Partial Content", vec![7; 16]);
@@ -71,6 +74,7 @@ async fn a_head_is_asked_for_with_a_range_of_its_length() {
         &client(base_url),
         "leejet/FLUX.1-schnell-gguf",
         "flux1-schnell-q8_0.gguf",
+        AT,
         16,
     )
     .await
@@ -78,10 +82,8 @@ async fn a_head_is_asked_for_with_a_range_of_its_length() {
 
     assert_eq!(head, vec![7; 16]);
     let asked = served.join().unwrap().head;
-    assert!(
-        asked.starts_with("GET /leejet/FLUX.1-schnell-gguf/resolve/main/flux1-schnell-q8_0.gguf "),
-        "{asked}"
-    );
+    let at = format!("GET /leejet/FLUX.1-schnell-gguf/resolve/{AT}/flux1-schnell-q8_0.gguf ");
+    assert!(asked.starts_with(&at), "{asked}");
     assert_eq!(header(&asked, "range"), Some("bytes=0-15"));
     assert_eq!(
         header(&asked, "authorization"),
@@ -100,6 +102,7 @@ async fn a_server_that_sends_the_whole_file_is_cut_at_the_head() {
         &client(base_url),
         "leejet/FLUX.1-schnell-gguf",
         "flux1-schnell-q8_0.gguf",
+        AT,
         10,
     )
     .await
@@ -118,6 +121,7 @@ async fn a_range_is_asked_for_from_its_start() {
         &client(base_url),
         "leejet/FLUX.1-schnell-gguf",
         "flux1-schnell-q8_0.gguf",
+        AT,
         16,
         8,
     )
@@ -139,6 +143,7 @@ async fn a_range_past_the_end_of_the_file_is_empty() {
         &client(base_url),
         "leejet/FLUX.1-schnell-gguf",
         "flux1-schnell-q8_0.gguf",
+        AT,
         1 << 20,
         7 << 20,
     )
@@ -159,6 +164,7 @@ async fn a_range_from_the_start_answered_416_is_an_error() {
         &client(base_url),
         "leejet/FLUX.1-schnell-gguf",
         "flux1-schnell-q8_0.gguf",
+        AT,
         0,
         8,
     )
@@ -179,6 +185,7 @@ async fn a_server_that_sends_the_whole_file_is_read_from_the_range() {
         &client(base_url),
         "leejet/FLUX.1-schnell-gguf",
         "flux1-schnell-q8_0.gguf",
+        AT,
         100,
         10,
     )
@@ -193,12 +200,12 @@ async fn a_server_that_sends_the_whole_file_is_read_from_the_range() {
 /// shorter than that answers all of itself.
 #[tokio::test]
 async fn a_short_file_answers_all_of_itself() {
-    let backend = FakeBackend::new().with_body("resolve/main", b"GGUF");
+    let backend = FakeBackend::new().with_body(&format!("resolve/{AT}"), b"GGUF");
     let client = HfClient::with_backend(test_config(), backend);
     let repo = HfRepoRef::new("leejet", "FLUX.1-schnell-gguf");
 
     let head = client
-        .read_head(&repo, "flux1-schnell-q8_0.gguf", 1 << 20)
+        .read_head(&repo, "flux1-schnell-q8_0.gguf", AT, 1 << 20)
         .await
         .unwrap();
 
@@ -206,8 +213,9 @@ async fn a_short_file_answers_all_of_itself() {
     assert_eq!(
         client.backend.asked(),
         [Asked::Head(
-            "https://huggingface.co/leejet/FLUX.1-schnell-gguf/resolve/main/flux1-schnell-q8_0.gguf"
-                .to_owned(),
+            format!(
+                "https://huggingface.co/leejet/FLUX.1-schnell-gguf/resolve/{AT}/flux1-schnell-q8_0.gguf"
+            ),
             1 << 20
         )]
     );
@@ -224,7 +232,7 @@ async fn a_head_and_a_download_are_asked_at_the_configured_hub() {
     };
     let client = HfClient::with_backend(config, backend);
 
-    HfClientPort::read_head(&client, "leejet/FLUX.1-schnell-gguf", "m.gguf", 4)
+    HfClientPort::read_head(&client, "leejet/FLUX.1-schnell-gguf", "m.gguf", "main", 4)
         .await
         .unwrap();
     let download = HfClientPort::file_url(&client, "leejet/FLUX.1-schnell-gguf", "m.gguf", "main");
@@ -232,4 +240,24 @@ async fn a_head_and_a_download_are_asked_at_the_configured_hub() {
     let at = "http://127.0.0.1:9/leejet/FLUX.1-schnell-gguf/resolve/main/m.gguf";
     assert_eq!(download, at);
     assert_eq!(client.backend.asked(), [Asked::Head(at.to_owned(), 4)]);
+}
+
+/// A repository's `generation_config.json` is asked for at the revision
+/// named, and one it does not publish there is none.
+#[tokio::test]
+async fn a_generation_config_is_asked_for_at_its_revision() {
+    let backend = FakeBackend::new().with_status("generation_config.json", 404);
+    let client = HfClient::with_backend(test_config(), backend);
+
+    let config = HfClientPort::fetch_generation_config(&client, "o/r", AT)
+        .await
+        .unwrap();
+
+    assert_eq!(config, None);
+    assert_eq!(
+        client.backend.got(),
+        [format!(
+            "https://huggingface.co/o/r/resolve/{AT}/generation_config.json"
+        )]
+    );
 }

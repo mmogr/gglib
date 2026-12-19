@@ -218,6 +218,7 @@ impl DownloadOps {
             self.hf_client.as_ref(),
             self.gguf_parser.as_ref(),
             model_id,
+            &snapshot.commit,
             snapshot.variants(),
         )
         .await
@@ -233,6 +234,7 @@ impl DownloadOps {
             self.hf_client.as_ref(),
             self.gguf_parser.as_ref(),
             model_id,
+            &snapshot.commit,
             &infos,
             models_dir.as_deref(),
         )
@@ -300,7 +302,7 @@ impl DownloadOps {
             })
         })?;
         let quants = snapshot.variants();
-        let info = snapshot.info;
+        let (commit, info) = (snapshot.commit, snapshot.info);
 
         let checking = "Failed to check quantizations";
         if quants.is_empty() {
@@ -313,6 +315,7 @@ impl DownloadOps {
             self.hf_client.as_ref(),
             self.gguf_parser.as_ref(),
             model_id,
+            &commit,
             info.parameters_b,
             &quants,
         )

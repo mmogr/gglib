@@ -192,7 +192,7 @@ async fn a_download_chosen_with_none_asked_reads_each_head_once() {
         .unwrap();
 
     let asked = hub.heads_asked.lock().unwrap().clone();
-    let mut paths: Vec<&str> = asked.iter().map(|(_, path, _)| path.as_str()).collect();
+    let mut paths: Vec<&str> = asked.iter().map(|(_, path, _, _)| path.as_str()).collect();
     let reads = paths.len();
     paths.sort_unstable();
     paths.dedup();

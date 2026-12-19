@@ -17,6 +17,10 @@ use super::snapshot::RepoSnapshot;
 use super::types::{HfFileInfo, HfRepoInfo, HfSearchOptions};
 use crate::domain::ImageFamily;
 
+/// A read on from past a file's start: repository, path, revision, first
+/// byte and length.
+pub type RangeAsked = (String, String, String, u64, u64);
+
 /// Repositories held as snapshots by their id, with the heads of their
 /// files. See the module docs.
 #[derive(Default)]
@@ -53,12 +57,15 @@ pub struct FakeHub {
     pub searches: Mutex<Vec<HfSearchOptions>>,
     /// The repository each request for what one holds named, oldest first.
     pub snapshots_asked: Mutex<Vec<String>>,
-    /// Each head read asked of it, as repository, path and length, oldest
-    /// first.
-    pub heads_asked: Mutex<Vec<(String, String, u64)>>,
+    /// Each head read asked of it, as repository, path, revision and
+    /// length, oldest first.
+    pub heads_asked: Mutex<Vec<(String, String, String, u64)>>,
     /// Each read on from past a file's start asked of it, as repository,
-    /// path, first byte and length, oldest first.
-    pub ranges_asked: Mutex<Vec<(String, String, u64, u64)>>,
+    /// path, revision, first byte and length, oldest first.
+    pub ranges_asked: Mutex<Vec<RangeAsked>>,
+    /// Each `generation_config.json` asked of it, as repository and
+    /// revision, oldest first. It holds none.
+    pub generation_configs_asked: Mutex<Vec<(String, String)>>,
 }
 
 /// A file of a repository with `sha256` as its digest.

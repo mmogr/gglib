@@ -105,8 +105,13 @@ impl ModelRegistrarPort for ModelRegistrar {
         // proceeds unchanged. See `fetch_published_sampling`.
         let published = match &self.hf_client {
             Some(client) => {
-                fetch_published_sampling(client.as_ref(), &download.repo_id, &download.hf_tags)
-                    .await
+                fetch_published_sampling(
+                    client.as_ref(),
+                    &download.repo_id,
+                    &download.commit_sha,
+                    &download.hf_tags,
+                )
+                .await
             }
             None => None,
         };

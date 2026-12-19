@@ -215,13 +215,13 @@ async fn the_head_read_is_q8_0s_and_else_the_smallests() {
             .lock()
             .unwrap()
             .iter()
-            .map(|(repo, path, _)| format!("{repo}/{path}"))
+            .map(|(repo, path, revision, _)| format!("{repo}/{path}@{revision}"))
             .collect::<Vec<_>>()
     };
-    assert_eq!(asked(&q8), [format!("{REPO}/flux1-schnell-q8_0.gguf")]);
+    assert_eq!(asked(&q8), [format!("{REPO}/flux1-schnell-q8_0.gguf@main")]);
     assert_eq!(
         asked(&smallest),
-        [format!("{REPO}/flux1-schnell-q2_k.gguf")]
+        [format!("{REPO}/flux1-schnell-q2_k.gguf@main")]
     );
 }
 
@@ -237,9 +237,16 @@ async fn a_chat_head_and_an_unlisted_companion_answer_no_preview() {
     );
 
     let unlisted = without_a_companion("flux1-schnell-q8_0.gguf");
-    let look = image_look(&unlisted, &HeadParser, REPO, &[quant("q8_0", 1)], None)
-        .await
-        .expect("no read is rate limited");
+    let look = image_look(
+        &unlisted,
+        &HeadParser,
+        REPO,
+        "main",
+        &[quant("q8_0", 1)],
+        None,
+    )
+    .await
+    .expect("no read is rate limited");
     assert!(look.preview.is_none());
     assert_eq!(
         look.family,
@@ -261,7 +268,15 @@ async fn a_chat_head_and_an_unlisted_companion_answer_no_preview() {
 async fn a_rate_limited_read_is_a_rate_limit_and_not_no_preview() {
     let limited = hub("flux1-schnell-q8_0.gguf").heads_limited();
 
-    let look = image_look(&limited, &HeadParser, REPO, &[quant("q8_0", 1)], None).await;
+    let look = image_look(
+        &limited,
+        &HeadParser,
+        REPO,
+        "main",
+        &[quant("q8_0", 1)],
+        None,
+    )
+    .await;
 
     assert!(
         matches!(
@@ -280,9 +295,10 @@ async fn the_listing_served_carries_the_image_preview() {
     use crate::test_support::MockDownloadManager;
 
     let models = tempfile::tempdir().unwrap();
+    let hf = Arc::new(hub("flux1-schnell-q8_0.gguf"));
     let ops = DownloadOps::new(DownloadDeps {
         downloads: Arc::new(MockDownloadManager::new()),
-        hf: Arc::new(hub("flux1-schnell-q8_0.gguf")),
+        hf: Arc::clone(&hf) as _,
         gguf_parser: Arc::new(HeadParser),
         models_directory: Some(models.path().to_path_buf()),
         core: None,
@@ -294,6 +310,13 @@ async fn the_listing_served_carries_the_image_preview() {
     assert_eq!(image.family, ImageFamily::Flux1);
     assert_eq!(image.companions.len(), 3);
     assert_eq!(listed.quantizations.len(), 1);
+    let commit = gglib_core::ports::huggingface::fake_hub::commit_of(REPO);
+    let asked = hf.heads_asked.lock().unwrap().clone();
+    assert!(!asked.is_empty());
+    assert!(
+        asked.iter().all(|(_, _, revision, _)| *revision == commit),
+        "every head is read at the listing's commit: {asked:?}"
+    );
 }
 
 /// A repository whose companions are not listed is still an image model to

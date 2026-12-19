@@ -10,8 +10,8 @@ use gglib_core::ports::huggingface::{
     no_sha256_refusal, variant_role,
 };
 use gglib_core::ports::{
-    GgufParserPort, HfClientPort, HfFileInfo, HfQuantInfo, QuantizationResolver, RepoSnapshot,
-    Resolution, ResolvedFile,
+    GgufParserPort, HfClientPort, HfFileInfo, HfQuantInfo, Listing, QuantizationResolver,
+    RepoSnapshot, Resolution, ResolvedFile,
 };
 
 /// Resolver that uses the `HuggingFace` client port.
@@ -46,8 +46,8 @@ impl HfQuantizationResolver {
     }
 }
 
-/// The variant of `variants` (listed for `repo_id`) that `request` names
-/// for a download.
+/// The variant of `variants` (listed for `repo_id` at `revision`) that
+/// `request` names for a download.
 ///
 /// That is the one [`match_variant`] reads it as naming. Where several
 /// labels hold the request, the role of each of those variants is read
@@ -67,6 +67,7 @@ impl HfQuantizationResolver {
 pub(crate) async fn requested_variant<'a>(
     resolver: &dyn QuantizationResolver,
     repo_id: &str,
+    revision: &str,
     variants: &'a [HfQuantInfo],
     request: &str,
 ) -> Result<Result<&'a HfQuantInfo, LabelMismatch>, DownloadError> {
@@ -76,7 +77,11 @@ pub(crate) async fn requested_variant<'a>(
     };
     let mut models = Vec::new();
     for variant in variants.iter().filter(|v| labels.contains(&v.label)) {
-        if resolver.role_of(repo_id, variant).await?.is_weights() {
+        if resolver
+            .role_of(repo_id, revision, variant)
+            .await?
+            .is_weights()
+        {
             models.push(variant);
         }
     }
@@ -142,7 +147,7 @@ impl QuantizationResolver for HfQuantizationResolver {
         let snapshot = self.snapshot(repo_id).await?;
         let variants = snapshot.variants();
         let labels: Vec<&str> = variants.iter().map(|v| v.label.as_str()).collect();
-        let label = requested_variant(self, repo_id, &variants, label)
+        let label = requested_variant(self, repo_id, &snapshot.commit, &variants, label)
             .await?
             .map_err(|mismatch| {
                 DownloadError::resolution_failed(label_refusal(repo_id, label, &labels, &mismatch))
@@ -184,6 +189,7 @@ impl QuantizationResolver for HfQuantizationResolver {
                 self.hf_client.as_ref(),
                 self.head_reader.as_ref(),
                 repo_id,
+                &snapshot.commit,
                 &group.weights[0].path,
             )
             .await
@@ -231,20 +237,26 @@ impl QuantizationResolver for HfQuantizationResolver {
         })
     }
 
-    async fn list_available(&self, repo_id: &str) -> Result<Vec<HfQuantInfo>, DownloadError> {
-        Ok(self.snapshot(repo_id).await?.variants())
+    async fn list_available(&self, repo_id: &str) -> Result<Listing, DownloadError> {
+        let snapshot = self.snapshot(repo_id).await?;
+        Ok(Listing {
+            variants: snapshot.variants(),
+            commit: snapshot.commit,
+        })
     }
 
     /// Read from the head of the variant's first file.
     async fn role_of(
         &self,
         repo_id: &str,
+        revision: &str,
         variant: &HfQuantInfo,
     ) -> Result<GgufFileRole, DownloadError> {
         variant_role(
             self.hf_client.as_ref(),
             self.head_reader.as_ref(),
             repo_id,
+            revision,
             variant,
         )
         .await

@@ -48,6 +48,9 @@ impl GgufParserPort for RoleParser {
     }
 }
 
+/// The commit each head is read at.
+const AT: &str = "89abcdef0123456789abcdef0123456789abcdef";
+
 fn variant(label: &str) -> HfQuantInfo {
     HfQuantInfo {
         label: label.to_owned(),
@@ -85,7 +88,7 @@ async fn each_variant_is_what_its_head_settles_and_else_a_model() {
         "unlisted",
     ];
 
-    let read = read_roles(&hub, &RoleParser, "o/r", labels.map(variant).to_vec())
+    let read = read_roles(&hub, &RoleParser, "o/r", AT, labels.map(variant).to_vec())
         .await
         .expect("no read is rate limited");
 
@@ -102,13 +105,13 @@ async fn each_variant_is_what_its_head_settles_and_else_a_model() {
             ("unlisted", Some(GgufFileRole::Weights)),
         ]
     );
-    let all_at_the_head_size = hub
+    let all_at_the_head_size_and_commit = hub
         .heads_asked
         .lock()
         .unwrap()
         .iter()
-        .all(|(_, _, len)| *len == VARIANT_HEAD_BYTES);
-    assert!(all_at_the_head_size);
+        .all(|(_, _, at, len)| *len == VARIANT_HEAD_BYTES && at == AT);
+    assert!(all_at_the_head_size_and_commit);
 }
 
 /// A role known already is kept, and no head is read for it.
@@ -121,7 +124,9 @@ async fn a_known_role_is_not_read_again() {
     };
 
     assert_eq!(
-        variant_role(&hub, &RoleParser, "o/r", &known).await.ok(),
+        variant_role(&hub, &RoleParser, "o/r", AT, &known)
+            .await
+            .ok(),
         Some(GgufFileRole::Sidecar)
     );
     assert!(hub.heads_asked.lock().unwrap().is_empty());
@@ -133,8 +138,8 @@ async fn a_known_role_is_not_read_again() {
 async fn a_rate_limited_head_is_a_rate_limit_and_not_a_model() {
     let hub = hub().heads_limited();
 
-    let one = variant_role(&hub, &RoleParser, "o/r", &variant("Q4_K_P")).await;
-    let listing = read_roles(&hub, &RoleParser, "o/r", vec![variant("Q4_K_P")]).await;
+    let one = variant_role(&hub, &RoleParser, "o/r", AT, &variant("Q4_K_P")).await;
+    let listing = read_roles(&hub, &RoleParser, "o/r", AT, vec![variant("Q4_K_P")]).await;
 
     assert!(
         matches!(one, Err(HfPortError::RateLimited { .. })),

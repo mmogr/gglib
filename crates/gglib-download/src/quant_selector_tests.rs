@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use gglib_core::domain::FileType;
 use gglib_core::download::{DownloadError, GgufFileRole, HeadFacts, VariantReader};
 use gglib_core::ports::{
-    GgufMetadata, HeadMetadata, HfQuantInfo, QuantizationResolver, Resolution,
+    GgufMetadata, HeadMetadata, HfQuantInfo, Listing, QuantizationResolver, Resolution,
 };
 
 use super::QuantizationSelector;
@@ -38,22 +38,26 @@ impl QuantizationResolver for Repo {
     }
 
     /// The listing gives no role: the pick and a request read it.
-    async fn list_available(&self, _repo_id: &str) -> Result<Vec<HfQuantInfo>, DownloadError> {
-        Ok(self
-            .0
-            .iter()
-            .map(|(label, size, _, _)| HfQuantInfo {
-                label: (*label).to_owned(),
-                role: None,
-                file_paths: vec![format!("model-{label}.gguf")],
-                total_size: *size,
-            })
-            .collect())
+    async fn list_available(&self, _repo_id: &str) -> Result<Listing, DownloadError> {
+        Ok(Listing {
+            commit: "listed".to_owned(),
+            variants: self
+                .0
+                .iter()
+                .map(|(label, size, _, _)| HfQuantInfo {
+                    label: (*label).to_owned(),
+                    role: None,
+                    file_paths: vec![format!("model-{label}.gguf")],
+                    total_size: *size,
+                })
+                .collect(),
+        })
     }
 
     async fn role_of(
         &self,
         _repo_id: &str,
+        _revision: &str,
         variant: &HfQuantInfo,
     ) -> Result<GgufFileRole, DownloadError> {
         Ok(self
@@ -71,6 +75,7 @@ impl VariantSource for Repo {
     fn reader<'a>(
         &'a self,
         _repo_id: &'a str,
+        _revision: &'a str,
         _variants: &[HfQuantInfo],
     ) -> Box<dyn HubReader + 'a> {
         Box::new(self.clone())
@@ -250,6 +255,7 @@ impl VariantSource for LimitedRepo {
     fn reader<'a>(
         &'a self,
         _repo_id: &'a str,
+        _revision: &'a str,
         _variants: &[HfQuantInfo],
     ) -> Box<dyn HubReader + 'a> {
         Box::new(Self(self.0.clone()))
@@ -320,13 +326,14 @@ impl QuantizationResolver for Watched {
         self.repo.resolve(repo_id, label).await
     }
 
-    async fn list_available(&self, repo_id: &str) -> Result<Vec<HfQuantInfo>, DownloadError> {
+    async fn list_available(&self, repo_id: &str) -> Result<Listing, DownloadError> {
         self.repo.list_available(repo_id).await
     }
 
     async fn role_of(
         &self,
         repo_id: &str,
+        revision: &str,
         variant: &HfQuantInfo,
     ) -> Result<GgufFileRole, DownloadError> {
         self.roles_read.lock().unwrap().push(variant.label.clone());
@@ -339,7 +346,7 @@ impl QuantizationResolver for Watched {
                 |_| unreachable!("a rate limit"),
             ));
         }
-        self.repo.role_of(repo_id, variant).await
+        self.repo.role_of(repo_id, revision, variant).await
     }
 }
 

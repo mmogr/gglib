@@ -63,17 +63,24 @@ pub trait HfClientPort: Send + Sync {
     /// commit as [`super::HfPortError::InvalidResponse`].
     async fn snapshot(&self, model_id: &str) -> HfPortResult<RepoSnapshot>;
 
-    /// Read the first bytes of the file at `path` in repository `model_id`,
-    /// at most `max_bytes` of them.
+    /// Read the first bytes of the file at `path` in repository `model_id`
+    /// at `revision` (a commit, or a branch or tag), at most `max_bytes` of
+    /// them.
     ///
     /// A ranged read of the address a download reads the whole file from, so
     /// a header can be read before the file is fetched. A file shorter than
     /// `max_bytes` answers all of itself.
-    async fn read_head(&self, model_id: &str, path: &str, max_bytes: u64) -> HfPortResult<Vec<u8>>;
+    async fn read_head(
+        &self,
+        model_id: &str,
+        path: &str,
+        revision: &str,
+        max_bytes: u64,
+    ) -> HfPortResult<Vec<u8>>;
 
     /// At most `max_bytes` bytes of the file at `path` in repository
-    /// `model_id` from byte `start`: a [`Self::read_head`] read further,
-    /// without its first bytes asked for again.
+    /// `model_id` at `revision` from byte `start`: a [`Self::read_head`]
+    /// read further, without its first bytes asked for again.
     ///
     /// By default the head is read again to `start + max_bytes` and cut, for
     /// a client that cannot read from an offset.
@@ -81,11 +88,12 @@ pub trait HfClientPort: Send + Sync {
         &self,
         model_id: &str,
         path: &str,
+        revision: &str,
         start: u64,
         max_bytes: u64,
     ) -> HfPortResult<Vec<u8>> {
         let head = self
-            .read_head(model_id, path, start.saturating_add(max_bytes))
+            .read_head(model_id, path, revision, start.saturating_add(max_bytes))
             .await?;
         let from = usize::try_from(start).unwrap_or(usize::MAX).min(head.len());
         Ok(head[from..].to_vec())
@@ -98,7 +106,8 @@ pub trait HfClientPort: Send + Sync {
         hub_file_url(HUB_ROOT, model_id, path, revision)
     }
 
-    /// Fetch a repository's `generation_config.json`, if it has one.
+    /// Fetch a repository's `generation_config.json` at `revision`, if it
+    /// has one there.
     ///
     /// `Ok(None)` means the repo has no such file — the ordinary answer for a
     /// GGUF quant repo, and not a fault. `Err` means the fetch itself failed:
@@ -112,8 +121,12 @@ pub trait HfClientPort: Send + Sync {
     /// same way — carry on and fall back to the tag guess — so a client that
     /// does not implement this degrades to gglib's pre-existing behaviour
     /// rather than failing an import.
-    async fn fetch_generation_config(&self, model_id: &str) -> HfPortResult<Option<String>> {
-        let _ = model_id;
+    async fn fetch_generation_config(
+        &self,
+        model_id: &str,
+        revision: &str,
+    ) -> HfPortResult<Option<String>> {
+        let _ = (model_id, revision);
         Ok(None)
     }
 }

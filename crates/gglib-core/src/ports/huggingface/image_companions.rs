@@ -31,7 +31,7 @@ pub struct Companion {
 }
 
 /// The family of the image model whose first weights file is `first_weights`
-/// in `model_id`, and the companions its recipe draws with.
+/// in `model_id` at `revision`, and the companions its recipe draws with.
 ///
 /// `None` for any other model: [`image_family_of`], then [`companions_of`].
 ///
@@ -42,9 +42,11 @@ pub async fn image_companions(
     client: &dyn HfClientPort,
     parser: &dyn GgufParserPort,
     model_id: &str,
+    revision: &str,
     first_weights: &str,
 ) -> HfPortResult<Option<(ImageFamily, Vec<Companion>)>> {
-    let Some(family) = image_family_of(client, parser, model_id, first_weights).await? else {
+    let Some(family) = image_family_of(client, parser, model_id, revision, first_weights).await?
+    else {
         return Ok(None);
     };
     let companions = companions_of(client, family).await?;
@@ -52,7 +54,8 @@ pub async fn image_companions(
 }
 
 /// The family of the image model whose first weights file is `first_weights`
-/// in `model_id`, from one head read of it; `None` for any other model.
+/// in `model_id` at `revision`, from one head read of it; `None` for any
+/// other model.
 ///
 /// The head of the file is read and its tensor table sniffed. A chat
 /// model's metadata runs past the head, and a head that cannot be read at
@@ -67,10 +70,11 @@ pub async fn image_family_of(
     client: &dyn HfClientPort,
     parser: &dyn GgufParserPort,
     model_id: &str,
+    revision: &str,
     first_weights: &str,
 ) -> HfPortResult<Option<ImageFamily>> {
     let head = match client
-        .read_head(model_id, first_weights, SNIFF_HEAD_BYTES)
+        .read_head(model_id, first_weights, revision, SNIFF_HEAD_BYTES)
         .await
     {
         Ok(head) => head,

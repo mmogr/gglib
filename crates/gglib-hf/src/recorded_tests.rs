@@ -210,12 +210,12 @@ async fn a_malformed_id_is_refused_by_every_lookup() {
             .unwrap_err(),
     );
     malformed(
-        HfClientPort::read_head(&client, "no-slash", "m.gguf", 8)
+        HfClientPort::read_head(&client, "no-slash", "m.gguf", "main", 8)
             .await
             .unwrap_err(),
     );
     malformed(
-        HfClientPort::fetch_generation_config(&client, "no-slash")
+        HfClientPort::fetch_generation_config(&client, "no-slash", "main")
             .await
             .unwrap_err(),
     );
