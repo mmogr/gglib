@@ -143,7 +143,10 @@ either.
 **A model's key is what it is.** A model downloaded from the Hub is keyed
 `hf:<repo>#<label>`, its repository and the label of its variant there, and the
 schema refuses a row with a repository and no label; any other model is keyed
-by its path. A split model's row holds its first shard, and `find_by_path`
+by its path. A label is derived from the repository's whole file set, so it can
+change under a model: a registration from the same repository at the same file
+that finds no row at its key moves that model's row to the new label and key,
+so the model stays one row. A split model's row holds its first shard, and `find_by_path`
 finds a later shard as that model from the first shard's name.
 
 **A model's columns are read by their form.** The ones whose form never varies

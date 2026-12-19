@@ -281,7 +281,8 @@ downloads them; a file on disk is replaced once its new copy is in.
   is, case ignored: a variant that only holds it as a token (`UD-Q4_K_M` for
   `Q4_K_M`) is not the model. A model whose label its repository does not
   have is told so by both, and by `repair`: download it again to check or
-  update it.
+  update it. Downloaded again, it keeps its row, its name and its settings,
+  under the label the repository gives it now.
 - Like `remove`, `upgrade` refuses a model that is being served under the
   same data root, before it asks the Hub anything; `-y` skips the
   confirmation and stops nothing.

@@ -270,6 +270,37 @@ impl ModelRepository for SqliteModelRepository {
         // The bit the upsert keeps when the row holds llama-server's answer.
         let tool_bit = i64::from(ModelCapabilities::SUPPORTS_TOOL_CALLS.bits());
 
+        // The relabel, the upsert and the read back are one transaction.
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(|e| RepositoryError::Storage(e.to_string()))?;
+
+        // A variant's label is derived from its repository's whole file set,
+        // so it can change under a model whose files did not (a second quant
+        // uploaded cuts the prefix the two share). A registration from the
+        // same repository at the same file that finds no row at its key is
+        // that model: its row takes the new label and key, and the upsert
+        // lands on it, keeping its id, name and settings. Two variants of one
+        // repository never share a file path, and a model added from disk has
+        // no repository, so neither is touched.
+        if let (Some(repo_id), Some(label)) = (&model.hf_repo_id, &model.variant_label) {
+            sqlx::query(
+                "UPDATE models SET variant_label = ?1, model_key = ?2 \
+                 WHERE id = (SELECT MIN(id) FROM models \
+                             WHERE hf_repo_id = ?3 AND file_path = ?4 AND model_key <> ?2) \
+                   AND NOT EXISTS (SELECT 1 FROM models WHERE model_key = ?2)",
+            )
+            .bind(label)
+            .bind(&model_key)
+            .bind(repo_id)
+            .bind(&file_path_string)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| RepositoryError::Storage(e.to_string()))?;
+        }
+
         // Use UPSERT to make registration idempotent. The row's own id is
         // bound when it has one, so an update takes no id from the sequence.
         let _result = sqlx::query(UPSERT_MODEL)
@@ -303,7 +334,7 @@ impl ModelRepository for SqliteModelRepository {
             .bind(model.image_family.map(ImageFamily::as_str))
             .bind(tool_bit)
             .bind(tool_bit)
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await
             .map_err(|e| RepositoryError::Storage(e.to_string()))?;
 
@@ -312,9 +343,12 @@ impl ModelRepository for SqliteModelRepository {
             "SELECT {MODEL_SELECT_COLUMNS} FROM models WHERE model_key = ? LIMIT 1"
         ))
         .bind(&model_key)
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *tx)
         .await
         .map_err(|e| RepositoryError::Storage(e.to_string()))?;
+        tx.commit()
+            .await
+            .map_err(|e| RepositoryError::Storage(e.to_string()))?;
 
         let stored = row_to_model(&row)?;
         model_component_rows::insert_keeping(&self.pool, stored.id, &model.components).await?;
@@ -502,6 +536,98 @@ mod tests {
         assert_ne!(other.id, first.id);
         assert_eq!(first.model_key, "hf:owner/zeta-GGUF#Q8_0");
         assert_eq!(repo.list().await.unwrap().len(), 2);
+    }
+
+    /// `name` from `owner/zeta-GGUF` labelled `label`, its file at `path`.
+    fn downloaded_at(name: &str, label: &str, path: &str) -> NewModel {
+        let mut model = downloaded(name, label);
+        model.file_path = PathBuf::from(path);
+        model
+    }
+
+    /// A model whose label the repository changed (a second quant uploaded
+    /// cut the prefix they share) is the same model when it is downloaded
+    /// again: one row, with its id and name, and the new label and key.
+    #[tokio::test]
+    async fn a_model_registered_again_under_a_new_label_keeps_its_row() {
+        let repo = repo().await;
+        let path = "/models/owner_zeta-GGUF/zeta-Q8_0.gguf";
+
+        let first = repo
+            .insert(&downloaded_at("Zeta", "zeta-Q8_0", path))
+            .await
+            .unwrap();
+        let again = repo
+            .insert(&downloaded_at("Zeta again", "Q8_0", path))
+            .await
+            .unwrap();
+
+        assert_eq!(again.id, first.id);
+        assert_eq!(again.name, "Zeta");
+        assert_eq!(again.variant_label.as_deref(), Some("Q8_0"));
+        assert_eq!(again.model_key, "hf:owner/zeta-GGUF#Q8_0");
+        assert_eq!(repo.list().await.unwrap().len(), 1);
+    }
+
+    /// Two variants of one repository whose files share a name in two
+    /// folders are two models, at two paths.
+    #[tokio::test]
+    async fn two_variants_with_one_file_name_in_two_folders_are_two_rows() {
+        let repo = repo().await;
+
+        let a = repo
+            .insert(&downloaded_at(
+                "Zeta",
+                "a",
+                "/models/owner_zeta-GGUF/a/zeta.gguf",
+            ))
+            .await
+            .unwrap();
+        let b = repo
+            .insert(&downloaded_at(
+                "Zeta",
+                "b",
+                "/models/owner_zeta-GGUF/b/zeta.gguf",
+            ))
+            .await
+            .unwrap();
+
+        assert_ne!(a.id, b.id);
+        assert_eq!(
+            [a.variant_label.as_deref(), b.variant_label.as_deref()],
+            [Some("a"), Some("b")]
+        );
+        assert_eq!(repo.list().await.unwrap().len(), 2);
+    }
+
+    /// A registration under a label another row already holds moves no row:
+    /// it lands on the row that holds it.
+    #[tokio::test]
+    async fn a_label_another_row_holds_moves_nothing() {
+        let repo = repo().await;
+        let path = "/models/owner_zeta-GGUF/zeta-Q8_0.gguf";
+        let at_path = repo
+            .insert(&downloaded_at("Here", "old", path))
+            .await
+            .unwrap();
+        let holder = repo
+            .insert(&downloaded_at(
+                "Holder",
+                "Q8_0",
+                "/models/owner_zeta-GGUF/other.gguf",
+            ))
+            .await
+            .unwrap();
+
+        let landed = repo
+            .insert(&downloaded_at("Here", "Q8_0", path))
+            .await
+            .unwrap();
+
+        assert_eq!(landed.id, holder.id);
+        let kept = repo.get_by_id(at_path.id).await.unwrap();
+        assert_eq!(kept.variant_label.as_deref(), Some("old"));
+        assert_eq!(kept.model_key, "hf:owner/zeta-GGUF#old");
     }
 
     /// A row with a repository and no label, or an empty one, is refused by
