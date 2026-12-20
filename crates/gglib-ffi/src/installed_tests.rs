@@ -261,6 +261,28 @@ fn removing_a_model_keeps_a_file_another_model_names() {
     );
 }
 
+/// Another model uses the file under another name, which a hard link stands
+/// for: it stays. The copy an update set aside of a deleted file goes too.
+#[test]
+fn removing_a_model_keeps_a_file_another_model_has_by_another_name() {
+    let root = TempDir::new().unwrap();
+    let library = library_over(recorded_hub(), &root);
+    let folder = models_dir(&root).join("o_r");
+    let projector = file(&folder.join("mmproj-F16.gguf"), 512);
+    let same = folder.join("other-name.gguf");
+    std::fs::hard_link(&projector, &same).unwrap();
+    let q4 = file(&folder.join("X.Q4_K_M.gguf"), 1024);
+    let copy = file(&folder.join("X.Q4_K_M.gguf.replaced"), 1000);
+    let q8 = file(&folder.join("X.Q8_0.gguf"), 2048);
+    let first = store(&library, &q4, Some(&projector), &[]);
+    store(&library, &q8, Some(&same), &[]);
+
+    wait(Arc::clone(&library).remove(first)).unwrap();
+
+    assert!(!q4.exists() && !copy.exists());
+    assert!(projector.exists() && same.exists() && q8.exists());
+}
+
 #[test]
 fn removing_a_model_the_library_does_not_hold_is_not_found() {
     let root = TempDir::new().unwrap();
