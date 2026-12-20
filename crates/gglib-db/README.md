@@ -141,12 +141,19 @@ there binds the row's own id, so an update takes no id from the sequence
 either.
 
 **A model's key is what it is.** A model downloaded from the Hub is keyed
-`hf:<repo>#<label>`, its repository and the label of its variant there, and the
-schema refuses a row with a repository and no label; any other model is keyed
-by its path. A label is derived from the repository's whole file set, so it can
-change under a model: a registration from the same repository at the same file
-that finds no row at its key moves that model's row to the new label and key,
-so the model stays one row. A split model's row holds its first shard, and `find_by_path`
+`hf:<repo>#<variant>`, its repository and the path of its first file there less
+`.gguf` and the shard's index, with the shard total kept: `X.gguf` and a split
+`X` in one repository are two models. The label a repository gives the variant
+is stored and is not in the key, because it is cut from every name in the
+repository and changes when they do. The schema refuses a row with a repository
+and no label. Any other model is keyed by its path.
+
+**One write registers a model.** `SqliteModelRepository::store` writes the row,
+its links, its file records and other models' records of the same files in one
+transaction. It goes into the row named, or the one with its key, or a new one,
+and says beside each column what it keeps of a row that is there.
+
+A split model's row holds its first shard, and `find_by_path`
 finds a later shard as that model from the first shard's name.
 
 **A model's columns are read by their form.** The ones whose form never varies
@@ -196,12 +203,13 @@ mod tests {
 
 | Repository | Tests |
 |---|---|
-| `SqliteModelRepository` | insert/list, get_by_id, get_by_name, update, delete, not-found errors, upsert dedup, an upsert takes no id, the key of a Hub model, a Hub row without a label refused, a later shard found as its model, strict and lenient reads |
+| `SqliteModelRepository` | insert/list, get_by_id, get_by_name, update, delete, not-found errors, upsert dedup, an upsert takes no id, the key of a Hub model, a registration into a named row, one whose files another row holds and one whose row is gone refused, a Hub row without a label refused, a later shard found as its model, strict and lenient reads |
 | `SqliteChatHistoryRepository` | create/list conversations, get by id, count, update title, delete, messages round-trip, update/delete messages |
 | `SqliteMcpRepository` | insert/get/list/update/delete servers, a failed insert or update leaving nothing partial, a row written by SQL read back, a database holding two servers of one name |
 | `SqliteSettingsRepository` | load empty, save and load, clear individual fields |
 | `SqliteBenchmarkRepository` | `applied_json` through both read paths, an agentic run's type and report round-trip |
 | `SqliteAttachmentStore` | an image's facts and bytes read back, one id stored twice is one row, storing again moves its last-stored time, an unknown id, a store failure, ids found by their start |
-| `ModelFilesRepository` | a model's records written and read back in file order, written again in place of the old, another model's record of the same file given its size and SHA-256, a write that fails writing nothing, database failures as storage errors |
+| `model_file_rows` | a model's records written with its row and read back in file order, written again in place of the old, a component the model does not link given none, another model's record of the same file given its size and SHA-256, a record that fails taking the whole write with it |
+| `ModelFilesRepository` | a database failure is a storage error in its words |
 | `SqliteLoopGuardTripLog` | summary over both tables — a scanned day with no trips, and a trip whose scan was lost — detectors and models apart, the window, a second flush adding to a day, pruning by age and by cap, no text in any column |
 

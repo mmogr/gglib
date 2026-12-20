@@ -85,9 +85,8 @@ This crate is in the **Adapter Layer** — it wires together all infrastructure 
 | `model search <query>` | Search `HuggingFace` Hub for models; `--images` for image models |
 | `model browse [category] [--size S] [--images]` | Browse popular GGUF models on the `HuggingFace` Hub |
 | `model check-updates <id\|name>`, `model check-updates --all` | Check whether a downloaded model's files changed on the Hub: changed, added or gone |
-| `model upgrade <id\|name> [--yes]` | Download the files that differ and update the model's row |
+| `model upgrade <id\|name> [--yes]` | Bring a model's files to what its repository holds now: changed there, damaged or missing here |
 | `model verify <id\|name>` | Verify model integrity via SHA256 hash comparison |
-| `model repair <id\|name>` | Re-download corrupt shards for a model |
 | `serve <id\|name>` | Start llama-server for a model (respects per-model `server_defaults` from DB, overridable with `--context-size`); for an image model, pin the proxy to it and load it once through stable-diffusion.cpp's `sd-server`, refusing the chat-only flags (`--context-size`, `--mlock`, `--jinja`, MTP, sampling, a profile) by name |
 | `chat <id\|name>` | Chat with a model interactively: the daemon runs each turn, through the endpoint, as it runs the chat page's, and the flags named are saved with the chat |
 | `chat --continue <N>` | Resume a previous conversation by ID, on the machine it ran on; refused while the daemon is still replying to it, for the web page or a paired device |

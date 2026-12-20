@@ -39,14 +39,14 @@ TESTS ────────────────────────�
 DEPENDS ON ───────────────────────────────────────────────────────────────────
   axum               → app-services, bootstrap, db, mcp, proxy, runtime, core,
                        broadcast, build-info
-  cli                → axum, app-services, bootstrap, db, download, mcp, proxy,
-                       runtime, core, build-info
+  cli                → axum, app-services, bootstrap, db, mcp, proxy, runtime,
+                       core, build-info
   ffi                → bootstrap, engine-llama, mcp, proxy, core
   src-tauri          → axum, app-services, proxy, core, build-info
   app-services       → download, mcp, proxy, runtime, agent, core
   bootstrap          → db, download, gguf, hf, core
   db                 → core
-  download           → hf, core
+  download           → core
   engine-llama       → gguf, core
   gguf               → core
   hf                 → core
@@ -92,7 +92,7 @@ DEPENDS ON ───────────────────────
 **Module Descriptions:**
 - **`domain/`** — Pure domain types: `Model`, `ModelFile`, `McpServer`, `Conversation`; agent loop primitives: `AgentConfig`, `AgentMessage`, `AgentEvent`, `ToolDefinition`, `ToolCall`, `ToolResult`; and server configuration: `ServerConfig` (per-model launch defaults with `context_length`, used in the 5-level fallback chain: runtime request → model `server_defaults` → global settings → fitted to hardware → hardcoded `DEFAULT_CONTEXT_SIZE`)
 - **`ports/`** — Trait definitions (repository ports, HF client port, event emitter, `AgentLoopPort` / `ToolExecutorPort` / `AgentError` for the backend agentic loop)
-- **`services/`** — Application use cases and business logic orchestration (model management, chat history, image attachments, settings, model verification & repair, and `CatalogPortImpl`, the model catalog port over a `ModelRepository`)
+- **`services/`** — Application use cases and business logic orchestration (model management, chat history, image attachments, settings, model verification and the update check, which of a model's files may be deleted, and `CatalogPortImpl`, the model catalog port over a `ModelRepository`)
 - **`events/`** — Strongly-typed application events for UI/adapter notification
 - **`paths/`** — Path configuration and platform-specific directory handling
 - **`download/`** — Download-related DTOs and progress tracking types

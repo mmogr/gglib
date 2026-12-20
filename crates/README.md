@@ -29,14 +29,14 @@ TESTS ────────────────────────�
 DEPENDS ON ───────────────────────────────────────────────────────────────────
   axum               → app-services, bootstrap, db, mcp, proxy, runtime, core,
                        broadcast, build-info
-  cli                → axum, app-services, bootstrap, db, download, mcp, proxy,
-                       runtime, core, build-info
+  cli                → axum, app-services, bootstrap, db, mcp, proxy, runtime,
+                       core, build-info
   ffi                → bootstrap, engine-llama, mcp, proxy, core
   src-tauri          → axum, app-services, proxy, core, build-info
   app-services       → download, mcp, proxy, runtime, agent, core
   bootstrap          → db, download, gguf, hf, core
   db                 → core
-  download           → hf, core
+  download           → core
   engine-llama       → gguf, core
   gguf               → core
   hf                 → core

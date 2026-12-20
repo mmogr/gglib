@@ -17,7 +17,7 @@ This module handles all download-related commands that interact with `HuggingFac
 │                                                                  │
 │  model download → exec.rs ──► daemon queue ──► remote.rs         │
 │                   └ companions.rs: an image model's companions   │
-│  model repair ──► daemon repairs and queues ──► remote.rs        │
+│  model upgrade → update_model.rs ──► daemon queue ──► remote.rs  │
 │  gglib up ──► DownloadManagerPort ──► interactive.rs             │
 │                                          ↕  [a]/[q] hotkeys      │
 │        both read a QueueSnapshot every 250 ms, and hand it to    │
@@ -26,7 +26,6 @@ This module handles all download-related commands that interact with `HuggingFac
 │                    MonitorState::step   the one rule for that    │
 │        board.rs    DownloadBoard::sync  one line per download    │
 │                                                                  │
-│  model upgrade → update_model.rs ──► board.rs SoloBoard, its row │
 │                          ↓                                       │
 │        crate::console::CliConsole                                │
 │        (indicatif MultiProgress, stderr, footer-pinned hint,     │
@@ -38,12 +37,9 @@ This module handles all download-related commands that interact with `HuggingFac
 **Key Flow:**
 1. `gglib model download <repo>`: `exec.rs` queues the download on the gglib
    daemon, which answers with the download's ID, and `remote.rs` polls the
-   daemon's queue for that ID. `gglib model repair <model>` has the daemon
-   delete the model's unhealthy files and queue their download, and
-   `remote.rs` follows the ID the daemon answers in the same way; when that
-   download does not complete, the command's error goes on to name the files
-   still missing from the model's folder and the command that fetches them.
-   Before it queues, `companions.rs` reads the repository's listing as the
+   daemon's queue for that ID. `gglib model upgrade <model>` has the daemon
+   queue the model's update, and `remote.rs` follows the ID the daemon answers
+   in the same way. Before a download is queued, `companions.rs` reads the repository's listing as the
    web page's preview does (`DownloadOps::get_model_quantizations`) and, for
    an image model, prints its family, each companion with its size, those
    already here and the bytes to fetch. `gglib up` queues on this
@@ -107,14 +103,6 @@ This module handles all download-related commands that interact with `HuggingFac
    log line emitted while bars are live is routed through
    `MultiProgress::println` instead of a raw write, so it can't desync the
    bars' redraw bookkeeping and strand old frames in scrollback.
-10. `gglib model upgrade` is the one download that goes through no queue:
-    `ModelOps::apply_upgrade` fetches the files in this process. There is no
-    snapshot to read, so it hands over the download's row, made by the row
-    builder the queue uses, and `update_model.rs` draws it with `SoloBoard`
-    (`board.rs`), which shows it on a `DownloadBoard` as the queue's running
-    download. The line is the one a queued download of the same files would
-    have, on a terminal and piped alike.
-
 ## Commands
 
 ### `search`
@@ -226,7 +214,7 @@ gglib model check-updates 1
 ```
 
 ### `upgrade`
-Download again the files of a model that changed on `HuggingFace` Hub.
+Bring a model's files to what its repository holds now.
 
 **Module:** `update_model.rs`
 
@@ -236,11 +224,10 @@ Download again the files of a model that changed on `HuggingFace` Hub.
 **Flow:**
 1. Refuse a model that is being served under this data root
    (`ModelOps::refuse_if_served`)
-2. Check for updates (`ModelOps::check_update`); a model up to date ends here
-3. Print the check's line and each file that differs, and ask
-4. Download the variant, drawn as one line on the download board; a file
-   on disk is replaced once its new copy is in
-5. Rewrite the model's row and its file records
+2. Print the update check's line (`ModelOps::check_update`) and, when files
+   differ, each of them, and ask
+3. Have the daemon queue the update (`POST /api/models/{id}/upgrade`), which
+   checks every file on disk too, and watch it to its end (`remote.rs`)
 
 **Example:**
 ```bash
@@ -251,9 +238,8 @@ gglib model upgrade 1 --yes
 ## Architecture Details
 
 ### Download Execution
-`model download` and `gglib up` queue on a download manager, the daemon's or
-this process's own, and draw its snapshots. `model upgrade` fetches with
-`gglib_download::cli_exec::update_model` and draws the row that hands over.
+`model download`, `model upgrade` and `gglib up` queue on a download manager,
+the daemon's or, for `gglib up`, this process's own, and draw its snapshots.
 Every model download's line on the terminal is drawn by `board.rs`.
 
 ### Database Integration
@@ -275,7 +261,6 @@ Handlers convert download errors to user-friendly messages:
 
 ## Dependencies
 
-- **gglib-download** - Core download functionality via `cli_exec`
 - **gglib-app-services** - The Hub search (`search_hf_models`) and the upgrade (`ModelOps`), over the one Hub client `gglib-bootstrap` builds
 - **gglib-db** - Model database operations
 - **gglib-gguf** - GGUF metadata parsing
@@ -314,7 +299,7 @@ async fn test_download_with_db_registration() {
 
 ## Design Notes
 
-1. **Thin Handlers** - Delegate heavy lifting to `cli_exec` module
+1. **Thin Handlers** - The download manager does the work; a handler asks and draws
 2. **Auto-Registration** - Models registered by default for better UX
 3. **Progress Feedback** - All operations show progress indicators
 4. **Idempotent Updates** - Safe to re-run update commands

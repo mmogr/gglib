@@ -14,6 +14,8 @@ listing in one query; a registration adds them without overwriting a role
 already linked; an update replaces the set in the transaction that updates
 the row, and drops the `model_files` row of any link it removes or points
 elsewhere (the registrar's record of a companion, by its absolute path).
+A registration writes the model's `model_files` rows in that same
+transaction (`model_file_rows`); `ModelFilesRepository` reads them.
 
 `SqliteChatHistoryRepository` changes a conversation's settings key by key
 (`conversation_rows`), with `json_set` and `json_remove` on the stored text,

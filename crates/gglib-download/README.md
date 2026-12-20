@@ -14,7 +14,7 @@ set up.
 
 ## Architecture
 
-This crate is in the **Infrastructure Layer** — it orchestrates downloads using `gglib-hf` for file resolution.
+This crate is in the **Infrastructure Layer** — it orchestrates downloads, asking the Hub through `gglib-core`'s `HfClientPort`.
 
 ## Internal Structure
 
@@ -29,22 +29,21 @@ This crate is in the **Infrastructure Layer** — it orchestrates downloads usin
 │  │  & state    │     │  & facade   │     │  backends   │                            │
 │  └─────────────┘     └─────────────┘     └─────────────┘                            │
 │                                                                                     │
-│  ┌─────────────┐     ┌─────────────┐                                                │
-│  │  resolver/  │     │  cli_exec/  │                                                │
-│  │ Files and   │     │ Listing and │                                                │
-│  │ shard logic │     │ upgrade     │                                                │
-│  └─────────────┘     └─────────────┘                                                │
+│  ┌─────────────┐                                                                    │
+│  │  resolver/  │                                                                    │
+│  │ Files and   │                                                                    │
+│  │ shard logic │                                                                    │
+│  └─────────────┘                                                                    │
 │                                                                                     │
 └─────────────────────────────────────────────────────────────────────────────────────┘
                                           │
                               depends on  │
-                      ┌───────────────────┴───────────────────┐
-                      ▼                                       ▼
-          ┌───────────────────┐                   ┌───────────────────┐
-          │    gglib-core     │                   │     gglib-hf      │
-          │  (download types, │                   │ (DefaultHfClient) │
-          │   HfClientPort)   │                   │                   │
-          └───────────────────┘                   └───────────────────┘
+                                          ▼
+                                ┌───────────────────┐
+                                │    gglib-core     │
+                                │  (download types, │
+                                │   HfClientPort)   │
+                                └───────────────────┘
 ```
 
 **Module Descriptions:**
@@ -55,22 +54,29 @@ This crate is in the **Infrastructure Layer** — it orchestrates downloads usin
   reads take seconds
 - **`queue/`** — The queue's state: what waits, in what order, and how the
   latest downloads ended
-- **`resolver/`** — Which files a quantization is, and whether its weights
-  are sharded
+- **`resolver/`** — Which files a first download brings, and which an update
+  of a model does
 - **`executor/`** — The download transport: `native.rs` (`reqwest`) and the
   ranges it fetches a large file as
-- **`cli_exec/`** — What `gglib model` runs off the queue: the quantization
-  listing and the upgrade's download
 - **`manager/`** — High-level download manager facade
-- **`solo.rs`** — One download fetched without the queue (`model upgrade`),
-  as the row the queue would show for it
 
 ## Features
 
 - **Queued Downloads** — One download runs at a time and the rest wait in the
-  order they were queued. A waiting one can be moved or taken off. There is
-  one way to queue (`queue_smart`), and it starts the runner, so a download
-  queued by a repair is fetched like one a user asked for.
+  order they were queued. A waiting one can be moved or taken off. Queueing
+  starts the runner, whether a repository is asked for (`queue_smart`) or a
+  model's update (`queue_upgrade`).
+- **One Way to Update** — A download of a variant the library has, and
+  `gglib model upgrade`, are the same operation (`manager/update.rs`): the
+  model is found by its files, fetched into its own folder and registered in
+  its own row. What matches is kept, whatever changed, is damaged or is
+  missing is fetched, and what the new version has no more is deleted, unless
+  a model uses it (`manager/landing.rs`). It is refused before a fetch when
+  the disk has no room for what is still to come (`manager/room.rs`).
+- **All Files or None** — Every file is staged beside its destination and
+  verified before any is put in place. Then the old files are set aside, the
+  new ones renamed in and the model registered, and a failure at any of those
+  puts every old file back (`manager/swap.rs`).
 - **One Row per Download** — The queue is served as one `QueueSnapshot`, on
   the REST route and the event stream alike: the running download, the waiting
   ones, and how the latest ended. A download is one row however many files it
@@ -94,14 +100,6 @@ This crate is in the **Infrastructure Layer** — it orchestrates downloads usin
   here, because using them made the CLI and the GUI report different numbers
   for the same transfer. Both are `Option` on the wire and omitted when
   unknown — an absent rate is not a zero rate.
-- **One Row Off the Queue Too** — `gglib model upgrade` fetches its files
-  without the queue (`solo.rs`), and is one row all the same. The row is put
-  together where the queue's running row is (`queue::running_row`), from
-  files placed by the function that places a queued group's and a meter of
-  the kind a queued download has, so its bytes carry on from one file to
-  the next. The row is handed to the caller's `RowCallback` four times a
-  second while a file is fetched and as each file lands. This crate draws
-  nothing on a terminal and does not depend on `indicatif`.
 - **Automatic Model Registration** — Downloads are automatically registered in the database with parsed GGUF metadata.
   A weights file the GGUF reader refuses is registered all the same, without that
   metadata, and the download's completion message names the file and gives the
@@ -116,11 +114,12 @@ This crate is in the **Infrastructure Layer** — it orchestrates downloads usin
 - **Files Already on Disk** — A file at a download's destination is hashed in
   the worker, with `checking the … already on disk…` on its row. One that
   hashes to the listed SHA-256 is kept, and nothing is asked of the Hub for
-  it. One of other bytes is fetched to a part beside it and renamed over it
-  once verified: it is never absent meanwhile, so the disk needs room for
-  both. A file a model being served uses is not replaced: the manager asks
-  before the fetch and again before the rename (`ServedFilesPort`), and a
-  refusal at the rename keeps the verified part for the next try.
+  it. One of other bytes stays until its successor is put in place, so the
+  disk needs room for both. An image model's component is kept while it is as
+  the model's record has it, whatever its repository holds now. A file a model
+  being served uses is neither replaced nor deleted: the manager asks before
+  the fetch and again before anything is put in place (`ServedFilesPort`), and
+  a refusal then keeps the verified parts for the next try.
 - **Resume Support** — A native transfer cut off part-way leaves its part,
   `<file>.<first 16 hex digits of its SHA-256>.part`, and the next download
   of the same bytes asks only for what is missing, at any commit; every
@@ -141,9 +140,9 @@ This crate is in the **Infrastructure Layer** — it orchestrates downloads usin
   largest file whose header says it is a projector, whichever variant is
   downloaded (`download_group`), with its SHA-256. At completion the projector
   is handed to the registrar apart from the weights, and the model is linked
-  to it when the file's header says it is a projector; a model the library
-  already holds with a link keeps that link. A projector is never counted as
-  a shard.
+  to it when the file's header says it is a projector. A model keeps a link it
+  has, unless that is to a projector an earlier download brought and this one
+  brought its successor. A projector is never counted as a shard.
 - **Image Companions** — An image model's download reads the first 1 MiB of
   its weights before anything is fetched; when the tensor names there are a
   family's, the family's companions (a VAE, text encoders) join the group
@@ -151,12 +150,12 @@ This crate is in the **Infrastructure Layer** — it orchestrates downloads usin
   into that repository's folder, so the download's total covers them and a
   second model of the family finds them on disk. At completion they are
   handed to the registrar apart and linked by the check a hand-made link
-  passes. A companion is never counted as a shard, and a repair never deletes
+  passes. A companion is never counted as a shard, and an update never deletes
   one.
 - **Native Downloads** — Every file is fetched with Rust `reqwest`: a resumable
   ranged GET whose bytes are hashed and checked against the SHA-256 the
-  download was resolved with, written to the part and renamed into place
-  only once it checks out. An `X-Linked-Etag` naming other bytes refuses the
+  download was resolved with, written to the part, which is whole only once
+  it checks out. An `X-Linked-Etag` naming other bytes refuses the
   transfer before a byte is taken. Needs nothing installed. The
   daemon and the CLI fetch a large file as 16 ranges at once, handed to the
   writer in order (`executor/ranges.rs`); the phone fetches over one
@@ -206,7 +205,7 @@ let snapshot = manager.get_queue_snapshot().await?;
 ## Design Decisions
 
 1. **Async Queue** — Downloads run in background with status polling/events
-2. **HF Client Injection** — The manager takes `gglib-core`'s `HfClientPort`, so tests hand it a fake Hub (`test_hub.rs`); `gglib-hf` is named directly only in `cli_exec/`
+2. **HF Client Injection** — The manager takes `gglib-core`'s `HfClientPort`, so tests hand it a fake Hub (`test_hub.rs`)
 3. **Native Only** — Rust HTTP needs nothing installed, so a first download has no prerequisite
 4. **Event-Driven** — Progress updates via `AppEventEmitter` for UI decoupling
 5. **Automatic Registration** — `ModelRegistrarPort` injected for seamless database integration on download completion
