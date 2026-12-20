@@ -76,8 +76,9 @@ pub fn uses_file(model: &Model, records: &[ModelFile], path: &Path) -> bool {
 /// spelling of its name, and resolving a path may keep the spelling asked
 /// for. Two hard links are one file too.
 ///
-/// A path with no file there is the same only as one of the same name, ASCII
-/// case ignored. `None` when a file is there and what it is cannot be read.
+/// A path with a file and one with none are two files. Two paths with none
+/// are one when their names are, ASCII case ignored, which a disk may do
+/// once there is a file. `None` when what is at either cannot be read.
 #[must_use]
 pub fn same_file(one: &Path, other: &Path) -> Option<bool> {
     let (one_at, other_at) = (place(one), place(other));
@@ -86,7 +87,9 @@ pub fn same_file(one: &Path, other: &Path) -> Option<bool> {
     }
     match (opened(one), opened(other)) {
         (Ok(Some(one)), Ok(Some(other))) => Some(one == other),
-        (Ok(None), _) | (_, Ok(None)) => Some(
+        // A disk that ignores case would have opened both.
+        (Ok(Some(_)), Ok(None)) | (Ok(None), Ok(Some(_))) => Some(false),
+        (Ok(None), Ok(None)) => Some(
             one_at
                 .as_os_str()
                 .eq_ignore_ascii_case(other_at.as_os_str()),

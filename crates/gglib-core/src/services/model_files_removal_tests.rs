@@ -180,6 +180,18 @@ fn a_file_in_use_under_another_name_is_in_use() {
     assert!(!InUse::of(&[dir.path().join("Other.gguf")], &[]).has(&second));
 }
 
+/// The new spelling of a file's name is not there yet. Where the disk ignores
+/// case it opens the old file, which is then in use; on any other disk the old
+/// file is one of its own, and is not.
+#[test]
+fn a_name_not_there_yet_is_the_old_file_only_where_the_disk_says_so() {
+    let dir = folder(&["Zeta.gguf"]);
+    let (old, new) = (dir.path().join("Zeta.gguf"), dir.path().join("zeta.gguf"));
+    let one_file = new.exists();
+
+    assert_eq!(InUse::of(&[new], &[]).has(&old), one_file);
+}
+
 /// What a file is cannot be read, so it may be the one in use.
 // Unix-only: a file nobody may open is made by its mode.
 #[cfg(unix)]

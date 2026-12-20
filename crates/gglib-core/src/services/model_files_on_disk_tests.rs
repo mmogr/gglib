@@ -79,3 +79,16 @@ fn a_model_uses_its_shards_projector_links_and_records_each_once() {
         ]
     );
 }
+
+/// Two names with no file are one when they differ by case alone, which a
+/// disk may ignore once there is a file; a file and a name with none are two.
+#[test]
+fn names_with_no_file_are_compared_ignoring_case() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = |name: &str| dir.path().join(name);
+    std::fs::write(path("there.gguf"), b"x").unwrap();
+
+    assert_eq!(same_file(&path("a.gguf"), &path("A.gguf")), Some(true));
+    assert_eq!(same_file(&path("a.gguf"), &path("b.gguf")), Some(false));
+    assert_eq!(same_file(&path("there.gguf"), &path("a.gguf")), Some(false));
+}

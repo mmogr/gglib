@@ -352,6 +352,29 @@ async fn a_rename_by_case_alone_keeps_the_model_and_its_records() {
     }
 }
 
+/// The file renamed by case alone is being served. Where the disk ignores
+/// case its name is the new file's, which has its bytes, so nothing is
+/// replaced or deleted and the update goes on. On any other disk the old file
+/// would be deleted, so the update is refused before it fetches.
+#[tokio::test]
+async fn a_served_file_renamed_by_case_alone_is_never_deleted() {
+    let disk = downloaded(&[("Zeta-Q8_0.gguf", "weights")], "Zeta-Q8_0").await;
+    let machine = Machine::new(&disk, &[("zeta-Q8_0.gguf", "weights")]).await;
+    let served = canonical_model_path(&disk.path("Zeta-Q8_0.gguf")).unwrap();
+    machine.serving("Zeta", served);
+
+    let ended = machine.upgrade(1).await;
+
+    if ignores_case(&disk) {
+        assert_eq!(completed(ended), NOTHING);
+    } else {
+        let said = failed(ended);
+        assert!(said.starts_with("Zeta-Q8_0.gguf is used by"), "{said}");
+    }
+    assert_eq!(machine.fetched(), Vec::<String>::new());
+    assert_eq!(disk.read("Zeta-Q8_0.gguf").as_deref(), Some("weights"));
+}
+
 /// A process killed in the middle of a swap left the old copy of a file,
 /// and the repository has no such file by the next update: the file and its
 /// copy both go.
