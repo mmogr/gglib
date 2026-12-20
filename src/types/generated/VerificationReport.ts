@@ -20,7 +20,7 @@ overall_health: OverallHealth,
 shards: Array<ShardHealthReport>, 
 /**
  * How many files are corrupt or missing, as a person reads it
- * ([`damaged_line`](super::damaged_line)): `2 files damaged`. `None`
+ * ([`damaged_line`]): `2 files damaged`. `None`
  * when none is.
  */
 damage: string | null, 

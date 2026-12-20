@@ -77,6 +77,17 @@ pub enum HttpError {
         message: String,
     },
 
+    /// Hugging Face answers the repository only to a token that may read it
+    /// (403, type [`HUB_TOKEN_REQUIRED`]). Never a 401, which a caller reads
+    /// as its own key refused.
+    #[error("{0}")]
+    HubTokenRequired(String),
+
+    /// The disk has no room for what was to be written (507, type
+    /// [`NO_SPACE`]).
+    #[error("{0}")]
+    NoSpace(String),
+
     /// Internal server error.
     #[error("Internal error: {0}")]
     Internal(String),
@@ -159,6 +170,18 @@ impl IntoResponse for HttpError {
                     "bucket": bucket.name(),
                     "retry_after_secs": retry_after,
                 })),
+            ),
+            Self::HubTokenRequired(msg) => (
+                StatusCode::FORBIDDEN,
+                msg.clone(),
+                Some(HUB_TOKEN_REQUIRED.to_owned()),
+                None,
+            ),
+            Self::NoSpace(msg) => (
+                StatusCode::INSUFFICIENT_STORAGE,
+                msg.clone(),
+                Some(NO_SPACE.to_owned()),
+                None,
             ),
             Self::EndpointDiffers(change) => (
                 StatusCode::CONFLICT,
@@ -253,16 +276,8 @@ impl From<GuiError> for HttpError {
                 retry_after,
                 message,
             },
-            GuiError::TokenRequired(message) => Self::Coded {
-                status: StatusCode::FORBIDDEN,
-                code: HUB_TOKEN_REQUIRED,
-                message,
-            },
-            GuiError::NoSpace(message) => Self::Coded {
-                status: StatusCode::INSUFFICIENT_STORAGE,
-                code: NO_SPACE,
-                message,
-            },
+            GuiError::TokenRequired(msg) => Self::HubTokenRequired(msg),
+            GuiError::NoSpace(msg) => Self::NoSpace(msg),
             GuiError::Internal(msg) => Self::Internal(msg),
         }
     }
