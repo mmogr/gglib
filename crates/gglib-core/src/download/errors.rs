@@ -55,6 +55,20 @@ pub enum DownloadError {
         status_code: Option<u16>,
     },
 
+    /// Hugging Face answered, and not with what gglib can read.
+    #[error("{message}")]
+    HubUnreadable {
+        /// What was wrong with the answer.
+        message: String,
+    },
+
+    /// What was asked for could not name anything to download.
+    #[error("{message}")]
+    InvalidRequest {
+        /// What was wrong with it.
+        message: String,
+    },
+
     /// Model or file not found on the remote server.
     #[error("Not found: {message}")]
     NotFound {

@@ -14,6 +14,8 @@ pub enum ErrorClass {
     /// What was asked for is not there: a repository, a variant, a file, or
     /// a download in the queue.
     NotFound,
+    /// What was asked for could not be anything: the caller's to correct.
+    Invalid,
     /// Hugging Face wants a token that may read the repository.
     TokenRequired,
     /// Hugging Face's rate limit refused a request, or would have.
@@ -34,6 +36,7 @@ impl DownloadError {
     pub fn class(&self) -> ErrorClass {
         match self {
             Self::NotFound { .. } | Self::NotInQueue { .. } => ErrorClass::NotFound,
+            Self::InvalidRequest { .. } => ErrorClass::Invalid,
             Self::TokenRequired { .. } => ErrorClass::TokenRequired,
             Self::HubLimited { .. }
             | Self::Network {
@@ -46,7 +49,9 @@ impl DownloadError {
             | Self::Cancelled => ErrorClass::Conflict,
             Self::NoSpace { .. } => ErrorClass::NoSpace,
             Self::Io { message, .. } if names_no_space(message) => ErrorClass::NoSpace,
-            Self::Network { .. } | Self::Interrupted { .. } => ErrorClass::Network,
+            Self::Network { .. } | Self::HubUnreadable { .. } | Self::Interrupted { .. } => {
+                ErrorClass::Network
+            }
             Self::Io { .. }
             | Self::ResolutionFailed { .. }
             | Self::IntegrityFailed { .. }
@@ -74,6 +79,7 @@ impl HfPortError {
             Self::ModelNotFound { .. }
             | Self::QuantizationNotFound { .. }
             | Self::FileNotFound { .. } => ErrorClass::NotFound,
+            Self::InvalidModelId { .. } => ErrorClass::Invalid,
             Self::AuthRequired { .. } => ErrorClass::TokenRequired,
             Self::RateLimited { .. } => ErrorClass::RateLimited,
             Self::Network { .. } | Self::InvalidResponse { .. } => ErrorClass::Network,
@@ -108,7 +114,12 @@ impl From<HfPortError> for DownloadError {
             | HfPortError::QuantizationNotFound { .. }
             | HfPortError::FileNotFound { .. } => Self::not_found(error.to_string()),
             HfPortError::Network { message } => Self::network(message),
-            HfPortError::InvalidResponse { .. } => Self::network(error.to_string()),
+            HfPortError::InvalidModelId { .. } => Self::InvalidRequest {
+                message: error.to_string(),
+            },
+            HfPortError::InvalidResponse { .. } => Self::HubUnreadable {
+                message: error.to_string(),
+            },
             HfPortError::Configuration { .. } => Self::other(error.to_string()),
         }
     }

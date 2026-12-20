@@ -194,6 +194,20 @@ fn each_class_of_a_downloads_error_is_one_answer() {
     ));
 }
 
+/// A rate limit that names no allowance and no reset is no answer a caller
+/// can time its next try by: it is unavailable for now.
+#[test]
+fn a_rate_limit_with_no_reset_is_unavailable() {
+    use gglib_core::download::DownloadError;
+
+    let limited = GuiError::from(DownloadError::network_with_status("kept limiting", 429));
+
+    assert!(
+        matches!(&limited, GuiError::Unavailable(m) if m.contains("kept limiting")),
+        "{limited:?}"
+    );
+}
+
 /// What the Hub refuses is answered by the same classes.
 #[test]
 fn the_hubs_own_errors_are_answered_by_the_same_classes() {
@@ -211,6 +225,12 @@ fn the_hubs_own_errors_are_answered_by_the_same_classes() {
             model_id: model_id()
         }),
         GuiError::TokenRequired(_)
+    ));
+    assert!(matches!(
+        GuiError::from(HfPortError::InvalidModelId {
+            model_id: "foo".to_owned()
+        }),
+        GuiError::ValidationFailed(_)
     ));
     assert!(matches!(
         GuiError::from(HfPortError::Network {

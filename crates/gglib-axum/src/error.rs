@@ -535,8 +535,8 @@ mod tests {
                 403,
                 "hub_token_required",
                 "Hugging Face does not show owner/gated: it is gated or private, or does not \
-                 exist. Set HF_TOKEN, to a token that may read it, where gglib's service is \
-                 started.",
+                 exist. Set HF_TOKEN, to a token that may read it, for the command that asks \
+                 and where gglib's service is started.",
             ),
             (
                 DownloadError::no_space(2048, 1024),
@@ -557,6 +557,23 @@ mod tests {
                 body,
                 serde_json::json!({ "error": said, "status": status, "type": code })
             );
+        }
+    }
+
+    /// A malformed repository ID is the caller's mistake, and a rate limit
+    /// with no reset is a service that is unavailable for now.
+    #[tokio::test]
+    async fn a_malformed_id_is_a_400_and_a_limit_with_no_reset_a_503() {
+        use gglib_core::download::DownloadError;
+        use gglib_core::ports::HfPortError;
+
+        let malformed = HfPortError::InvalidModelId {
+            model_id: "foo".to_owned(),
+        };
+        let limited = DownloadError::network_with_status("kept limiting", 429);
+        for (error, status) in [(malformed.into(), 400), (limited, 503)] {
+            let refused = HttpError::from(GuiError::from(error)).into_response();
+            assert_eq!(refused.status().as_u16(), status);
         }
     }
 

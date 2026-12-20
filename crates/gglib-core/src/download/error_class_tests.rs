@@ -77,6 +77,9 @@ fn a_hub_error_keeps_its_class_as_a_downloads() {
         HfPortError::InvalidResponse {
             message: "not JSON".to_owned(),
         },
+        HfPortError::InvalidModelId {
+            model_id: "foo".to_owned(),
+        },
         HfPortError::Configuration {
             message: "no host".to_owned(),
         },
@@ -87,12 +90,29 @@ fn a_hub_error_keeps_its_class_as_a_downloads() {
     }
 }
 
+/// An answer that cannot be read, and an ID that names nothing, say so: the
+/// network is not to blame for either.
+#[test]
+fn an_unreadable_answer_and_a_malformed_id_are_not_called_network_errors() {
+    let unreadable = DownloadError::from(HfPortError::InvalidResponse {
+        message: "not JSON".to_owned(),
+    });
+    let malformed = DownloadError::from(HfPortError::InvalidModelId {
+        model_id: "foo".to_owned(),
+    });
+
+    assert_eq!(unreadable.to_string(), "Invalid API response: not JSON");
+    assert_eq!(malformed.to_string(), "Invalid model ID format: foo");
+    assert_eq!(malformed.class(), ErrorClass::Invalid);
+}
+
 /// A gated repository is named, with what to do about it, and not as a
 /// network failure.
 #[test]
 fn a_gated_repository_says_where_the_token_goes() {
     let said = "Hugging Face does not show owner/model-GGUF: it is gated or private, or does not \
-                exist. Set HF_TOKEN, to a token that may read it, where gglib's service is started.";
+                exist. Set HF_TOKEN, to a token that may read it, for the command that asks and \
+                where gglib's service is started.";
     let hub = HfPortError::AuthRequired {
         model_id: REPO.to_owned(),
     };

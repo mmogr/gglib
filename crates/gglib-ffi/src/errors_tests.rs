@@ -104,6 +104,39 @@ fn a_downloads_error_is_the_case_its_class_is() {
     );
 }
 
+/// What the Hub answers while a download is resolved is the case it is when
+/// the Hub is asked directly: one that cannot be reached is the network, a
+/// label or a file that is not there is not found.
+#[test]
+fn a_hub_error_met_while_a_download_is_resolved_keeps_its_case() {
+    let down = || HfPortError::Network {
+        message: "dns error".to_owned(),
+    };
+    let no_label = || HfPortError::QuantizationNotFound {
+        model_id: REPO.to_owned(),
+        quantization: "Q4_K_M".to_owned(),
+    };
+    let malformed = || HfPortError::InvalidModelId {
+        model_id: "foo".to_owned(),
+    };
+    for (asked, resolved) in [
+        (down(), down()),
+        (no_label(), no_label()),
+        (malformed(), malformed()),
+    ] {
+        assert_eq!(
+            GglibError::from(DownloadError::from(resolved)),
+            GglibError::from(asked)
+        );
+    }
+    assert_eq!(
+        GglibError::from(malformed()),
+        GglibError::Network {
+            message: "Invalid model ID format: foo".to_owned()
+        }
+    );
+}
+
 /// A rate limit met while a download was resolved is the app's rate limit.
 #[test]
 fn a_download_refused_for_the_hubs_rate_limit_is_rate_limited() {

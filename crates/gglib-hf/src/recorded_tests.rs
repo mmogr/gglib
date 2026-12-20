@@ -198,10 +198,7 @@ async fn a_model_info_that_names_no_id_is_an_invalid_response() {
 async fn a_malformed_id_is_refused_by_every_lookup() {
     let client = HfClient::with_backend(HfConfig::default(), FakeBackend::new());
     let malformed = |refused: HfPortError| {
-        assert_eq!(
-            refused.to_string(),
-            "Invalid API response: Invalid model ID format: no-slash"
-        );
+        assert_eq!(refused.to_string(), "Invalid model ID format: no-slash");
     };
 
     malformed(

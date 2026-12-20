@@ -80,7 +80,9 @@ impl GglibError {
             ErrorClass::TokenRequired => Self::AuthRequired,
             ErrorClass::RateLimited => Self::RateLimited,
             ErrorClass::NoSpace => Self::NoSpace,
-            ErrorClass::Network => Self::Network { message: detail },
+            // An app has no case for a malformed ID, which is the Hub's to
+            // answer as far as it knows.
+            ErrorClass::Network | ErrorClass::Invalid => Self::Network { message: detail },
             ErrorClass::Conflict | ErrorClass::Internal => Self::Internal { message: said },
         }
     }

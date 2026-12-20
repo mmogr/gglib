@@ -10,12 +10,15 @@ use crate::hub_limit::{HubBucket, clock};
 /// with: which one, and where the token goes.
 ///
 /// The Hub gives the same refusal for a repository that does not exist,
-/// asked without a token, so the sentence says that too.
+/// asked without a token, so the sentence says that too. A read a command
+/// makes itself goes out with its own token, and a download with the
+/// service's, so the sentence names both places.
 #[must_use]
 pub fn token_required_sentence(repo: &str) -> String {
     format!(
         "Hugging Face does not show {repo}: it is gated or private, or does not exist. Set \
-         HF_TOKEN, to a token that may read it, where gglib's service is started."
+         HF_TOKEN, to a token that may read it, for the command that asks and where gglib's \
+         service is started."
     )
 }
 
@@ -72,6 +75,13 @@ pub enum HfPortError {
     Network {
         /// Description of the network error
         message: String,
+    },
+
+    /// What was asked for is no repository ID: the Hub was not asked.
+    #[error("Invalid model ID format: {model_id}")]
+    InvalidModelId {
+        /// What was given as one.
+        model_id: String,
     },
 
     /// Invalid response from the API.

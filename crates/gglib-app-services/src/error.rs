@@ -121,6 +121,7 @@ impl GuiError {
     fn of_class(class: ErrorClass, limit: Option<(HubBucket, Duration)>, message: String) -> Self {
         match class {
             ErrorClass::NotFound => Self::Missing(message),
+            ErrorClass::Invalid => Self::ValidationFailed(message),
             ErrorClass::TokenRequired => Self::TokenRequired(message),
             ErrorClass::RateLimited => match limit {
                 Some((bucket, retry_after)) => Self::HubLimited {
@@ -128,6 +129,8 @@ impl GuiError {
                     retry_after,
                     message,
                 },
+                // The Hub kept refusing a transfer it named no reset for, so
+                // there is no wait to tell a caller: unavailable for now.
                 None => Self::Unavailable(message),
             },
             ErrorClass::Conflict => Self::Conflict(message),
