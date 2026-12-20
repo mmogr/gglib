@@ -103,7 +103,7 @@ impl ModelOps {
     /// `gglib model upgrade`.
     ///
     /// The row is rewritten by the registrar's upgrade step
-    /// ([`ModelRegistrarPort::upgrade_model`]):
+    /// ([`ModelRegistrarPort::register_model`]):
     /// the model keeps its id and every field its owner set, a projector the
     /// download brought is linked when the model has none, and each file's
     /// `model_files` record takes its new OID.
@@ -190,7 +190,7 @@ impl ModelOps {
                 .map_err(|e| GuiError::Internal(format!("Upgrade download failed: {e}")))?;
 
             let upgraded = registrar
-                .upgrade_model(id, &result.completed())
+                .register_model(&result.completed(), Some(id))
                 .await
                 .map_err(|e| GuiError::from(e).context("Failed to update model row"))?;
             let refusals = upgraded.projector_refusal.iter();

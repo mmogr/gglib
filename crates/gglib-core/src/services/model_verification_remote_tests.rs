@@ -8,7 +8,7 @@ use chrono::Utc;
 use sha2::{Digest, Sha256};
 
 use super::*;
-use crate::domain::{Model, ModelFileRole, NewModel, NewModelFile, SameFile};
+use crate::domain::{Model, ModelFileRole, NewModel};
 use crate::ports::huggingface::fake_hub::{FakeHub, hub_file, undigested_file};
 use crate::ports::{AskedDownloads, FirstBytesParser, ModelFilesRepositoryPort};
 use crate::ports::{HfPortError, RepositoryError};
@@ -24,14 +24,6 @@ pub(crate) struct Rows(pub(crate) Vec<ModelFile>);
 
 #[async_trait]
 impl ModelFilesRepositoryPort for Rows {
-    async fn record(
-        &self,
-        _model_id: i64,
-        _files: &[NewModelFile],
-        _same_file_elsewhere: &[SameFile],
-    ) -> Result<(), RepositoryError> {
-        unimplemented!("the rows are the ones it was made with")
-    }
     async fn get_by_model_id(&self, _model_id: i64) -> Result<Vec<ModelFile>, RepositoryError> {
         Ok(self.0.clone())
     }

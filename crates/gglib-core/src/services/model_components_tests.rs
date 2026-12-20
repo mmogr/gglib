@@ -11,18 +11,16 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use async_trait::async_trait;
 use chrono::Utc;
 
 use super::super::ModelService;
 use super::super::model_projector::tests::OneModelRepo;
-use super::link_downloaded_components;
+use super::link_components;
 use crate::domain::image_family_goldens::{self, Golden, StandIn};
 use crate::domain::{ComponentRole, ImageFamily, Model, ModelComponent, NewModel};
 use crate::download::GgufFileRole;
 use crate::ports::{
-    GgufCapabilities, GgufMetadata, GgufParseError, GgufParserPort, HeadMetadata, ModelRepository,
-    RepositoryError, TensorTable,
+    GgufCapabilities, GgufMetadata, GgufParseError, GgufParserPort, HeadMetadata, TensorTable,
 };
 use crate::services::LinkError;
 
@@ -615,32 +613,21 @@ async fn the_projector_link_reads_the_header_and_never_the_tensor_table() {
 
 // ── A download's components ─────────────────────────────────────────────────
 
-/// Holds `held` as the model at every path, or no model.
-struct HeldRepo(Option<Model>);
-
-#[async_trait]
-impl ModelRepository for HeldRepo {
-    async fn list(&self) -> Result<Vec<Model>, RepositoryError> {
-        Ok(self.0.iter().cloned().collect())
-    }
-    async fn get_by_id(&self, id: i64) -> Result<Model, RepositoryError> {
-        Err(RepositoryError::NotFound(format!("id={id}")))
-    }
-    async fn get_by_name(&self, name: &str) -> Result<Model, RepositoryError> {
-        Err(RepositoryError::NotFound(format!("name={name}")))
-    }
-    async fn find_by_path(&self, _path: &Path) -> Result<Option<Model>, RepositoryError> {
-        Ok(self.0.clone())
-    }
-    async fn insert(&self, _model: &NewModel) -> Result<Model, RepositoryError> {
-        Err(RepositoryError::Storage("read-only".to_owned()))
-    }
-    async fn update(&self, _model: &Model) -> Result<(), RepositoryError> {
-        Err(RepositoryError::Storage("read-only".to_owned()))
-    }
-    async fn delete(&self, _id: i64) -> Result<(), RepositoryError> {
-        Ok(())
-    }
+/// Links `model` to the `components` a download brought, over the links
+/// `held`.
+fn link(
+    held: &[ModelComponent],
+    model: &mut NewModel,
+    components: &[(ComponentRole, PathBuf)],
+) -> Vec<String> {
+    link_components(
+        held,
+        model.image_family,
+        &model.name,
+        &mut model.components,
+        components,
+        &GoldenParser,
+    )
 }
 
 fn downloaded(dir: &Path, family: Option<ImageFamily>) -> NewModel {
@@ -664,17 +651,15 @@ async fn a_downloads_components_are_linked_and_a_refused_one_is_named() {
     let wrong = write_golden(dir.path(), Golden::QwenImage21Vae);
     let mut model = downloaded(dir.path(), Some(ImageFamily::Flux1));
 
-    let refusals = link_downloaded_components(
-        &HeldRepo(None),
+    let refusals = link(
+        &[],
         &mut model,
         &[
             (ComponentRole::ClipL, clip.clone()),
             (ComponentRole::Vae, vae.clone()),
             (ComponentRole::T5xxl, wrong.clone()),
         ],
-        &GoldenParser,
-    )
-    .await;
+    );
 
     assert_eq!(
         model.components,
@@ -718,20 +703,17 @@ async fn a_held_link_is_kept_and_the_answer_says_so() {
             path: canonical(&clip),
         },
     ];
-    let repo = HeldRepo(Some(Model::stored(1, &held)));
     let mut model = downloaded(dir.path(), Some(ImageFamily::Flux1));
 
-    let refusals = link_downloaded_components(
-        &repo,
+    let refusals = link(
+        &held.components,
         &mut model,
         &[
             (ComponentRole::Vae, vae),
             (ComponentRole::ClipL, clip),
             (ComponentRole::T5xxl, t5.clone()),
         ],
-        &GoldenParser,
-    )
-    .await;
+    );
 
     assert_eq!(
         refusals,
@@ -752,20 +734,14 @@ async fn a_chat_download_links_no_component() {
     let vae = write_golden(dir.path(), Golden::FluxVae);
     let mut model = downloaded(dir.path(), None);
 
-    let refusals = link_downloaded_components(
-        &HeldRepo(None),
-        &mut model,
-        &[(ComponentRole::Vae, vae)],
-        &GoldenParser,
-    )
-    .await;
+    let refusals = link(&[], &mut model, &[(ComponentRole::Vae, vae)]);
 
     assert_eq!(
         refusals,
         vec!["flux1-schnell is not an image model, so it takes no components".to_owned()]
     );
     assert!(model.components.is_empty());
-    let none = link_downloaded_components(&HeldRepo(None), &mut model, &[], &GoldenParser).await;
+    let none = link(&[], &mut model, &[]);
     assert!(none.is_empty());
 }
 
@@ -777,13 +753,7 @@ async fn a_downloads_component_outside_the_recipe_is_refused_by_the_recipe() {
     let llm = write_golden(dir.path(), Golden::Qwen3Vl8bQ8);
     let mut model = downloaded(dir.path(), Some(ImageFamily::Flux1));
 
-    let refusals = link_downloaded_components(
-        &HeldRepo(None),
-        &mut model,
-        &[(ComponentRole::Llm, llm)],
-        &GoldenParser,
-    )
-    .await;
+    let refusals = link(&[], &mut model, &[(ComponentRole::Llm, llm)]);
 
     assert_eq!(
         refusals,

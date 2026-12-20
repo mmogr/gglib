@@ -22,9 +22,14 @@ pub(super) struct NoRegistrar;
 
 #[async_trait]
 impl ModelRegistrarPort for NoRegistrar {
+    async fn library(&self) -> Result<Vec<gglib_core::domain::LibraryModel>, RepositoryError> {
+        Ok(Vec::new())
+    }
+
     async fn register_model(
         &self,
         _download: &CompletedDownload,
+        _into: Option<i64>,
     ) -> Result<RegisteredDownload, RepositoryError> {
         unimplemented!("nothing completes in these tests")
     }

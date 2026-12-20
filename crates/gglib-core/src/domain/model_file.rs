@@ -91,8 +91,57 @@ pub struct ModelFile {
     pub sha256: String,
 }
 
-/// A record to be written: the same fields as one read back.
-pub type NewModelFile = ModelFile;
+/// A record to be written with its model's row, which gives it the model.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewModelFile {
+    /// Its place among the model's files, as [`ModelFile::file_index`].
+    pub file_index: i32,
+    /// Its path, as [`ModelFile::file_path`].
+    pub file_path: String,
+    /// What it is to the model.
+    pub role: ModelFileRole,
+    /// Its size in bytes, as the Hub listed it.
+    pub size: u64,
+    /// Its SHA-256, as the Hub listed it: 64 lowercase hex characters.
+    pub sha256: String,
+}
+
+impl NewModelFile {
+    /// This record as it reads back once it is model `model_id`'s.
+    #[must_use]
+    pub fn of_model(self, model_id: i64) -> ModelFile {
+        ModelFile {
+            model_id,
+            file_index: self.file_index,
+            file_path: self.file_path,
+            role: self.role,
+            size: self.size,
+            sha256: self.sha256,
+        }
+    }
+}
+
+/// The records written together with a model's row.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ModelRecords {
+    /// The model's own files, in place of the records it had. A component's
+    /// is written only when the model links that very file in its role.
+    pub files: Vec<NewModelFile>,
+    /// Other models' records of files among them.
+    pub same_file_elsewhere: Vec<SameFile>,
+}
+
+impl ModelRecords {
+    /// The path of the first weights file in its repository: what a Hub
+    /// model's key is made of.
+    #[must_use]
+    pub fn first_weights(&self) -> Option<&str> {
+        self.files
+            .iter()
+            .find(|file| file.role == ModelFileRole::Weights)
+            .map(|file| file.file_path.as_str())
+    }
+}
 
 /// Another model's record of a file just recorded for a model, the same
 /// file on disk: it takes the size and SHA-256 the file was just verified
@@ -107,6 +156,33 @@ pub struct SameFile {
     pub size: u64,
     /// The SHA-256 the file was just verified at.
     pub sha256: String,
+}
+
+/// A model in the library with the records of its files.
+#[derive(Debug, Clone)]
+pub struct LibraryModel {
+    /// The model's row and its links.
+    pub model: super::Model,
+    /// Its records, in file order.
+    pub records: Vec<ModelFile>,
+}
+
+impl LibraryModel {
+    /// The path of its first weights file in its repository, as its record
+    /// has it: what finds its variant there again.
+    #[must_use]
+    pub fn first_weights(&self) -> Option<&str> {
+        self.records
+            .iter()
+            .find(|record| record.role == ModelFileRole::Weights)
+            .map(|record| record.file_path.as_str())
+    }
+
+    /// The folder its files are in.
+    #[must_use]
+    pub fn folder(&self) -> ModelFolder {
+        ModelFolder::of(&self.model.file_path, &self.records)
+    }
 }
 
 /// The folder a model's download wrote its files in, which every one of its

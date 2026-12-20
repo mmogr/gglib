@@ -220,7 +220,12 @@ mod tests {
             // answer for a double that stores nothing.
             unimplemented!()
         }
-        async fn insert(&self, _model: &NewModel) -> Result<Model, RepositoryError> {
+        async fn store(
+            &self,
+            _model: &NewModel,
+            _row: Option<i64>,
+            _records: Option<&crate::domain::ModelRecords>,
+        ) -> Result<Model, RepositoryError> {
             unimplemented!()
         }
         async fn update(&self, _model: &Model) -> Result<(), RepositoryError> {

@@ -104,7 +104,7 @@ async fn a_new_library_is_stamped_with_this_generation_and_no_user_version() {
         1
     );
     assert_eq!(scalar(&pool, "PRAGMA user_version").await, 0);
-    assert_eq!(SCHEMA_GENERATION, 14);
+    assert_eq!(SCHEMA_GENERATION, 15);
 }
 
 #[tokio::test]

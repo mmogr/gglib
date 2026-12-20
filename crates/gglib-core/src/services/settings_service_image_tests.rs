@@ -54,7 +54,12 @@ impl ModelRepository for Library {
     async fn find_by_path(&self, _path: &Path) -> Result<Option<Model>, RepositoryError> {
         Ok(None)
     }
-    async fn insert(&self, _model: &NewModel) -> Result<Model, RepositoryError> {
+    async fn store(
+        &self,
+        _model: &NewModel,
+        _row: Option<i64>,
+        _records: Option<&crate::domain::ModelRecords>,
+    ) -> Result<Model, RepositoryError> {
         unimplemented!("not exercised by these tests")
     }
     async fn update(&self, _model: &Model) -> Result<(), RepositoryError> {

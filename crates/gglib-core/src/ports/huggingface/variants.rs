@@ -144,6 +144,17 @@ pub fn variant_key(path: &str) -> Option<String> {
     key_and_stem(path).map(|(key, _)| key)
 }
 
+/// The key of the library's model of the variant that holds `weights`, a
+/// path in repository `repo`: the repository and [`variant_key`].
+///
+/// It names the model by its files, so a label the repository words
+/// otherwise later changes nothing.
+#[must_use]
+pub fn hub_model_key(repo: &str, weights: &str) -> String {
+    let variant = variant_key(weights).unwrap_or_else(|| weights.to_owned());
+    format!("hf:{repo}#{variant}")
+}
+
 /// A `.gguf` path's [`variant_key`], and its stem: the key less the shard
 /// total.
 pub(super) fn key_and_stem(path: &str) -> Option<(String, String)> {

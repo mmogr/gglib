@@ -8,6 +8,8 @@ mod chat_export;
 mod chat_history;
 mod component_choices;
 mod drawing;
+#[cfg(any(test, feature = "test-utils"))]
+pub mod memory_library_fixture;
 mod model_components;
 mod model_files_on_disk;
 mod model_header_facts;

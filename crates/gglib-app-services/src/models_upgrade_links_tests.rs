@@ -5,11 +5,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gglib_core::domain::{InferenceConfig, ModelFileRole, NewModel, NewModelFile};
+use gglib_core::domain::{InferenceConfig, ModelFileRole, ModelRecords, NewModel, NewModelFile};
 use gglib_core::ports::huggingface::fake_hub::{FakeHub, hub_file, stand_in_sha256};
-use gglib_core::ports::{
-    AskedDownloads, ModelFilesRepositoryPort, NoopEmitter, NoopModelRuntime, ResolvedFile,
-};
+use gglib_core::ports::{AskedDownloads, NoopEmitter, NoopModelRuntime, ResolvedFile};
 use gglib_core::services::AppCore;
 use tempfile::TempDir;
 
@@ -45,7 +43,7 @@ async fn library(linked: Option<&str>) -> Library {
     gglib_core::paths::isolate_data_root();
     let pool = gglib_db::setup_test_database().await.expect("a database");
     let repos = gglib_db::CoreFactory::build_repos(pool);
-    let rows: Arc<dyn ModelFilesRepositoryPort> = Arc::clone(&repos.model_files);
+    let rows = Arc::clone(&repos.models);
     let hub = FakeHub::repo(
         REPO,
         vec![
@@ -71,16 +69,19 @@ async fn library(linked: Option<&str>) -> Library {
         ..Default::default()
     });
     model.projector_path = linked.map(|name| file(dir.path(), name, b"projector"));
-    let id = core.models().add(model).await.expect("a model").id;
     let row = NewModelFile {
-        model_id: id,
         file_index: 0,
         file_path: WEIGHTS.to_string(),
         role: ModelFileRole::Weights,
         size: 7,
         sha256: "0".repeat(64),
     };
-    rows.record(id, &[row], &[]).await.expect("the row");
+    let records = ModelRecords {
+        files: vec![row],
+        ..ModelRecords::default()
+    };
+    let stored = rows.store(&model, None, Some(&records)).await;
+    let id = stored.expect("a model").id;
 
     let ops = ModelOps::new(ModelDeps {
         core: Arc::clone(&core),

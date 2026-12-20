@@ -6,11 +6,11 @@ use std::sync::Arc;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use gglib_app_services::{ModelDeps, ModelOps};
-use gglib_core::domain::{ModelFileRole, NewModel, NewModelFile};
+use gglib_core::domain::{ModelFileRole, ModelRecords, NewModel, NewModelFile};
 use gglib_core::download::DownloadError;
 use gglib_core::ports::huggingface::fake_hub::{FakeHub, hub_file};
 use gglib_core::ports::{
-    AskedDownloads, FirstBytesParser, ModelFilesRepositoryPort, NoopEmitter, NoopModelRuntime,
+    AskedDownloads, FirstBytesParser, ModelRepository, NoopEmitter, NoopModelRuntime,
 };
 use gglib_core::services::AppCore;
 use gglib_core::services::update_check_fixture as fixture;
@@ -47,7 +47,7 @@ fn hub() -> FakeHub {
 /// verification service and its model operations.
 struct Library {
     state: AppState,
-    files: Arc<dyn ModelFilesRepositoryPort>,
+    models: Arc<dyn ModelRepository>,
     queue: Arc<AskedDownloads>,
     dir: tempfile::TempDir,
 }
@@ -67,7 +67,7 @@ async fn library_over(hub: FakeHub, queue: AskedDownloads) -> Library {
     let url = format!("sqlite:{}", dir.path().join("gglib.db").display());
     let pool = sqlx::SqlitePool::connect(&url).await.unwrap();
     let repos = gglib_db::CoreFactory::build_repos(pool);
-    let files = Arc::clone(&repos.model_files);
+    let models = Arc::clone(&repos.models);
     let queue = Arc::new(queue);
     let mut state = Arc::into_inner(state).expect("the only holder");
     state.core = Arc::new(AppCore::new(
@@ -84,7 +84,7 @@ async fn library_over(hub: FakeHub, queue: AskedDownloads) -> Library {
     }));
     Library {
         state: Arc::new(state),
-        files,
+        models,
         queue,
         dir,
     }
@@ -106,17 +106,24 @@ impl Library {
         let mut model = NewModel::new("zeta".to_owned(), path, Some(7.0), chrono::Utc::now());
         model.hf_repo_id = Some(REPO.to_owned());
         model.variant_label = Some("Q8_0".to_owned());
-        let id = self.state.core.models().add(model).await.unwrap().id;
         let row = NewModelFile {
-            model_id: id,
             file_index: 0,
             file_path: WEIGHTS.to_owned(),
             role: ModelFileRole::Weights,
             size: 7,
             sha256: HEALTHY_OID.to_owned(),
         };
-        self.files.record(id, &[row], &[]).await.unwrap();
-        id
+        self.store(&model, vec![row]).await
+    }
+
+    /// Store `model` with `files` as its records, and answer its id.
+    async fn store(&self, model: &NewModel, files: Vec<NewModelFile>) -> i64 {
+        let records = ModelRecords {
+            files,
+            ..ModelRecords::default()
+        };
+        let stored = self.models.store(model, None, Some(&records)).await;
+        stored.unwrap().id
     }
 
     async fn verify(&self, id: i64) -> (StatusCode, Value) {
@@ -228,12 +235,7 @@ async fn check_updates_answers_the_file_the_hub_has_changed() {
 async fn check_updates_serves_the_shared_fixtures_line() {
     let library = library_over(fixture::hub(), AskedDownloads::default()).await;
     let model = fixture::model(library.dir.path());
-    let id = library.state.core.models().add(model).await.unwrap().id;
-    library
-        .files
-        .record(id, &fixture::records(id), &[])
-        .await
-        .unwrap();
+    let id = library.store(&model, fixture::new_records()).await;
 
     let (status, body) = library.check_updates(id).await;
 

@@ -210,7 +210,12 @@ impl ModelRepository for Library {
         Ok(None)
     }
 
-    async fn insert(&self, _model: &NewModel) -> Result<Model, RepositoryError> {
+    async fn store(
+        &self,
+        _model: &NewModel,
+        _row: Option<i64>,
+        _records: Option<&gglib_core::domain::ModelRecords>,
+    ) -> Result<Model, RepositoryError> {
         unimplemented!("not exercised")
     }
 

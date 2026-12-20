@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use gglib_core::domain::{ModelFileRole, NewModel, NewModelFile};
+use gglib_core::domain::{ModelFileRole, ModelRecords, NewModel, NewModelFile};
 use gglib_core::download::DownloadOutcome;
 use gglib_core::ports::huggingface::fake_hub::{FakeHub, hub_file};
 use gglib_core::ports::{DownloadManagerConfig, NoopEmitter};
@@ -57,21 +57,19 @@ async fn a_repair_leaves_a_running_download() {
     model.hf_repo_id = Some("owner/zeta-GGUF".to_owned());
     // The label the repository's listing gives its one file.
     model.variant_label = Some("zeta.Q8_0".to_owned());
-    let id = built.app.models().add(model).await.unwrap().id;
     let row = NewModelFile {
-        model_id: id,
         file_index: 0,
         file_path: WEIGHTS.to_owned(),
         role: ModelFileRole::Weights,
         size: 7,
         sha256: HEALTHY_OID.to_owned(),
     };
-    built
-        .repos
-        .model_files
-        .record(id, &[row], &[])
-        .await
-        .unwrap();
+    let records = ModelRecords {
+        files: vec![row],
+        ..ModelRecords::default()
+    };
+    let stored = built.repos.models.store(&model, None, Some(&records));
+    let id = stored.await.unwrap().id;
 
     let started = built
         .app

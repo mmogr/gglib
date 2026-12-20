@@ -713,12 +713,8 @@ impl DownloadManagerImpl {
         let completed = complete.into_completed_download();
         self.set_phase(&item.id, DownloadPhase::Registering).await;
 
-        let registrar = &self.model_registrar;
-        let registered = match &item.upgrade {
-            Some(upgrade) => registrar.upgrade_model(upgrade.model_id, &completed).await,
-            None => registrar.register_model(&completed).await,
-        };
-        match registered {
+        let into = item.upgrade.as_ref().map(|upgrade| upgrade.model_id);
+        match self.model_registrar.register_model(&completed, into).await {
             Ok(registered) => {
                 if item.upgrade.is_some() {
                     let model = (&registered.model).into();

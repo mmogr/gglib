@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use chrono::Utc;
-use gglib_core::domain::{FileType, ModelFileRole, NewModel, NewModelFile};
+use gglib_core::domain::{FileType, ModelFileRole, ModelRecords, NewModel, NewModelFile};
 use tempfile::TempDir;
 
 use super::*;
@@ -71,7 +71,6 @@ fn record(library: &Library, id: i64, files: &[&str]) {
         .iter()
         .enumerate()
         .map(|(index, path)| NewModelFile {
-            model_id: id,
             file_index: i32::try_from(index).unwrap(),
             file_path: (*path).to_owned(),
             role: ModelFileRole::Weights,
@@ -79,7 +78,19 @@ fn record(library: &Library, id: i64, files: &[&str]) {
             sha256: "0".repeat(64),
         })
         .collect();
-    wait(library.model_files.record(id, &rows, &[])).expect("the rows are stored");
+    let stored = wait(library.composition.models.get_by_id(id)).expect("the model");
+    let records = ModelRecords {
+        files: rows,
+        ..ModelRecords::default()
+    };
+    let mut model = NewModel::new(stored.name, stored.file_path, None, Utc::now());
+    model.hf_repo_id = stored.hf_repo_id;
+    model.variant_label = stored.variant_label;
+    let written = library
+        .composition
+        .models
+        .store(&model, Some(id), Some(&records));
+    wait(written).expect("the rows are stored");
 }
 
 fn models_dir(root: &TempDir) -> PathBuf {

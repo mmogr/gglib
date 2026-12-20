@@ -19,16 +19,15 @@ const FILES: [(&str, u64); 2] = [("mmproj-F16.gguf", 300), ("zeta.Q8_0.gguf", 1_
 /// The model in the library the upgrade is of.
 const MODEL: i64 = 42;
 
-/// Keeps each download it is handed, with the method it came through and
-/// the model an upgrade named.
+/// Keeps each download it is handed, with the model it is to go into.
 #[derive(Default)]
 struct RecordingRegistrar {
-    calls: StdMutex<Vec<(&'static str, Option<i64>, CompletedDownload)>>,
+    calls: StdMutex<Vec<(Option<i64>, CompletedDownload)>>,
 }
 
 impl RecordingRegistrar {
-    fn keep(&self, method: &'static str, model: Option<i64>, download: &CompletedDownload) {
-        let call = (method, model, download.clone());
+    fn keep(&self, into: Option<i64>, download: &CompletedDownload) {
+        let call = (into, download.clone());
         self.calls.lock().unwrap().push(call);
     }
 }
@@ -51,21 +50,17 @@ fn stored(id: i64, download: &CompletedDownload) -> RegisteredDownload {
 
 #[async_trait]
 impl ModelRegistrarPort for RecordingRegistrar {
+    async fn library(&self) -> Result<Vec<gglib_core::domain::LibraryModel>, RepositoryError> {
+        Ok(Vec::new())
+    }
+
     async fn register_model(
         &self,
         download: &CompletedDownload,
+        into: Option<i64>,
     ) -> Result<RegisteredDownload, RepositoryError> {
-        self.keep("register_model", None, download);
-        Ok(stored(1, download))
-    }
-
-    async fn upgrade_model(
-        &self,
-        model_id: i64,
-        download: &CompletedDownload,
-    ) -> Result<RegisteredDownload, RepositoryError> {
-        self.keep("upgrade_model", Some(model_id), download);
-        Ok(stored(model_id, download))
+        self.keep(into, download);
+        Ok(stored(into.unwrap_or(1), download))
     }
 }
 
@@ -168,7 +163,7 @@ impl Fixture {
         fetched
     }
 
-    fn calls(&self) -> Vec<(&'static str, Option<i64>, CompletedDownload)> {
+    fn calls(&self) -> Vec<(Option<i64>, CompletedDownload)> {
         self.registrar.calls.lock().unwrap().clone()
     }
 }
@@ -215,12 +210,9 @@ async fn an_upgrade_rewrites_its_models_row_at_the_commit() {
     f.finish_next().await;
 
     let calls = f.calls();
-    let methods: Vec<_> = calls
-        .iter()
-        .map(|(method, model, _)| (*method, *model))
-        .collect();
-    assert_eq!(methods, [("upgrade_model", Some(MODEL))]);
-    let download = &calls[0].2;
+    let rows: Vec<_> = calls.iter().map(|(into, _)| *into).collect();
+    assert_eq!(rows, [Some(MODEL)]);
+    let download = &calls[0].1;
     assert_eq!(download.commit_sha, commit_of(REPO));
     assert!(download.primary_path.ends_with("zeta.Q8_0.gguf"));
     assert!(download.projector_path.is_some());
@@ -241,12 +233,9 @@ async fn a_download_that_adds_a_model_registers_it() {
     f.finish_next().await;
 
     let calls = f.calls();
-    let methods: Vec<_> = calls
-        .iter()
-        .map(|(method, model, _)| (*method, *model))
-        .collect();
-    assert_eq!(methods, [("register_model", None)]);
-    assert_eq!(calls[0].2.commit_sha, commit_of(REPO));
+    let rows: Vec<_> = calls.iter().map(|(into, _)| *into).collect();
+    assert_eq!(rows, [None]);
+    assert_eq!(calls[0].1.commit_sha, commit_of(REPO));
     assert!(f.updated.0.lock().unwrap().is_empty());
 }
 

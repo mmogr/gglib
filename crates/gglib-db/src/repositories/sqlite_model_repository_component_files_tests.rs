@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use chrono::Utc;
-use gglib_core::domain::{ComponentRole, ImageFamily, ModelComponent, ModelFileRole, NewModelFile};
+use gglib_core::domain::{
+    ComponentRole, ImageFamily, ModelComponent, ModelFileRole, ModelRecords, NewModelFile,
+};
 use gglib_core::ports::huggingface::fake_hub::{FakeHub, hub_file};
 use gglib_core::ports::{AskedDownloads, ModelFilesRepositoryPort, NoopGgufParser};
 use gglib_core::services::{ModelService, ModelVerificationService};
@@ -52,8 +54,7 @@ async fn library(
         role: ComponentRole::Vae,
         path: linked.clone(),
     }];
-    let id = repo.insert(&new).await.unwrap().id;
-    let records: Vec<NewModelFile> = [
+    let files_written: Vec<NewModelFile> = [
         (0, PathBuf::from(WEIGHTS), "weights", ModelFileRole::Weights),
         (
             1,
@@ -64,7 +65,6 @@ async fn library(
     ]
     .into_iter()
     .map(|(index, path, content, role)| NewModelFile {
-        model_id: id,
         file_index: index,
         file_path: path.to_string_lossy().into_owned(),
         role,
@@ -72,7 +72,11 @@ async fn library(
         sha256: sha256(content),
     })
     .collect();
-    files.record(id, &records, &[]).await.unwrap();
+    let records = ModelRecords {
+        files: files_written,
+        ..ModelRecords::default()
+    };
+    let id = repo.store(&new, None, Some(&records)).await.unwrap().id;
     (repo, files, id)
 }
 

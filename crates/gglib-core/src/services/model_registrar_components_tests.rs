@@ -3,21 +3,19 @@
 //! absolute paths, and a refused or held one named.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-use async_trait::async_trait;
 use chrono::Utc;
 
 use super::*;
 use crate::domain::image_family_goldens::Golden;
-use crate::domain::{
-    ComponentRole, ImageFamily, Model, ModelComponent, ModelFile, ModelFileRole, NewModel, SameFile,
-};
+use crate::domain::{ComponentRole, ImageFamily, Model, ModelComponent, ModelFileRole, NewModel};
 use crate::paths::canonical_model_path;
 use crate::ports::huggingface::fake_hub::stand_in_sha256;
 use crate::ports::{
     GgufCapabilities, GgufMetadata, GgufParseError, HeadMetadata, ResolvedFile, TensorTable,
 };
+use crate::services::memory_library_fixture::MemoryLibrary;
 use crate::services::model_components::tests::{GoldenParser, write_golden};
 
 /// Reads the weights' header as a Flux.1 file's, which holds no metadata
@@ -44,80 +42,6 @@ impl GgufParserPort for FluxParser {
 
     fn parse_head(&self, _head: &[u8], _file_name: &str) -> Result<HeadMetadata, GgufParseError> {
         unimplemented!("a registration reads files")
-    }
-}
-
-/// Stores what is inserted, under id 1, and finds it by the path it holds.
-/// A link the stored model has is kept when the inserted model carries none
-/// in that role, as the `SQLite` repository's `INSERT OR IGNORE` keeps it.
-#[derive(Default)]
-struct OneSlotRepo(Mutex<Option<Model>>);
-
-#[async_trait]
-impl ModelRepository for OneSlotRepo {
-    async fn list(&self) -> Result<Vec<Model>, RepositoryError> {
-        Ok(self.0.lock().unwrap().iter().cloned().collect())
-    }
-    async fn get_by_id(&self, id: i64) -> Result<Model, RepositoryError> {
-        Err(RepositoryError::NotFound(format!("id={id}")))
-    }
-    async fn get_by_name(&self, name: &str) -> Result<Model, RepositoryError> {
-        Err(RepositoryError::NotFound(format!("name={name}")))
-    }
-    async fn find_by_path(&self, path: &Path) -> Result<Option<Model>, RepositoryError> {
-        let held = self.0.lock().unwrap().clone();
-        Ok(held.filter(|model| model.file_path == path))
-    }
-    async fn insert(&self, model: &NewModel) -> Result<Model, RepositoryError> {
-        let mut stored = Model::stored(1, model);
-        let held = self.0.lock().unwrap().take();
-        if let Some(held) = held {
-            for link in held.components {
-                if !stored.components.iter().any(|kept| kept.role == link.role) {
-                    stored.components.push(link);
-                }
-            }
-        }
-        stored.components.sort_by_key(|link| link.role);
-        *self.0.lock().unwrap() = Some(stored.clone());
-        Ok(stored)
-    }
-    async fn update(&self, _model: &Model) -> Result<(), RepositoryError> {
-        Ok(())
-    }
-    async fn delete(&self, _id: i64) -> Result<(), RepositoryError> {
-        Ok(())
-    }
-}
-
-/// Records each row written, as `(file_path, file_index, sha256)`, and its
-/// role apart, in the same order.
-#[derive(Default)]
-struct RecordedRows(
-    Mutex<Vec<(String, i32, Option<String>)>>,
-    Mutex<Vec<ModelFileRole>>,
-);
-
-#[async_trait]
-impl ModelFilesRepositoryPort for RecordedRows {
-    async fn record(
-        &self,
-        _model_id: i64,
-        files: &[NewModelFile],
-        _same_file_elsewhere: &[SameFile],
-    ) -> Result<(), RepositoryError> {
-        for file in files {
-            self.0.lock().unwrap().push((
-                file.file_path.clone(),
-                file.file_index,
-                Some(file.sha256.clone()),
-            ));
-            self.1.lock().unwrap().push(file.role);
-        }
-        Ok(())
-    }
-    async fn get_by_model_id(&self, _model_id: i64) -> Result<Vec<ModelFile>, RepositoryError> {
-        unimplemented!("a registration only stores rows")
     }
 }
 
@@ -201,20 +125,22 @@ struct Registered {
     roles: Vec<ModelFileRole>,
 }
 
-async fn register_into(repo: Arc<OneSlotRepo>, download: &CompletedDownload) -> Registered {
-    let rows = Arc::new(RecordedRows::default());
-    let registrar = ModelRegistrar::new(repo.clone(), Arc::new(FluxParser), rows.clone());
-    let answer = registrar.register_model(download).await.unwrap();
-    let stored = repo.0.lock().unwrap().clone().expect("a model is stored");
-    let (roles, rows) = (
-        rows.1.lock().unwrap().clone(),
-        rows.0.lock().unwrap().clone(),
-    );
+async fn register_into(
+    library: Arc<MemoryLibrary>,
+    download: &CompletedDownload,
+    into: Option<i64>,
+) -> Registered {
+    let registrar = ModelRegistrar::new(library.clone(), Arc::new(FluxParser), library.clone());
+    let answer = registrar.register_model(download, into).await.unwrap();
+    let records = library.records();
     Registered {
         answer,
-        stored,
-        rows,
-        roles,
+        stored: library.models().remove(0),
+        rows: records
+            .iter()
+            .map(|r| (r.file_path.clone(), r.file_index, Some(r.sha256.clone())))
+            .collect(),
+        roles: records.iter().map(|record| record.role).collect(),
     }
 }
 
@@ -230,7 +156,7 @@ async fn a_downloads_companions_are_linked_and_recorded_by_their_absolute_paths(
     let models = tempfile::tempdir().unwrap();
     let download = flux_download(models.path(), Golden::FluxVae);
 
-    let registered = register_into(Arc::default(), &download).await;
+    let registered = register_into(Arc::default(), &download, None).await;
 
     assert_eq!(registered.stored.image_family, Some(ImageFamily::Flux1));
     assert!(registered.answer.component_refusals.is_empty());
@@ -285,7 +211,7 @@ async fn a_refused_companion_leaves_the_model_registered_with_the_reason() {
     let models = tempfile::tempdir().unwrap();
     let download = flux_download(models.path(), Golden::QwenImage21Vae);
 
-    let registered = register_into(Arc::default(), &download).await;
+    let registered = register_into(Arc::default(), &download, None).await;
 
     let roles: Vec<_> = registered
         .stored
@@ -330,9 +256,10 @@ async fn a_held_link_is_kept_when_the_model_is_downloaded_again() {
         role: ComponentRole::Vae,
         path: canonical(&mine),
     }];
-    let repo = Arc::new(OneSlotRepo(Mutex::new(Some(Model::stored(1, &held)))));
+    let library = Arc::new(MemoryLibrary::default());
+    library.insert(&held).await.unwrap();
 
-    let registered = register_into(repo, &download).await;
+    let registered = register_into(library, &download, Some(1)).await;
 
     let vae = registered
         .stored
@@ -364,4 +291,24 @@ async fn a_held_link_is_kept_when_the_model_is_downloaded_again() {
             registered.rows
         );
     }
+}
+
+/// An update that fetched the weights alone keeps the records of the
+/// components it did not bring, and the links they are of.
+#[tokio::test]
+async fn an_update_keeps_the_records_of_components_it_did_not_bring() {
+    let models = tempfile::tempdir().unwrap();
+    let download = flux_download(models.path(), Golden::FluxVae);
+    let library = Arc::new(MemoryLibrary::default());
+    let first = register_into(library.clone(), &download, None).await;
+
+    let mut weights_alone = download.clone();
+    weights_alone.components = vec![];
+    weights_alone.all_paths.truncate(1);
+    weights_alone.hf_file_entries.truncate(1);
+    let again = register_into(library, &weights_alone, Some(1)).await;
+
+    assert_eq!(first.rows.len(), 4);
+    assert_eq!(again.rows, first.rows);
+    assert_eq!(again.stored.components, first.stored.components);
 }

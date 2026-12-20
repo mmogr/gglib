@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use chrono::Utc;
-use gglib_core::domain::{ModelFileRole, NewModel, NewModelFile};
+use gglib_core::domain::{ModelFileRole, ModelRecords, NewModel, NewModelFile};
 use gglib_core::ports::huggingface::fake_hub::{FakeHub, hub_file};
 use gglib_core::ports::{DownloadManagerPort, FirstBytesParser, HfClientPort};
 use gglib_core::services::AppCore;
@@ -54,25 +54,25 @@ pub(crate) async fn upgrade_library(
     gglib_core::paths::isolate_data_root();
     let pool = gglib_db::setup_test_database().await.expect("a database");
     let repos = gglib_db::CoreFactory::build_repos(pool);
-    let records = Arc::clone(&repos.model_files);
+    let models = Arc::clone(&repos.models);
     let hub: Arc<dyn HfClientPort> = Arc::clone(hub) as _;
     let core = AppCore::new(repos, hub, downloads, Arc::new(FirstBytesParser));
     let core = Arc::new(core.with_hf_token(token.map(str::to_owned)));
     let mut model = NewModel::new("zeta".to_owned(), path.to_owned(), Some(8.0), Utc::now());
     model.hf_repo_id = Some(UPGRADE_REPO.to_owned());
     model.variant_label = Some("Q8_0".to_owned());
-    let id = core.models().add(model).await.expect("a model").id;
     let record = NewModelFile {
-        model_id: id,
         file_index: 0,
         file_path: UPGRADE_WEIGHTS.to_owned(),
         role: ModelFileRole::Weights,
         size: 1,
         sha256: RECORDED.to_owned(),
     };
-    records
-        .record(id, &[record], &[])
-        .await
-        .expect("its record");
+    let records = ModelRecords {
+        files: vec![record],
+        ..ModelRecords::default()
+    };
+    let stored = models.store(&model, None, Some(&records)).await;
+    let id = stored.expect("a model").id;
     (core, id)
 }

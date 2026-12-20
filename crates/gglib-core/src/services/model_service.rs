@@ -35,9 +35,10 @@ pub enum ImportMode {
     ///
     /// - `metadata` (the header) is **merged**: each key the file has is read
     ///   afresh, and a key added with `model update --metadata` stays.
-    /// - `tags` and `capabilities` are **assigned**. A refresh
-    ///   replaces them with whatever was just derived, including with nothing
-    ///   — these can be cleared.
+    /// - `tags` are **added to**: every tag the row has stays, and the
+    ///   detected ones it lacks join them.
+    /// - `capabilities` are **assigned**. A refresh replaces them with
+    ///   whatever was just derived, including with nothing.
     /// - `quantization`, `context_length` and the expert counts are
     ///   **coalesced**. A detector that now reads no value leaves the stored
     ///   one standing rather than emptying it.
@@ -284,24 +285,22 @@ impl ModelService {
         //    reached it.
         new_model.file_path = resolved;
 
-        // 6. A refresh has to land on the row it is refreshing.
-        //
-        //    `build_new_model` was handed `ModelOrigin::LocalFile`, so it
-        //    carries no HuggingFace metadata and the row would be keyed
-        //    `local:<hash>`. A downloaded model is keyed `hf:<repo>#<label>`.
-        //    Nothing would conflict, `file_path` carries no unique index, and
-        //    `--reimport` on a downloaded model would append a *second* row for
-        //    one file.
-        //
-        //    Carrying the repository and the label forward keeps the computed
-        //    key equal to the existing row's, so the upsert updates it.
-        if let Some(existing) = &existing {
-            new_model.hf_repo_id.clone_from(&existing.hf_repo_id);
-            new_model.variant_label.clone_from(&existing.variant_label);
+        // 6. A refresh is written into the row it refreshes, named by its id:
+        //    the key of a file read from disk is made of its path, and a
+        //    downloaded model's is not. The row keeps its tags, and the
+        //    detected ones it lacks join them.
+        let row = existing.map(|existing| existing.id);
+        let mut stored = self.repo.store(&new_model, row, None).await?;
+        let lacked: Vec<String> = new_model
+            .tags
+            .into_iter()
+            .filter(|tag| !stored.tags.contains(tag))
+            .collect();
+        if !lacked.is_empty() {
+            stored.tags.extend(lacked);
+            self.repo.update(&stored).await?;
         }
-
-        // 7. Persist to repository
-        self.repo.insert(&new_model).await.map_err(CoreError::from)
+        Ok(stored)
     }
 
     /// Look up the model registered under `file_path`, if any.
@@ -576,7 +575,12 @@ mod tests {
         }
 
         #[allow(clippy::cast_possible_wrap, clippy::significant_drop_tightening)]
-        async fn insert(&self, model: &NewModel) -> Result<Model, RepositoryError> {
+        async fn store(
+            &self,
+            model: &NewModel,
+            _row: Option<i64>,
+            _records: Option<&crate::domain::ModelRecords>,
+        ) -> Result<Model, RepositoryError> {
             let mut models = self.models.lock().unwrap();
             // NOTE: this double keys on `file_path`; `SqliteModelRepository`
             // keys on `model_key`. They agree for a plain local add and
@@ -800,7 +804,12 @@ mod tests {
         async fn find_by_path(&self, _path: &Path) -> Result<Option<Model>, RepositoryError> {
             Ok(self.0.list().await?.into_iter().next())
         }
-        async fn insert(&self, model: &NewModel) -> Result<Model, RepositoryError> {
+        async fn store(
+            &self,
+            model: &NewModel,
+            _row: Option<i64>,
+            _records: Option<&crate::domain::ModelRecords>,
+        ) -> Result<Model, RepositoryError> {
             self.0.insert(model).await
         }
         async fn update(&self, model: &Model) -> Result<(), RepositoryError> {
@@ -1239,3 +1248,7 @@ mod tests {
         assert!(models[1].capabilities.supports_tool_calls());
     }
 }
+
+#[cfg(test)]
+#[path = "model_service_reread_tests.rs"]
+mod reread_tests;

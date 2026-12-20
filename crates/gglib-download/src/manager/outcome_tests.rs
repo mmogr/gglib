@@ -15,9 +15,14 @@ struct FailingRegistrar;
 
 #[async_trait]
 impl ModelRegistrarPort for FailingRegistrar {
+    async fn library(&self) -> Result<Vec<gglib_core::domain::LibraryModel>, RepositoryError> {
+        Ok(Vec::new())
+    }
+
     async fn register_model(
         &self,
         _download: &CompletedDownload,
+        _into: Option<i64>,
     ) -> Result<RegisteredDownload, RepositoryError> {
         Err(RepositoryError::Storage("disk full".to_string()))
     }

@@ -20,10 +20,12 @@
 -- as, by its wire name. `file_type` and `bits_per_weight` come from the
 -- file's header; `variant_label` is what its uploader called it.
 --
--- A model downloaded from the Hub has its repository in `hf_repo_id` and the
--- label of its variant there in `variant_label`, which is how it is found on
--- the Hub again; its key is `hf:<repo>#<label>`. A model added from disk has
--- neither, and its key is `local:` and a hash of its path. A sharded model's
+-- A model downloaded from the Hub has its repository in `hf_repo_id` and what
+-- its variant was labelled there in `variant_label`. Its key is
+-- `hf:<repo>#<variant>`, the variant being its first file's path in the
+-- repository less `.gguf` and the shard's index, with the shard total kept
+-- (`Q8_0/X-of-00002`): the files it is, whatever they are labelled. A model
+-- added from disk has neither, and its key is `local:` and a hash of its path. A sharded model's
 -- `file_path` is its first shard; the later shards follow from that name.
 CREATE TABLE models (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

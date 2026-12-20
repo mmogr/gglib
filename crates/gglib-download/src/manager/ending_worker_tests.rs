@@ -20,9 +20,14 @@ struct FailingRegistrar;
 
 #[async_trait]
 impl ModelRegistrarPort for FailingRegistrar {
+    async fn library(&self) -> Result<Vec<gglib_core::domain::LibraryModel>, RepositoryError> {
+        Ok(Vec::new())
+    }
+
     async fn register_model(
         &self,
         _download: &CompletedDownload,
+        _into: Option<i64>,
     ) -> Result<RegisteredDownload, RepositoryError> {
         Err(RepositoryError::Storage("disk full".to_string()))
     }
@@ -40,14 +45,19 @@ struct CancelsWhileRegistering {
 
 #[async_trait]
 impl ModelRegistrarPort for CancelsWhileRegistering {
+    async fn library(&self) -> Result<Vec<gglib_core::domain::LibraryModel>, RepositoryError> {
+        Ok(Vec::new())
+    }
+
     async fn register_model(
         &self,
         download: &CompletedDownload,
+        _into: Option<i64>,
     ) -> Result<RegisteredDownload, RepositoryError> {
         let manager = self.manager.get().expect("the test gave the manager");
         let answer = manager.cancel_download(&id()).await;
         *self.cancel_accepted.lock().unwrap() = Some(answer.is_ok());
-        self.library.register_model(download).await
+        self.library.register_model(download, None).await
     }
 }
 

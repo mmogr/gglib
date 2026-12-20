@@ -5,6 +5,7 @@ mod chat_fixture;
 mod conversation_rows;
 mod message_rows;
 mod model_component_rows;
+mod model_file_rows;
 mod model_files_repository;
 mod row_mappers;
 mod sqlite_attachment_store;
