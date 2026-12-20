@@ -210,7 +210,9 @@ impl ModelVerificationService {
             .await
             .map_err(|e| format!("Failed to get model files: {e}"))?;
 
-        let (snapshot, label) = self.snapshot_and_label(repo_id, &model).await?;
+        let (snapshot, label) = self
+            .snapshot_and_label(repo_id, &model, &model_files)
+            .await?;
 
         // The folder the download wrote the files in, where each row is read.
         let folder = ModelFolder::of(&model.file_path, &model_files);
@@ -331,17 +333,17 @@ impl ModelVerificationService {
         unhealthy
     }
 
-    /// `repo_id`'s snapshot, asked once, and the label `model` was stored
-    /// with, which names one of its variants.
+    /// `repo_id`'s snapshot, asked once, and the label there of the variant
+    /// `model`, whose records are `records`, is of.
     ///
     /// Refused before the Hub is asked when the model has no label, and
-    /// after, by the label, when no variant of the repository has it
-    /// ([`RepoSnapshot::stored_variant_files`]: compared exactly, case
-    /// ignored): no other variant stands in for it.
+    /// after when no variant of the repository is the model's
+    /// ([`RepoSnapshot::stored_variant`]).
     async fn snapshot_and_label(
         &self,
         repo_id: &str,
         model: &Model,
+        records: &[ModelFile],
     ) -> Result<(RepoSnapshot, String), String> {
         let Some(label) = model.variant_label.clone() else {
             return Err("Model does not have HuggingFace repository information".to_owned());
@@ -351,10 +353,11 @@ impl ModelVerificationService {
             .snapshot(repo_id)
             .await
             .map_err(|e| format!("Failed to list {repo_id}'s variants: {e}"))?;
-        snapshot
-            .stored_variant_files(&label)
+        let first = records.iter().find(|r| r.role == ModelFileRole::Weights);
+        let variant = snapshot
+            .stored_variant(first.map(|r| r.file_path.as_str()), &label)
             .map_err(|gone| UpdateCheckError::Hub(gone).to_string())?;
-        Ok((snapshot, label))
+        Ok((snapshot, variant.label))
     }
 
     /// The paths of the files a download of the variant labelled `label`

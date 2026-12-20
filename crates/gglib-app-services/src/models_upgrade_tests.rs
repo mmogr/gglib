@@ -117,7 +117,7 @@ async fn a_model_not_from_the_hub_is_a_conflict_and_the_hub_is_not_asked() {
 }
 
 /// A label the repository does not have is not found: the answer names it and
-/// says to download the model again.
+/// says nothing on disk changed.
 #[tokio::test]
 async fn a_label_the_repository_no_longer_has_is_not_found_and_named() {
     let hub = Arc::new(FakeHub::repo(
@@ -130,7 +130,7 @@ async fn a_label_the_repository_no_longer_has_is_not_found_and_named() {
 
     assert!(
         matches!(&refused, GuiError::Missing(why)
-            if why.contains("labelled 'Q8_0' any more") && why.contains("download the model again")),
+            if why.contains("labelled 'Q8_0' any more") && why.contains("The files on disk are as they were")),
         "{refused}"
     );
 }

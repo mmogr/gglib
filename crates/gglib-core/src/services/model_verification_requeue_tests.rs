@@ -54,10 +54,10 @@ fn stored_as(dir: &Path, quantization: &str, queued: AskedDownloads) -> Fixture 
 
 // ── The label asked for ──────────────────────────────────────────────────
 
-/// The label the model was stored with is asked of the queue as it was
-/// stored. The repository is asked for once.
+/// The queue is asked for the model's variant by the label the repository
+/// gives it now. The repository is asked for once.
 #[tokio::test]
-async fn a_repair_asks_for_the_label_the_model_was_stored_with() {
+async fn a_repair_asks_for_the_variant_the_model_is_of() {
     for stored in ["Q8_0", "q8_0"] {
         let dir = tempfile::tempdir().unwrap();
         let f = stored_as(dir.path(), stored, AskedDownloads::default());
@@ -71,10 +71,10 @@ async fn a_repair_asks_for_the_label_the_model_was_stored_with() {
         );
         assert_eq!(
             f.queued.asked(),
-            [(REPO.to_owned(), Some(stored.to_owned()))],
+            [(REPO.to_owned(), Some("Q8_0".to_owned()))],
             "the queue, for a model stored as {stored}"
         );
-        assert_eq!(started.id, format!("{REPO}:{stored}"));
+        assert_eq!(started.id, format!("{REPO}:Q8_0"));
     }
 }
 
@@ -96,13 +96,14 @@ async fn a_model_stored_without_a_label_is_refused_before_anything_is_deleted() 
     assert!(f.queued.asked().is_empty(), "nothing is queued");
 }
 
-/// A stored label the repository has no variant of is refused, by name,
-/// while the file is still there: no other variant stands in for it.
+/// A model whose file and label the repository has no more is refused, by
+/// name, while the file is still there: no other variant stands in for it.
 #[tokio::test]
 async fn a_label_the_repository_has_no_variant_of_is_refused_before_anything_is_deleted() {
     let dir = tempfile::tempdir().unwrap();
     let rows = Arc::new(Rows(corrupt_weights(dir.path())));
-    let f = fixture_queueing_on(dir.path(), "Q6_K", rows, hub(), AskedDownloads::default());
+    let hub = FakeHub::repo(REPO, vec![hub_file(SIBLING, 7, "q4-oid")]);
+    let f = fixture_queueing_on(dir.path(), "Q6_K", rows, hub, AskedDownloads::default());
 
     let refused = f.service.repair_model(1, None).await.unwrap_err();
 
@@ -110,7 +111,7 @@ async fn a_label_the_repository_has_no_variant_of_is_refused_before_anything_is_
         refused,
         format!(
             "No variant of {REPO} is labelled 'Q6_K' any more, so this model's files cannot \
-             be found there; download the model again to check or update it"
+             be found there. The files on disk are as they were"
         )
     );
     assert!(dir.path().join(WEIGHTS).exists(), "nothing is deleted");

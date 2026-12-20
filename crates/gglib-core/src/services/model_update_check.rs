@@ -3,8 +3,8 @@
 //! person reads.
 //!
 //! [`update_check`] is the comparison, made by each record's role: the
-//! weights against the files of the variant the model's label names, by
-//! path; the projector against the repository's file at its path; an image
+//! weights against the files of the variant the model is of
+//! ([`RepoSnapshot::stored_variant`]), by path; the projector against the repository's file at its path; an image
 //! model's components not at all, since each lives in a repository of its
 //! own. A file is changed when its SHA-256 on the Hub is not the one
 //! recorded, added when the variant holds it and no record does, and gone
@@ -91,7 +91,7 @@ pub enum UpdateCheckError {
         name: String,
     },
     /// The Hub's own answer: its rate limit, a repository it does not have,
-    /// a label it does not have ([`HfPortError::QuantizationNotFound`]), or
+    /// a variant it does not have ([`HfPortError::QuantizationNotFound`]), or
     /// a failure to answer.
     Hub(HfPortError),
     /// A file the comparison needs has no SHA-256 on Hugging Face
@@ -115,8 +115,7 @@ impl fmt::Display for UpdateCheckError {
             }) => write!(
                 f,
                 "No variant of {model_id} is labelled '{quantization}' any more, so this \
-                 model's files cannot be found there; download the model again to check or \
-                 update it"
+                 model's files cannot be found there. The files on disk are as they were"
             ),
             Self::Hub(e) => write!(f, "Could not ask Hugging Face: {e}"),
             Self::NoSha256(said) => f.write_str(said),
@@ -155,16 +154,16 @@ fn listed_sha256<'a>(file: &'a HfFileInfo, repo: &str) -> Result<&'a str, Update
 }
 
 /// Model `model_id`'s update check: its `records` compared with `snapshot`,
-/// its repository now, at the variant `label` names.
+/// its repository now, at the variant the model is of. `label` is the
+/// model's stored label.
 ///
 /// A model with no records reads every file of its variant as added.
 ///
 /// # Errors
 ///
 /// - [`UpdateCheckError::Hub`] with [`HfPortError::QuantizationNotFound`]
-///   when no variant of the repository has `label`
-///   ([`RepoSnapshot::stored_variant_files`]: compared exactly, case
-///   ignored)
+///   when no variant of the repository is the model's
+///   ([`RepoSnapshot::stored_variant`])
 /// - [`UpdateCheckError::NoSha256`] when a file of the variant, or the
 ///   projector a record names, has no SHA-256 on the Hub
 pub fn update_check(
@@ -174,13 +173,15 @@ pub fn update_check(
     label: &str,
 ) -> Result<UpdateCheck, UpdateCheckError> {
     let repo = snapshot.model_id();
-    let variant = snapshot
-        .stored_variant_files(label)
-        .map_err(UpdateCheckError::Hub)?;
     let weights: Vec<&ModelFile> = records
         .iter()
         .filter(|record| record.role == ModelFileRole::Weights)
         .collect();
+    let first = weights.first().map(|record| record.file_path.as_str());
+    let variant = snapshot
+        .stored_variant(first, label)
+        .map_err(UpdateCheckError::Hub)?;
+    let variant = snapshot.files_of(&variant);
 
     let mut changes = Vec::new();
     for file in &variant {

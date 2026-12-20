@@ -25,4 +25,6 @@ pub use types::{
 };
 pub use variant_heads::{VARIANT_HEAD_BYTES, read_heads, read_roles, variant_head, variant_role};
 pub use variant_match::{LabelMismatch, label_refusal, match_label, match_variant};
-pub use variants::{HELPER_FILES_REFUSAL, largest_weights, said_as_a_quantization, variants_of};
+pub use variants::{
+    HELPER_FILES_REFUSAL, largest_weights, said_as_a_quantization, variant_key, variants_of,
+};
