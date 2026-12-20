@@ -33,12 +33,12 @@ pub enum ModelCommand {
         /// Re-import a file already in the library, re-deriving its detected
         /// metadata from the file
         ///
-        /// Replaces tags and capabilities — including with nothing, so these
-        /// can be cleared. Updates quantization, context
-        /// length and the expert counts only where a value is newly detected;
-        /// a stored one is never emptied. Re-reads each key of the file's
+        /// Adds the tags the file gives now and removes none. Replaces
+        /// capabilities, including with nothing, so they can be cleared.
+        /// Updates quantization, context length and the expert counts only
+        /// where a value is newly detected; a stored one is never emptied. Re-reads each key of the file's
         /// header, keeping keys added with `model update --metadata`.
-        /// `gglib model retag` rebuilds only tags, so this is the wider of the
+        /// `gglib model retag` touches only tags, so this is the wider of the
         /// two.
         ///
         /// The model keeps its id, and its name, parameter count and
@@ -257,9 +257,9 @@ pub enum ModelCommand {
         quantization: Option<String>,
         /// List available quantizations for the model, and download nothing.
         ///
-        /// A private repository needs `HF_TOKEN` set in this shell. A download
-        /// runs on the daemon, which reads `HF_TOKEN` where it started, once,
-        /// as it starts.
+        /// A private or gated repository needs `HF_TOKEN`, a token that may
+        /// read it: set in this shell for the list, and where gglib's service
+        /// is started for a download, which the service runs.
         #[arg(long)]
         list_quants: bool,
     },

@@ -32,7 +32,7 @@ model_id: string,
 quantization?: string, 
 /**
  * The library model the download was an upgrade of. Trying it again is
- * upgrading that model again, not queueing its repository, which would
- * find the old copy on disk and fetch nothing.
+ * upgrading that model again, whatever its repository calls the variant
+ * by then.
  */
 upgrade_of?: number, };

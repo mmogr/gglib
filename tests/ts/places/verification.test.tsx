@@ -3,8 +3,7 @@
  * Details and writes its line under Source. The file check's progress comes
  * from the `verification` stream; its answer is the daemon's verdict in
  * its word (Healthy) or, when files are damaged, the daemon's
- * line for how many with a re-download that asks first and names those
- * files; it opens a list of every file with its health's word. The update
+ * line for how many with Update…, which asks first; it opens a list of every file with its health's word. The update
  * check is one request, and its answer is the daemon's line as it is: up to
  * date, or how many files differ with Update…, which asks first. A refusal
  * is the daemon's words with Retry. A status is the model's own: it survives leaving the
@@ -357,7 +356,7 @@ describe('verify and update results, in Details › Source', () => {
     await user.click(screen.getByRole('button', { name: 'Update…' }));
     const ask = await screen.findByRole('dialog', { name: 'Update this model?' });
     expect(ask).toHaveTextContent(`${DIFFERS.line} for "Gemma-3-4B-It". The files that differ, are missing or are damaged`);
-    expect(ask).toHaveTextContent('Nothing is replaced until all of them are in.');
+    expect(ask).toHaveTextContent('Nothing is replaced until all of them are in, and then the old files that no model uses are deleted.');
     await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(posts('/upgrade')).toHaveLength(0);
@@ -435,7 +434,7 @@ describe('verify and update results, in Details › Source', () => {
     expect(posts('/verify')).toHaveLength(1);
   });
 
-  it("says a refused re-download in the daemon's words", async () => {
+  it("says a refused update in the daemon's words", async () => {
     const run = pendingVerify();
     post.mockImplementation(async (path: string) => {
       if (path.endsWith('/verify')) return daemon.verify!();

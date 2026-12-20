@@ -71,7 +71,8 @@ pub struct UpdateCheck {
     /// The model checked.
     #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub model_id: i64,
-    /// Whether no file differs: an upgrade then downloads nothing.
+    /// Whether no file's record differs from what the repository holds. The
+    /// files on disk are not read here: an upgrade checks those too.
     pub up_to_date: bool,
     /// The files that differ: the changed ones, then the added, then the
     /// gone, each by path.

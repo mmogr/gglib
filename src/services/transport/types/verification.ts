@@ -1,6 +1,6 @@
 /**
  * Verification transport types.
- * Handles model integrity verification and repair operations.
+ * A file check's report and an update check's answer.
  */
 
 export type { VerificationReport } from '../../../types/generated/VerificationReport';

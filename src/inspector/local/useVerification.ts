@@ -137,7 +137,7 @@ export function useVerification(modelId: number, modelName: string): Verificatio
       description:
         `${found} for "${modelName}". The files that differ, are missing or are damaged are downloaded on the ` +
         'download queue, where their progress shows and they can be cancelled. Nothing is replaced until all ' +
-        'of them are in.',
+        'of them are in, and then the old files that no model uses are deleted.',
       confirmLabel: 'Update',
     });
     if (!asked) return;

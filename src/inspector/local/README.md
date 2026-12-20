@@ -71,7 +71,8 @@ updates…", "Update…", "Sent to the download queue.", "Retry", "added" before
 the time a model entered the library, and the confirm's words ("Update this
 model?" gives the check's line for the model's name, and says the files that
 differ, are missing or are damaged are downloaded on the queue and that
-nothing is replaced until all of them are in). The verdict
+nothing is replaced until all of them are in, and that the old files no
+model uses are then deleted). The verdict
 and per-file health words are `OverallHealth::word` and `ShardHealth::word`,
 from `words.ts`; the damaged line is `damaged_line`, served on the report's
 `damage`, and the update check's line is `update_line`, served on the check.

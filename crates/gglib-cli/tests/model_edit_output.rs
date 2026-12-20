@@ -132,7 +132,8 @@ fn an_add_stores_the_count_given_and_a_reimport_leaves_it() {
              only and leaves the stored parameter count alone.\n\
              \nRe-derived from file:\n\n\
              {stored}\
-             Replaced: tags, capabilities.\n\
+             Replaced: capabilities.\n\
+             Added where newly detected: tags. None is removed.\n\
              Updated where newly detected: quantization, context length, expert counts.\n\
              Unchanged: name, parameter count, architecture.\n"
         )

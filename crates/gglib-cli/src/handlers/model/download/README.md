@@ -193,7 +193,7 @@ HF_TOKEN=hf_... gglib model download my-org/private-model -q Q4_K_M
 
 ### `check-updates`
 Check whether a downloaded model's files changed on `HuggingFace` Hub
-(`ModelOps::check_update`, the check `upgrade` gates on): each file recorded
+(`ModelOps::check_update`, the check `upgrade` shows before it asks): each file recorded
 for the model is compared with what its repository holds now, by one request.
 Prints the check's line (`Up to date`, `1 file changed`) and, when the model
 is not up to date, one line per file (`changed  <path>`, `added`, `gone`) and
