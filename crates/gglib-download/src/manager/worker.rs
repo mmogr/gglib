@@ -11,7 +11,7 @@
 //! - Cancellation is handled via `tokio::select!` around IO operations
 //! - Registration is deferred to the manager after shard group completion
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use tokio::sync::watch;
@@ -22,9 +22,10 @@ use gglib_core::ports::{
     DownloadManagerConfig, HfClientPort, ResolvedFile, ServedFilesPort, served_refusal,
 };
 
-use crate::executor::{DownloadPlan, FileProgress, ReplaceGuard, download_file};
+use crate::executor::{DownloadPlan, FileProgress, Landed, ReplaceGuard, download_file};
 
 use super::paths::DownloadDestination;
+use super::swap::LandedFile;
 
 /// Dependencies for the download worker.
 ///
@@ -92,13 +93,11 @@ impl ProgressUpdate {
     }
 }
 
-/// Result of a successful download.
+/// A job's file, verified.
 #[derive(Debug, Clone)]
 pub(crate) struct CompletedJob {
-    /// Path to the primary downloaded file.
-    pub primary_path: PathBuf,
-    /// All downloaded file paths.
-    pub all_paths: Vec<PathBuf>,
+    /// Where the file goes, and whether it is there or staged.
+    pub file: LandedFile,
     /// Repository ID for model registration.
     pub repo_id: String,
     /// The label of the variant downloaded, for model registration: what
@@ -110,7 +109,10 @@ pub(crate) struct CompletedJob {
 ///
 /// This function executes the full download pipeline:
 /// 1. Ensures destination directory exists
-/// 2. Downloads files with progress reporting
+/// 2. Brings the file to the disk, verified, with progress reporting
+///
+/// Nothing at the destination is replaced: the manager puts a download's
+/// files in place together, once every one is verified.
 ///
 /// Progress is reported through `job.progress_tx` only; no events are emitted.
 /// The meter task (spawned by the manager) samples it and publishes the queue.
@@ -127,38 +129,23 @@ pub(crate) async fn run_job(
     // Step 1: Ensure destination directory exists
     job.destination.ensure_dir()?;
 
-    // Step 2: Execute download with cancellation support
-    let download_result = execute_download(&job, deps).await;
-
-    // Handle cancellation or errors
-    let () = download_result?;
-
-    // Step 3: Prepare result with metadata for manager
-    completed(&job)
-}
-
-/// What the manager registers `job`'s file with, once it is on disk.
-pub(super) fn completed(job: &DownloadJob) -> Result<CompletedJob, DownloadError> {
-    let primary_path = job
+    // Step 2: Bring the file to the disk, with cancellation support
+    let path = job
         .destination
         .primary_path()
         .ok_or_else(|| DownloadError::other("No files in download"))?;
-    let all_paths = job.destination.all_paths();
+    let landed = execute_download(&job, deps).await?;
 
-    // Extract metadata from download ID
-    let repo_id = job.id.model_id().to_string();
-    let variant_label = job.id.quantization().map(str::to_owned);
-
+    // Step 3: Prepare result with metadata for manager
     Ok(CompletedJob {
-        primary_path,
-        all_paths,
-        repo_id,
-        variant_label,
+        file: LandedFile { path, landed },
+        repo_id: job.id.model_id().to_string(),
+        variant_label: job.id.quantization().map(str::to_owned),
     })
 }
 
 /// Execute the actual file download with progress and cancellation.
-async fn execute_download(job: &DownloadJob, deps: &WorkerDeps) -> Result<(), DownloadError> {
+async fn execute_download(job: &DownloadJob, deps: &WorkerDeps) -> Result<Landed, DownloadError> {
     // Create progress callback that updates watch channel
     let progress_tx = job.progress_tx.clone();
     let progress_callback: crate::cli_exec::ProgressCallback =
@@ -178,7 +165,7 @@ async fn execute_download(job: &DownloadJob, deps: &WorkerDeps) -> Result<(), Do
 
     // A job is one file of its download.
     let Some(file) = job.destination.files.first() else {
-        return Ok(());
+        return Err(DownloadError::other("No files in download"));
     };
 
     let plan = plan_for(job, file, deps, progress_callback, notice_callback);
@@ -189,14 +176,15 @@ async fn execute_download(job: &DownloadJob, deps: &WorkerDeps) -> Result<(), Do
     // against it here would drop the transfer mid-flush and announce the
     // cancellation while the `.part` is still short: the next attempt then
     // resumes from a length the late flush goes on to extend.
-    download_file(&plan, &url).await.map(|_| ())
+    download_file(&plan, &url).await
 }
 
 /// The plan that fetches `file` of `job`: from the repository the file
 /// comes from, which is the download's own or an image model's companion's,
 /// at the commit it was resolved at, into the job's destination, checked
-/// against its SHA-256. A file of other bytes there is replaced only while
-/// no model being served uses it ([`replace_guard`]). The Hub's rate limit
+/// against its SHA-256. One to replace a file of other bytes there is
+/// fetched only while no model being served uses that file
+/// ([`may_be_replaced`]). The Hub's rate limit
 /// is kept in the manager's gate, the one its Hub client keeps.
 pub(super) fn plan_for<'a>(
     job: &'a DownloadJob,
@@ -222,22 +210,32 @@ pub(super) fn plan_for<'a>(
     }
 }
 
-/// The guard a replacement asks `served`: a file a model being served uses
-/// is refused, in the words [`served_refusal`] gives.
+/// [`may_be_replaced`], as a fetch asks it.
 fn replace_guard(served: Arc<dyn ServedFilesPort>) -> ReplaceGuard {
     Arc::new(move |path: PathBuf| {
         let served = Arc::clone(&served);
-        Box::pin(async move {
-            let Some(model) = served.served_model_using(&path).await else {
-                return Ok(());
-            };
-            let file = path.file_name().map_or_else(
-                || path.display().to_string(),
-                |n| n.to_string_lossy().into_owned(),
-            );
-            Err(served_refusal(&file, &model))
-        })
+        Box::pin(async move { may_be_replaced(served.as_ref(), &path).await })
     })
+}
+
+/// Whether the file at `path` may be replaced or deleted: not while a model
+/// being served uses it, as `served` answers.
+///
+/// # Errors
+///
+/// The sentence it is refused with, in the words [`served_refusal`] gives.
+pub(super) async fn may_be_replaced(
+    served: &dyn ServedFilesPort,
+    path: &Path,
+) -> Result<(), String> {
+    let Some(model) = served.served_model_using(path).await else {
+        return Ok(());
+    };
+    let file = path.file_name().map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    );
+    Err(served_refusal(&file, &model))
 }
 
 #[cfg(test)]

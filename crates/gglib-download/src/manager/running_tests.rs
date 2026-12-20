@@ -139,7 +139,13 @@ async fn a_download_with_nothing_left_waiting_is_not_active() {
     };
     let stray = ShardGroupId::new("owner/a:Q8_0:stray");
     let mut tracker = manager.shard_tracker.lock().await;
-    tracker.on_shard_done(&stray, 0, "zeta.Q8_0.gguf".into(), 2, &metadata);
+    tracker.on_shard_done(
+        &stray,
+        0,
+        LandedFile::in_place("zeta.Q8_0.gguf"),
+        2,
+        &metadata,
+    );
     assert!(tracker.has_open_groups());
     drop(tracker);
 

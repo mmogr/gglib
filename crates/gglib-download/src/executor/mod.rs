@@ -36,20 +36,11 @@ fn http_client() -> &'static Client {
     CLIENT.get_or_init(native::build_client)
 }
 
-/// Asked before a file already at a destination is replaced, with its path:
-/// `Err` holds the sentence the replacement is refused with, as when a model
-/// being served uses the file.
+/// Asked before a file that would replace one already at a destination is
+/// fetched, with its path: `Err` holds the sentence it is refused with, as
+/// when a model being served uses the file.
 pub(crate) type ReplaceGuard =
     Arc<dyn Fn(PathBuf) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send>> + Send + Sync>;
-
-/// Ask `guard`, when there is one, whether the file at `dest` may be
-/// replaced.
-pub(crate) async fn may_replace(guard: Option<&ReplaceGuard>, dest: &Path) -> Result<(), String> {
-    match guard {
-        Some(guard) => guard(dest.to_path_buf()).await,
-        None => Ok(()),
-    }
-}
 
 /// One file to fetch into a directory.
 pub(crate) struct DownloadPlan<'a> {
@@ -82,56 +73,56 @@ pub(crate) struct DownloadPlan<'a> {
     /// at once (`ranges.rs`); one, or zero, fetches it over one.
     pub connections: usize,
     /// Asked before a file of other bytes at the destination is fetched
-    /// again, and again just before the verified copy is renamed over it.
+    /// again.
     pub replace_guard: Option<ReplaceGuard>,
 }
 
-/// What became of a file a plan named.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Where a file a plan named is, verified.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Landed {
-    /// The file at the destination already hashed to the plan's SHA-256,
-    /// and was kept: nothing was asked of the Hub for it.
+    /// In place: the file at the destination already hashed to the plan's
+    /// SHA-256, and nothing was asked of the Hub for it.
     Adopted,
-    /// The file was fetched, verified and put in place, over any copy that
-    /// was there.
-    Fetched,
+    /// Staged beside the destination at this path. What is at the
+    /// destination, if anything, is as it was.
+    Staged(PathBuf),
 }
 
-/// Bring the file `plan` names into place, and say how.
+/// Bring the bytes of the file `plan` names to the disk, verified, and say
+/// where they are. Nothing at the destination is replaced here.
 ///
 /// A file already at the destination is hashed first, in the caller's task
 /// with a note on the row: one that hashes to the plan's SHA-256 is kept
 /// ([`Landed::Adopted`]). Otherwise the native transport fetches it from
 /// `url`, the address the Hub the download was resolved on gives for it
-/// (`HfClientPort::file_url`), and a file of other bytes stays where it is
-/// until the verified copy is renamed over it ([`Landed::Fetched`]). The
-/// plan's replace guard is asked before such a file is fetched again, and
-/// again before the rename; a refusal at the rename leaves the verified
-/// part, which the next fetch puts in place with nothing asked of the Hub.
-/// The caller sees the file's count reach its size only here, once the file
-/// is in place.
+/// (`HfClientPort::file_url`), to a part beside the destination
+/// ([`Landed::Staged`]). A part an earlier fetch left whole is verified and
+/// answered with nothing asked of the Hub. The plan's replace guard is asked
+/// before a file of other bytes is fetched again, so nobody waits for a file
+/// that may not be replaced. The count of a file in place reaches its size
+/// here; a staged one's stops a byte short, until its download's files are
+/// put in place.
 pub(crate) async fn download_file(
     plan: &DownloadPlan<'_>,
     url: &str,
 ) -> Result<Landed, DownloadError> {
     let dest = plan.destination.join(plan.file);
     let counter = Arc::new(FileCounter::new(Some(plan.size), plan.progress.clone()));
-    let landed = if on_disk_already(plan, &dest).await? {
+    if on_disk_already(plan, &dest).await? {
         // The whole file is here: no part of it is needed, these bytes'
         // own included.
         native::remove_other_parts(&dest, &dest);
-        Landed::Adopted
-    } else {
-        if dest.exists() {
-            may_replace(plan.replace_guard.as_ref(), &dest)
-                .await
-                .map_err(DownloadError::conflict)?;
-        }
-        run_native(plan, &dest, url, &counter).await?;
-        Landed::Fetched
-    };
-    counter.finish(existing_len(&dest));
-    Ok(landed)
+        counter.finish(existing_len(&dest));
+        return Ok(Landed::Adopted);
+    }
+    if dest.exists()
+        && let Some(guard) = &plan.replace_guard
+    {
+        guard(dest.clone()).await.map_err(DownloadError::conflict)?;
+    }
+    run_native(plan, &dest, url, &counter)
+        .await
+        .map(Landed::Staged)
 }
 
 /// Whether the file at `dest` is the one `plan` names: as long as its size,
@@ -157,14 +148,14 @@ async fn on_disk_already(plan: &DownloadPlan<'_>, dest: &Path) -> Result<bool, D
 }
 
 /// Fetch the file from `url` over plain HTTPS, to the part named for its
-/// SHA-256, every other part of it removed first, and rename it over
-/// whatever is at the destination once verified.
+/// SHA-256, every other part of it removed first. Answers the part, once it
+/// is verified.
 async fn run_native(
     plan: &DownloadPlan<'_>,
     dest: &Path,
     url: &str,
     counter: &Arc<FileCounter>,
-) -> Result<(), DownloadError> {
+) -> Result<PathBuf, DownloadError> {
     // A part of these bytes from an earlier attempt is carried on from; any
     // other part goes, its bytes being another file's.
     native::remove_other_parts(dest, &native::part_path_for(dest, plan.sha256));
@@ -173,7 +164,6 @@ async fn run_native(
         url,
         dest,
         sha256: plan.sha256.to_owned(),
-        replace_guard: plan.replace_guard.clone(),
         token: plan.token,
         expected_size: known_size(Some(plan.size)),
         progress: Some(counter.raw_callback()),
@@ -232,7 +222,6 @@ fn to_download_error(e: NativeError) -> DownloadError {
             DownloadError::integrity_failed(format!("{expected} bytes"), format!("{actual} bytes"))
         }
         NativeError::Io { operation, message } => DownloadError::io(operation, message),
-        NativeError::InUse(why) => DownloadError::conflict(why),
         NativeError::TooManyRedirects(url) => {
             DownloadError::network(format!("too many redirects for {url}"))
         }

@@ -94,11 +94,15 @@ async fn a_file_on_disk_of_the_plans_bytes_is_adopted() {
     );
 }
 
-/// A file on disk of other bytes, of the same length, is fetched again and
-/// replaced. It stays in place, as it was, until the verified copy is
-/// renamed over it: never absent.
+/// Where a fetch of `sha256` into `dir` stages its file.
+fn part(dir: &Path, sha256: &str) -> PathBuf {
+    dir.join(format!("model.gguf.{}.part", &sha256[..16]))
+}
+
+/// A file on disk of other bytes, of the same length, is fetched again
+/// beside it: it stays in place, as it was, all the while and after.
 #[tokio::test]
-async fn a_file_on_disk_of_other_bytes_is_replaced_and_never_absent() {
+async fn a_file_on_disk_of_other_bytes_stays_while_its_successor_is_staged() {
     let body = body_of(4096);
     let sha256 = sha256_of(&body);
     let server = TestServer::start(vec![Reply::File {
@@ -123,16 +127,17 @@ async fn a_file_on_disk_of_other_bytes_is_replaced_and_never_absent() {
         .await
         .expect("the file is fetched");
 
-    assert_eq!(landed, Landed::Fetched);
-    assert_eq!(std::fs::read(&dest).unwrap(), body);
+    let staged = part(dir.path(), &sha256);
+    assert_eq!(landed, Landed::Staged(staged.clone()));
+    assert_eq!(std::fs::read(&staged).unwrap(), body);
+    assert_eq!(std::fs::read(&dest).unwrap(), old);
     let seen = while_fetching.lock().unwrap().clone();
     assert!(!seen.is_empty());
     assert!(
         seen.iter()
             .all(|on_disk| on_disk.as_deref() == Some(old.as_slice())),
-        "the old file stays whole until the new one replaces it"
+        "the old file stays whole"
     );
-    assert_eq!(left(dir.path()), ["model.gguf"]);
 }
 
 /// A fetch that dies part-way leaves the file it was replacing where it
@@ -183,9 +188,9 @@ async fn a_part_of_other_bytes_is_not_carried_on_from() {
         .await
         .expect("the file is fetched");
 
-    assert_eq!(std::fs::read(dir.path().join("model.gguf")).unwrap(), body);
+    assert_eq!(std::fs::read(part(dir.path(), &sha256)).unwrap(), body);
     assert_eq!(server.ranges(), [None], "asked from its start");
-    assert_eq!(left(dir.path()), ["model.gguf"]);
+    assert_eq!(left(dir.path()).len(), 1, "the other parts are gone");
 }
 
 /// A part of the same bytes is carried on from, whatever commit it was
@@ -211,15 +216,15 @@ async fn a_part_of_the_same_bytes_is_carried_on_across_a_commit() {
         .await
         .expect("the file is fetched");
 
-    assert_eq!(std::fs::read(dir.path().join("model.gguf")).unwrap(), body);
+    assert_eq!(std::fs::read(dir.path().join(&part)).unwrap(), body);
     assert_eq!(server.ranges(), [Some("bytes=1500-".to_owned())]);
-    assert_eq!(left(dir.path()), ["model.gguf"]);
+    assert_eq!(left(dir.path()), [part]);
 }
 
-/// A part already whole and verified, left by a fetch whose rename did not
-/// happen, is put in place by the rename alone, with nothing asked.
+/// A part already whole, left by a download that failed after it was
+/// fetched, is answered as it is, with nothing asked.
 #[tokio::test]
-async fn a_whole_verified_part_is_put_in_place_with_nothing_asked() {
+async fn a_whole_part_is_verified_and_answered_with_nothing_asked() {
     let body = body_of(4096);
     let sha256 = sha256_of(&body);
     let dir = tempfile::tempdir().expect("tempdir");
@@ -231,11 +236,10 @@ async fn a_whole_verified_part_is_put_in_place_with_nothing_asked() {
 
     let landed = download_file(&plan, NO_URL)
         .await
-        .expect("the part is put in place");
+        .expect("the part is verified");
 
-    assert_eq!(landed, Landed::Fetched);
-    assert_eq!(std::fs::read(&dest).unwrap(), body);
-    assert_eq!(left(dir.path()), ["model.gguf"]);
+    assert_eq!(landed, Landed::Staged(dir.path().join(&part)));
+    assert_eq!(std::fs::read(&dest).unwrap(), other_bytes(4096));
 }
 
 /// A transfer whose bytes are not the plan's fails as an integrity error
@@ -303,7 +307,7 @@ async fn a_plans_connections_reach_the_native_transport() {
         .await
         .expect("the file arrives");
 
-    assert_eq!(std::fs::read(dir.path().join("model.gguf")).unwrap(), body);
+    assert_eq!(std::fs::read(part(dir.path(), &sha256)).unwrap(), body);
     let ranges = pair.cdn_ranges();
     assert_eq!(ranges.len(), 5, "{ranges:?}");
     assert!(
@@ -322,7 +326,7 @@ async fn a_plans_connections_reach_the_native_transport() {
         .await
         .expect("the file arrives");
 
-    assert_eq!(std::fs::read(dir.path().join("model.gguf")).unwrap(), body);
+    assert_eq!(std::fs::read(part(dir.path(), &sha256)).unwrap(), body);
     assert_eq!(pair.cdn_ranges(), [None]);
 }
 
@@ -393,58 +397,6 @@ async fn a_replacement_the_guard_refuses_is_not_fetched() {
     assert_eq!(std::fs::read(&dest).unwrap(), old);
 }
 
-/// A model started while the replacement was fetched refuses it at the
-/// rename: the old file stays and the verified part with it, and the next
-/// fetch, the model stopped, only renames it, asking nothing of the Hub.
-#[tokio::test]
-async fn a_replacement_refused_at_the_rename_keeps_its_verified_part() {
-    let body = body_of(4096);
-    let sha256 = sha256_of(&body);
-    let server = TestServer::start(vec![Reply::File {
-        body: body.clone(),
-        etag: None,
-    }])
-    .await;
-    let dir = tempfile::tempdir().expect("tempdir");
-    let dest = dir.path().join("model.gguf");
-    let old = other_bytes(4096);
-    std::fs::write(&dest, &old).unwrap();
-    let (mut plan, _) = plan(dir.path(), 4096, &sha256);
-    let (refusing, asked) = guard(&dest, vec![None, Some("served now")]);
-    plan.replace_guard = Some(refusing);
-
-    let refused = download_file(&plan, &server.url()).await;
-
-    assert!(
-        matches!(&refused, Err(e) if e.to_string() == "served now"),
-        "{refused:?}"
-    );
-    assert_eq!(
-        *asked.lock().unwrap(),
-        [dest.clone(), dest.clone()],
-        "the destination, before the fetch and at the rename"
-    );
-    assert_eq!(std::fs::read(&dest).unwrap(), old, "the old file stays");
-    let part = dir
-        .path()
-        .join(format!("model.gguf.{}.part", &sha256[..16]));
-    assert_eq!(
-        std::fs::read(&part).unwrap(),
-        body,
-        "the verified part stays"
-    );
-    assert_eq!(server.request_count(), 1);
-
-    let landed = download_file(&plan, &server.url())
-        .await
-        .expect("the part is put in place");
-
-    assert_eq!(landed, Landed::Fetched);
-    assert_eq!(std::fs::read(&dest).unwrap(), body);
-    assert_eq!(server.request_count(), 1, "nothing more is asked");
-    assert_eq!(left(dir.path()), ["model.gguf"]);
-}
-
 /// With nothing at the destination there is nothing to replace: the file is
 /// fetched and put in place, and the guard, which refuses everything, is
 /// never asked.
@@ -466,8 +418,7 @@ async fn a_new_file_is_fetched_without_asking_the_guard() {
         .await
         .expect("the file is fetched");
 
-    assert_eq!(landed, Landed::Fetched);
-    assert_eq!(std::fs::read(dir.path().join("model.gguf")).unwrap(), body);
+    assert_eq!(landed, Landed::Staged(part(dir.path(), &sha256)));
     assert!(asked.lock().unwrap().is_empty(), "the guard is never asked");
 }
 
@@ -492,7 +443,8 @@ async fn a_file_of_the_plans_bytes_is_adopted_without_asking_the_guard() {
 }
 
 /// A file kept for being the plan's bytes leaves no part of it behind: a
-/// part under no SHA-256's name, and one under another's, both go.
+/// part under no SHA-256's name, and one under another's, both go. A file
+/// of the user's own, named like one, is no part and stays.
 #[tokio::test]
 async fn an_adopted_file_leaves_no_part_behind() {
     let body = body_of(4096);
@@ -502,6 +454,10 @@ async fn an_adopted_file_leaves_no_part_behind() {
     std::fs::write(dir.path().join("model.gguf.part"), &body[..100]).unwrap();
     let elsewhere = format!("model.gguf.{}.part", &sha256_of(&other_bytes(4096))[..16]);
     std::fs::write(dir.path().join(&elsewhere), b"other").unwrap();
+    let mine = ["model.gguf.backup.part", "model.gguf.0123456789abcdeg.part"];
+    for name in mine {
+        std::fs::write(dir.path().join(name), b"mine").unwrap();
+    }
     let (plan, _) = plan(dir.path(), 4096, &sha256);
 
     let landed = download_file(&plan, NO_URL)
@@ -509,7 +465,7 @@ async fn an_adopted_file_leaves_no_part_behind() {
         .expect("the file is kept");
 
     assert_eq!(landed, Landed::Adopted);
-    assert_eq!(left(dir.path()), ["model.gguf"]);
+    assert_eq!(left(dir.path()), ["model.gguf", mine[1], mine[0]]);
 }
 
 /// A gated repository lists its files to anyone and refuses their bytes:

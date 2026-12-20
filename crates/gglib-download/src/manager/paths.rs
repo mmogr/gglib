@@ -104,11 +104,6 @@ impl DownloadDestination {
     pub(crate) fn primary_path(&self) -> Option<PathBuf> {
         self.files.first().map(|f| self.model_dir.join(f))
     }
-
-    /// Get all file paths.
-    pub(crate) fn all_paths(&self) -> Vec<PathBuf> {
-        self.files.iter().map(|f| self.model_dir.join(f)).collect()
-    }
 }
 
 #[cfg(test)]
@@ -144,18 +139,5 @@ mod tests {
             dest.primary_path(),
             Some(PathBuf::from("/models/test_model/file1.gguf"))
         );
-    }
-
-    #[test]
-    fn all_paths_returns_full_paths() {
-        let base = PathBuf::from("/models");
-        let files = vec!["file1.gguf".to_string(), "file2.gguf".to_string()];
-
-        let dest = DownloadDestination::plan(&base, "test/model", files);
-        let paths = dest.all_paths();
-
-        assert_eq!(paths.len(), 2);
-        assert_eq!(paths[0], PathBuf::from("/models/test_model/file1.gguf"));
-        assert_eq!(paths[1], PathBuf::from("/models/test_model/file2.gguf"));
     }
 }

@@ -7,6 +7,7 @@ use gglib_core::ports::{ResolvedFile, STAND_IN_REPO};
 
 use super::*;
 use crate::manager::shard_group_tracker::ShardGroupTracker;
+use crate::manager::swap::LandedFile;
 use crate::queue::ShardGroupId;
 
 fn dir() -> PathBuf {
@@ -15,8 +16,7 @@ fn dir() -> PathBuf {
 
 fn job(file: &str) -> CompletedJob {
     CompletedJob {
-        primary_path: dir().join(file),
-        all_paths: vec![dir().join(file)],
+        file: LandedFile::in_place(dir().join(file)),
         repo_id: "owner/zeta-GGUF".to_string(),
         variant_label: Some("Q8_0".to_owned()),
     }
@@ -48,7 +48,10 @@ fn complete(shards: &[&str], with_projector: bool) -> GroupComplete {
     let entries = group(shards, with_projector);
     let first = job(shards[0]);
     GroupComplete {
-        ordered_paths: entries.iter().map(|file| dir().join(&file.path)).collect(),
+        files: entries
+            .iter()
+            .map(|file| LandedFile::in_place(dir().join(&file.path)))
+            .collect(),
         metadata: GroupMetadata::of(&first, &resolution(entries, &[])),
     }
 }
@@ -100,7 +103,10 @@ fn a_group_without_a_projector_has_none() {
 fn the_tags_and_identity_are_carried_over() {
     let entries = group(&["zeta.Q8_0.gguf"], true);
     let download = GroupComplete {
-        ordered_paths: entries.iter().map(|file| dir().join(&file.path)).collect(),
+        files: entries
+            .iter()
+            .map(|file| LandedFile::in_place(dir().join(&file.path)))
+            .collect(),
         metadata: GroupMetadata::of(&job("zeta.Q8_0.gguf"), &resolution(entries, &["vision"])),
     }
     .into_completed_download();
@@ -139,12 +145,14 @@ fn a_companion_is_handed_over_apart_and_is_not_a_shard() {
         ),
     ];
     let complete = GroupComplete {
-        ordered_paths: vec![
+        files: [
             dir().join("zeta.Q8_0.gguf"),
             dir().join("mmproj-F16.gguf"),
             vae.clone(),
             t5.clone(),
-        ],
+        ]
+        .map(LandedFile::in_place)
+        .to_vec(),
         metadata: GroupMetadata::of(&job("zeta.Q8_0.gguf"), &resolution(entries, &[])),
     };
 
@@ -254,7 +262,7 @@ fn the_tracker_completes_a_group_whose_projector_finished_first() {
     let after_projector = tracker.on_shard_done(
         &group_id,
         1,
-        projector_job.primary_path,
+        projector_job.file,
         metadata.expected_files(),
         &metadata,
     );
@@ -266,7 +274,7 @@ fn the_tracker_completes_a_group_whose_projector_finished_first() {
         .on_shard_done(
             &group_id,
             0,
-            weights_job.primary_path,
+            weights_job.file,
             metadata.expected_files(),
             &metadata,
         )

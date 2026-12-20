@@ -81,13 +81,19 @@ impl GroupMeter {
         );
     }
 
-    /// The file in flight is in place: its counts join those of the files
+    /// The file in flight is verified: its counts join those of the files
     /// before it, and the next file starts from nothing.
     pub(crate) fn file_done(&mut self) {
         self.done_bytes += self.file.bytes;
         self.done_wire += self.file.wire;
         self.file = FileProgress::default();
         self.notice = None;
+    }
+
+    /// Every file of the download is in place, which makes it whole: until
+    /// then a file fetched counts a byte short of its size.
+    pub(crate) fn all_in_place(&mut self) {
+        self.done_bytes = self.total.unwrap_or(self.done_bytes);
     }
 
     /// What the meter reads now.

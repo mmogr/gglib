@@ -14,7 +14,8 @@
 //! It writes, hashes, resumes, counts reconnects, waits out rate limits and
 //! verifies nothing itself. A request that does not bring its chunk ends
 //! the pass, unless another request for the same chunk is still under way
-//! (a changed file, the Hub's rate limit and a cancel end it all the same),
+//! (a file of other bytes, a changed one, the Hub's rate limit and a cancel
+//! end it all the same),
 //! and the pass goes back to `download_gated` as one connection's does. The
 //! only request asked again inside a pass is the chunk the writer waits on,
 //! once, when it is slow.
@@ -450,13 +451,14 @@ impl<'s> Window<'s> {
         asking.live -= 1;
         let bytes = match bytes {
             Ok(bytes) => bytes,
-            // A changed file, the Hub's rate limit and a cancel end the
-            // pass whatever the other request is doing.
+            // A file of other bytes, a changed one, the Hub's rate limit and
+            // a cancel end the pass whatever the other request is doing.
             Err(ended)
                 if asking.live > 0
                     && !matches!(
                         ended,
-                        NativeError::Changed(_)
+                        NativeError::OtherBytes { .. }
+                            | NativeError::Changed(_)
                             | NativeError::RateLimited(_)
                             | NativeError::Cancelled
                     ) =>

@@ -156,7 +156,11 @@ impl Fixture {
             revision: plan.revision.to_string(),
             sha256: plan.sha256.to_string(),
         };
-        let completed = worker::completed(&job).expect("the job has its file");
+        let completed = worker::CompletedJob {
+            file: LandedFile::in_place(job.destination.primary_path().expect("a file")),
+            repo_id: job.id.model_id().to_owned(),
+            variant_label: job.id.quantization().map(str::to_owned),
+        };
         self.manager
             .finalize_job(&started.item, started.lease, Ok(completed))
             .await;

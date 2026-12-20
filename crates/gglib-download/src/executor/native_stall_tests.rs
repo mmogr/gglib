@@ -53,7 +53,6 @@ fn quiet_request<'a>(
         url,
         dest: &fx.dest,
         sha256: String::new(),
-        replace_guard: None,
         token: None,
         expected_size: Some(size as u64),
         progress: Some(Arc::new(move |raw| {

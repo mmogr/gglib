@@ -7,6 +7,7 @@ mod paths;
 mod publish;
 mod running;
 mod shard_group_tracker;
+mod swap;
 mod worker;
 
 #[cfg(test)]
@@ -16,11 +17,15 @@ mod duplicate_guard_tests;
 #[cfg(test)]
 mod group_registration_tests;
 #[cfg(test)]
+mod machine_tests;
+#[cfg(test)]
 mod projector_group_tests;
 #[cfg(test)]
 mod revision_tests;
 #[cfg(test)]
 mod runner_tests;
+#[cfg(test)]
+mod swap_in_tests;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
@@ -54,8 +59,10 @@ use crate::queue::{DownloadQueue, QueuedItem};
 use crate::resolver::HfQuantizationResolver;
 use crate::variant_reader::HubSource;
 
+use crate::executor::Landed;
 pub(crate) use meter::GroupMeter;
 use shard_group_tracker::{GroupMetadata, ShardGroupTracker};
+use swap::{LandedFile, Swap};
 
 pub(crate) use worker::{CompletedJob, DownloadJob, ProgressUpdate, WorkerDeps};
 
@@ -72,6 +79,17 @@ pub(crate) const PROGRESS_TICK: Duration = Duration::from_millis(250);
 /// of the translation, and the only place in the crate that performs it.
 const fn app_event(event: DownloadEvent) -> AppEvent {
     AppEvent::Download { event }
+}
+
+/// Run `work`, which waits on the file system, off the async threads.
+/// `None` when it panicked, which is logged.
+async fn on_blocking_thread<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .inspect_err(|error| tracing::error!(%error, "File work panicked"))
+        .ok()
 }
 
 /// Lease ID for tracking active downloads.
@@ -654,7 +672,7 @@ impl DownloadManagerImpl {
             tracker.on_shard_done(
                 group_id,
                 shard_info.shard_index,
-                completed.primary_path.clone(),
+                completed.file.clone(),
                 metadata.expected_files(),
                 &metadata,
             )
@@ -664,8 +682,8 @@ impl DownloadManagerImpl {
         if let Some(complete) = group_complete {
             tracing::info!(
                 id = %item.id,
-                file_count = complete.ordered_paths.len(),
-                "All files downloaded, registering model"
+                file_count = complete.files.len(),
+                "All files verified, putting them in place"
             );
             Some(self.register_completed_model(item, complete).await)
         } else {
@@ -687,18 +705,20 @@ impl DownloadManagerImpl {
         tracing::info!(id = %item.id, "Single-file download completed");
 
         let complete = shard_group_tracker::GroupComplete {
-            ordered_paths: completed.all_paths.clone(),
+            files: vec![completed.file.clone()],
             metadata: GroupMetadata::of(&completed, &item.download),
         };
         self.register_completed_model(item, complete).await
     }
 
-    /// Register a completed model (all shards downloaded).
+    /// Put a download's verified files in place and register its model: both
+    /// or neither.
     ///
     /// This is the single point of model registration, called only when
-    /// all shards in a group are complete (or for single-file downloads).
-    /// Returns how the download ended: a model that could not be registered
-    /// is a failed download, whatever is on disk.
+    /// every file of a group is verified (or for single-file downloads).
+    /// Nothing is replaced while a model being served uses it, and when a
+    /// file cannot be put in place or the model cannot be registered, every
+    /// old file is put back. Returns how the download ended.
     ///
     /// An upgrade rewrites its model's row instead of adding one, and
     /// announces the row as it now is.
@@ -710,12 +730,26 @@ impl DownloadManagerImpl {
         // The weights are the model's files; a projector is handed over
         // apart, to be linked. The tags and the commit are the download's
         // own, from the answer it was resolved from.
+        let files = complete.files.clone();
         let completed = complete.into_completed_download();
+        let swap = match self.swap_in(files).await {
+            Ok(swap) => swap,
+            Err(error) => {
+                tracing::warn!(id = %item.id, %error, "The files were not put in place");
+                return DownloadOutcome::Failed {
+                    error: error.to_string(),
+                };
+            }
+        };
+        if let Some(meter) = self.meters().get_mut(&item.id) {
+            meter.all_in_place();
+        }
         self.set_phase(&item.id, DownloadPhase::Registering).await;
 
         let into = item.upgrade.as_ref().map(|upgrade| upgrade.model_id);
         match self.model_registrar.register_model(&completed, into).await {
             Ok(registered) => {
+                on_blocking_thread(move || swap.commit()).await;
                 if item.upgrade.is_some() {
                     let model = (&registered.model).into();
                     self.event_emitter.emit(AppEvent::model_updated(model));
@@ -762,15 +796,34 @@ impl DownloadManagerImpl {
                 tracing::warn!(
                     error = %e,
                     path = %completed.primary_path.display(),
-                    "Failed to register model - files downloaded but won't appear in library"
+                    "Failed to register model - the files on disk are put back as they were"
                 );
-                // The files are there and the model is not: the download
-                // failed, and says why.
+                let left = on_blocking_thread(move || swap.roll_back())
+                    .await
+                    .unwrap_or_default();
                 DownloadOutcome::Failed {
-                    error: format!("Registration failed: {e}"),
+                    error: format!("Registration failed: {e}{left}"),
                 }
             }
         }
+    }
+
+    /// Put `files` in place, the old ones set aside, once no model being
+    /// served uses one that would be replaced.
+    async fn swap_in(&self, files: Vec<LandedFile>) -> Result<Swap, DownloadError> {
+        if let Some(served) = self.served.get() {
+            let replaced = files
+                .iter()
+                .filter(|file| matches!(file.landed, Landed::Staged(_)) && file.path.exists());
+            for file in replaced {
+                worker::may_be_replaced(served.as_ref(), &file.path)
+                    .await
+                    .map_err(DownloadError::conflict)?;
+            }
+        }
+        on_blocking_thread(move || Swap::put_in_place(&files))
+            .await
+            .unwrap_or_else(|| Err(DownloadError::other("the files could not be put in place")))
     }
 
     /// Extract files from a queued item.

@@ -12,7 +12,7 @@ use gglib_core::ports::{GgufParserPort, HfClientPort, QuantizationResolver, Reso
 
 use super::types::{CliDownloadRequest, CliDownloadResult, CliUpdateRequest};
 use super::utils::model_directory;
-use crate::executor::{DownloadPlan, download_file};
+use crate::executor::{DownloadPlan, Landed, download_file};
 use crate::manager::PROGRESS_TICK;
 use crate::resolver::HfQuantizationResolver;
 use crate::solo::{RowCallback, fetch_solo};
@@ -98,7 +98,13 @@ pub(super) async fn download(
     };
     fetch_files(id, &resolution.files, &transfer, rows.as_ref(), |plan| {
         let url = hub.file_url(plan.repo_id, plan.file, plan.revision);
-        async move { download_file(&plan, &url).await.map(|_| ()) }
+        let dest = plan.destination.join(plan.file);
+        async move {
+            if let Landed::Staged(part) = download_file(&plan, &url).await? {
+                fs::rename(part, dest).map_err(|e| DownloadError::io("rename", e.to_string()))?;
+            }
+            Ok(())
+        }
     })
     .await?;
 

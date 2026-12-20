@@ -122,7 +122,13 @@ async fn a_cancel_after_ok_is_cancelled_and_the_group_stays_closed() {
     };
     let mut tracker = f.manager.shard_tracker.lock().await;
     let open_at_the_end = tracker.has_open_groups();
-    let late = tracker.on_shard_done(&group, 1, "mmproj-F16.gguf".into(), 2, &metadata);
+    let late = tracker.on_shard_done(
+        &group,
+        1,
+        LandedFile::in_place("mmproj-F16.gguf"),
+        2,
+        &metadata,
+    );
     let open_after_a_late_file = tracker.has_open_groups();
     drop(tracker);
     assert!(!open_at_the_end);

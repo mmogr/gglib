@@ -5,7 +5,7 @@
 //! its shard count are the weights' alone; the projector and the companions
 //! are handed over apart, to be linked.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use gglib_core::domain::{ComponentRole, Model};
 use gglib_core::paths::canonical_model_path;
@@ -48,7 +48,8 @@ impl GroupComplete {
         let mut weights = Vec::new();
         let mut projectors = Vec::new();
         let mut components = Vec::new();
-        for (index, path) in self.ordered_paths.iter().cloned().enumerate() {
+        let all_paths: Vec<PathBuf> = self.files.into_iter().map(|file| file.path).collect();
+        for (index, path) in all_paths.iter().cloned().enumerate() {
             match entries.get(index) {
                 Some(entry) if entry.role.is_projector() => projectors.push(path),
                 Some(entry) => match entry.component {
@@ -69,7 +70,7 @@ impl GroupComplete {
             components,
             is_sharded: weights.len() > 1,
             file_paths: (weights.len() > 1).then_some(weights),
-            all_paths: self.ordered_paths,
+            all_paths,
             variant_label: self.metadata.variant_label,
             repo_id: self.metadata.repo_id,
             commit_sha: self.metadata.commit_sha,

@@ -226,10 +226,7 @@ async fn a_job_run_again_carries_on_from_the_part() {
         .expect("the fetch completes");
 
     assert_eq!(server.ranges(), [Some(format!("bytes={kept}-"))]);
-    assert_eq!(
-        std::fs::read(job.destination.model_dir.join("again.gguf")).unwrap(),
-        body
-    );
+    assert_eq!(std::fs::read(&part).unwrap(), body);
 }
 
 /// A download the Hub refused for its rate limit shows the wait on its row,
