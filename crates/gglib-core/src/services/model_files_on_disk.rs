@@ -3,7 +3,7 @@
 //! A model uses its weights and their later shards, its projector, the
 //! files its component links name, and every file its records name, read in
 //! its folder ([`recorded_files`]). Whether two paths name one file is the
-//! file system's to say, not their spelling's ([`same_file`]).
+//! file system's to say, not their spelling's ([`same_file()`]).
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -61,7 +61,7 @@ pub fn files_on_disk(model: &Model, records: &[ModelFile]) -> Vec<FileOnDisk> {
 }
 
 /// Whether `model`, whose records are `records`, uses the file at `path`
-/// ([`files_on_disk`], [`same_file`]).
+/// ([`files_on_disk`], [`same_file()`]).
 #[must_use]
 pub fn uses_file(model: &Model, records: &[ModelFile], path: &Path) -> bool {
     files_on_disk(model, records)

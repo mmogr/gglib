@@ -90,7 +90,7 @@ impl InUse {
     }
 
     /// Whether the file at `file` is one of them, compared as they are on
-    /// disk now ([`same_file`]). One that cannot be told from any of them is.
+    /// disk now ([`same_file()`]). One that cannot be told from any of them is.
     ///
     /// The answer is of this moment: a file put in place since may be this
     /// one under another spelling. Ask just before the file is deleted.
