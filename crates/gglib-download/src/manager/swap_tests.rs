@@ -204,6 +204,7 @@ fn an_old_file_left_only_as_its_copy_is_put_back_by_a_roll_back() {
 
 /// A link at a destination is replaced itself: the file it leads to is
 /// another's, and is not touched.
+// Unix-only: on Windows a link to a file needs a privilege a test has not.
 #[cfg(unix)]
 #[test]
 fn a_link_is_replaced_and_what_it_leads_to_is_not() {

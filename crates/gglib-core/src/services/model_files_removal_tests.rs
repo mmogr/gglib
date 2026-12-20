@@ -95,7 +95,6 @@ fn a_record_that_leads_out_of_the_folder_names_nothing() {
 }
 
 /// Nor through a folder that is a link to another.
-#[cfg(unix)]
 #[test]
 fn a_record_through_a_linked_folder_names_nothing() {
     let dir = folder(&["model/a.gguf", "theirs/b.gguf"]);
