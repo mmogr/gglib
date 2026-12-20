@@ -204,10 +204,7 @@ async fn a_quantization_the_repository_lacks_fails_to_resolve() {
         .resolve(REPO, "Q4_K_M")
         .await;
 
-    assert!(matches!(
-        refused,
-        Err(DownloadError::ResolutionFailed { .. })
-    ));
+    assert!(matches!(refused, Err(DownloadError::NotFound { .. })));
 }
 
 // ── An image model's companions ──────────────────────────────────────────

@@ -23,6 +23,13 @@ pub const ENDPOINT_DIFFERS: &str = gglib_core::contracts::http::daemon::ENDPOINT
 /// The `type` of [`HttpError::HubLimited`]'s body.
 pub(crate) const HUB_LIMITED: &str = gglib_core::contracts::http::daemon::HUB_LIMITED_TYPE;
 
+/// The `type` of the body for a repository Hugging Face answers only to a
+/// token.
+const HUB_TOKEN_REQUIRED: &str = gglib_core::contracts::http::daemon::HUB_TOKEN_REQUIRED_TYPE;
+
+/// The `type` of the body when the disk has no room.
+const NO_SPACE: &str = gglib_core::contracts::http::daemon::NO_SPACE_TYPE;
+
 /// Axum-specific error type.
 #[derive(Debug, Error)]
 pub enum HttpError {
@@ -244,6 +251,16 @@ impl From<GuiError> for HttpError {
             } => Self::HubLimited {
                 bucket,
                 retry_after,
+                message,
+            },
+            GuiError::TokenRequired(message) => Self::Coded {
+                status: StatusCode::FORBIDDEN,
+                code: HUB_TOKEN_REQUIRED,
+                message,
+            },
+            GuiError::NoSpace(message) => Self::Coded {
+                status: StatusCode::INSUFFICIENT_STORAGE,
+                code: NO_SPACE,
                 message,
             },
             GuiError::Internal(msg) => Self::Internal(msg),
@@ -489,6 +506,43 @@ mod tests {
                 "metadata": { "bucket": "api", "retry_after_secs": 10 },
             })
         );
+    }
+
+    /// A gated repository is a 403 of its own type, never the 401 a caller
+    /// reads as its own key refused; a full disk is a 507.
+    #[tokio::test]
+    async fn a_gated_repository_and_a_full_disk_each_have_a_type() {
+        use gglib_core::download::DownloadError;
+
+        let cases = [
+            (
+                DownloadError::token_required("owner/gated"),
+                403,
+                "hub_token_required",
+                "Hugging Face does not show owner/gated: it is gated or private, or does not \
+                 exist. Set HF_TOKEN, to a token that may read it, where gglib's service is \
+                 started.",
+            ),
+            (
+                DownloadError::no_space(2048, 1024),
+                507,
+                "no_space",
+                "There is not enough room on the disk: 2.00 KiB are still to be downloaded, and \
+                 1.00 KiB are free.",
+            ),
+        ];
+        for (error, status, code, said) in cases {
+            let refused = HttpError::from(GuiError::from(error)).into_response();
+            assert_eq!(refused.status().as_u16(), status);
+            let body = axum::body::to_bytes(refused.into_body(), usize::MAX)
+                .await
+                .expect("the body");
+            let body: serde_json::Value = serde_json::from_slice(&body).expect("JSON");
+            assert_eq!(
+                body,
+                serde_json::json!({ "error": said, "status": status, "type": code })
+            );
+        }
     }
 
     /// Another 429 is not the Hub's limit: it carries no such type.

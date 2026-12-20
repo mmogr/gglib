@@ -55,7 +55,7 @@ async fn a_request_two_models_hold_is_refused_with_every_label_that_holds_it() {
 
     let refused = resolver(&hub(&files)).resolve(REPO, "Q4_K_M").await;
 
-    let Err(DownloadError::ResolutionFailed { message }) = refused else {
+    let Err(DownloadError::NotFound { message }) = refused else {
         panic!("not refused as ambiguous: {refused:?}");
     };
     assert_eq!(
@@ -80,7 +80,7 @@ async fn a_request_only_drafts_hold_is_refused_with_their_labels() {
 
     let refused = resolver(&hub(&files)).resolve(REPO, "Q4_K_M").await;
 
-    let Err(DownloadError::ResolutionFailed { message }) = refused else {
+    let Err(DownloadError::NotFound { message }) = refused else {
         panic!("not refused as ambiguous: {refused:?}");
     };
     assert_eq!(

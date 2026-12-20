@@ -28,23 +28,22 @@ struct Due {
 }
 
 /// What an update check that could not be made is to a caller of model
-/// `id`'s: a model that is not there is not found; one with nothing to
-/// compare, or whose label its repository does not have, a conflict in the
-/// check's sentence; the Hub's rate limit [`GuiError::HubLimited`]; and any
-/// other failure internal.
+/// `id`'s: a model that is not there is not found, and one with nothing to
+/// compare a conflict in the check's sentence. What the Hub answered is its
+/// class's error ([`HfPortError::class`]), a variant the repository does not
+/// have in the check's sentence. Any other failure is internal.
 fn check_refused(id: i64, error: UpdateCheckError) -> GuiError {
     match error {
         UpdateCheckError::Repository(RepositoryError::NotFound(_)) => GuiError::NotFound {
             entity: "model",
             id: id.to_string(),
         },
-        refused @ (UpdateCheckError::NotFromHub { .. }
-        | UpdateCheckError::Hub(HfPortError::QuantizationNotFound { .. })) => {
-            GuiError::Conflict(refused.to_string())
+        refused @ UpdateCheckError::NotFromHub { .. } => GuiError::Conflict(refused.to_string()),
+        // In the check's words, which say what the model has to do with it.
+        UpdateCheckError::Hub(HfPortError::QuantizationNotFound { .. }) => {
+            GuiError::Missing(error.to_string())
         }
-        UpdateCheckError::Hub(limited @ HfPortError::RateLimited { .. }) => {
-            GuiError::from_hub("Could not check for updates", limited)
-        }
+        UpdateCheckError::Hub(hub) => GuiError::from(hub).context("Could not check for updates"),
         other => GuiError::Internal(other.to_string()),
     }
 }
@@ -70,8 +69,9 @@ impl ModelOps {
     ///
     /// # Errors
     ///
-    /// Not found for a model that is not there; a conflict for one that did
-    /// not come from the Hub, or whose label its repository does not have;
+    /// Not found for a model that is not there, and for one whose repository
+    /// or variant the Hub does not have; a conflict for one that did not come
+    /// from the Hub; [`GuiError::TokenRequired`] for a gated repository;
     /// [`GuiError::HubLimited`] at the Hub's rate limit; otherwise internal.
     pub async fn check_update(&self, id: i64) -> Result<UpdateCheck, GuiError> {
         self.deps
@@ -242,9 +242,7 @@ impl ModelOps {
                 "A download of {id} is already waiting or running. Upgrade the model once it \
                  has ended."
             )),
-            e => GuiError::from_download_or("The upgrade could not be queued", e, |e| {
-                GuiError::Internal(format!("The upgrade could not be queued: {e}"))
-            }),
+            e => GuiError::from(e).context("The upgrade could not be queued"),
         })?;
         Ok(UpgradeQueued {
             id: Some(download.to_string()),

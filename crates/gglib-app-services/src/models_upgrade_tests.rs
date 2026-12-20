@@ -116,10 +116,10 @@ async fn a_model_not_from_the_hub_is_a_conflict_and_the_hub_is_not_asked() {
     assert_eq!(hub.snapshots_of(UPGRADE_REPO), 0);
 }
 
-/// A label the repository does not have is a conflict that names it and
+/// A label the repository does not have is not found: the answer names it and
 /// says to download the model again.
 #[tokio::test]
-async fn a_label_the_repository_no_longer_has_is_a_conflict_that_names_it() {
+async fn a_label_the_repository_no_longer_has_is_not_found_and_named() {
     let hub = Arc::new(FakeHub::repo(
         UPGRADE_REPO,
         vec![hub_file("zeta.Q4_K_M.gguf", 1, "q4")],
@@ -129,7 +129,7 @@ async fn a_label_the_repository_no_longer_has_is_a_conflict_that_names_it() {
     let refused = ops.check_update(id).await.unwrap_err();
 
     assert!(
-        matches!(&refused, GuiError::Conflict(why)
+        matches!(&refused, GuiError::Missing(why)
             if why.contains("labelled 'Q8_0' any more") && why.contains("download the model again")),
         "{refused}"
     );

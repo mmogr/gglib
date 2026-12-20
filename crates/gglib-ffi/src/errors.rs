@@ -1,12 +1,10 @@
 //! The one error every failing call of this library answers with.
 //!
-//! Each case is one an app words differently. The Hub's errors arrive typed
-//! ([`HfPortError`]) and map case for case; the download manager's
-//! ([`DownloadError`]) map by their variant and HTTP status; a full disk is
-//! read off the I/O error's own words, which are all the download manager
-//! keeps of it.
+//! Each case is one an app words differently. The Hub's errors
+//! ([`HfPortError`]) and the download manager's ([`DownloadError`]) map by
+//! their class ([`ErrorClass`]), which `gglib-core` gives each.
 
-use gglib_core::download::DownloadError;
+use gglib_core::download::{DownloadError, ErrorClass, names_no_space};
 use gglib_core::ports::{HfPortError, RepositoryError};
 
 /// Why a call failed.
@@ -72,42 +70,31 @@ impl GglibError {
     }
 }
 
+impl GglibError {
+    /// The error of `class`: the one table a download's errors and the Hub's
+    /// are answered by. `detail` is what a network failure says, and `said`
+    /// the whole sentence of an error this library has no case for.
+    fn of_class(class: ErrorClass, detail: String, said: String) -> Self {
+        match class {
+            ErrorClass::NotFound => Self::NotFound,
+            ErrorClass::TokenRequired => Self::AuthRequired,
+            ErrorClass::RateLimited => Self::RateLimited,
+            ErrorClass::NoSpace => Self::NoSpace,
+            ErrorClass::Network => Self::Network { message: detail },
+            ErrorClass::Conflict | ErrorClass::Internal => Self::Internal { message: said },
+        }
+    }
+}
+
 impl From<HfPortError> for GglibError {
     fn from(error: HfPortError) -> Self {
-        match error {
-            HfPortError::AuthRequired { .. } => Self::AuthRequired,
-            HfPortError::ModelNotFound { .. }
-            | HfPortError::QuantizationNotFound { .. }
-            | HfPortError::FileNotFound { .. } => Self::NotFound,
-            HfPortError::RateLimited { .. } => Self::RateLimited,
-            HfPortError::Network { message } | HfPortError::InvalidResponse { message } => {
-                Self::Network { message }
-            }
-            HfPortError::Configuration { message } => Self::Internal { message },
-        }
+        Self::of_class(error.class(), error.detail(), error.detail())
     }
 }
 
 impl From<DownloadError> for GglibError {
     fn from(error: DownloadError) -> Self {
-        match &error {
-            DownloadError::Network {
-                status_code: Some(401 | 403),
-                ..
-            } => Self::AuthRequired,
-            DownloadError::NotFound { .. } => Self::NotFound,
-            DownloadError::Network {
-                status_code: Some(429),
-                ..
-            }
-            | DownloadError::HubLimited { .. } => Self::RateLimited,
-            DownloadError::Network { message, .. }
-            | DownloadError::ResolutionFailed { message } => Self::Network {
-                message: message.clone(),
-            },
-            DownloadError::Io { message, .. } if names_no_space(message) => Self::NoSpace,
-            _ => Self::internal(&error),
-        }
+        Self::of_class(error.class(), error.detail(), error.to_string())
     }
 }
 
@@ -118,19 +105,6 @@ impl From<RepositoryError> for GglibError {
             other => Self::internal(other),
         }
     }
-}
-
-/// The OS's code for a full disk: `ENOSPC` on Apple platforms and Linux,
-/// `ERROR_DISK_FULL` on Windows.
-#[cfg(not(windows))]
-const DISK_FULL: i32 = 28;
-#[cfg(windows)]
-const DISK_FULL: i32 = 112;
-
-/// Whether `text` holds the OS's words for a full disk, as an I/O error
-/// turned into text by `to_string` carries them.
-pub(crate) fn names_no_space(text: &str) -> bool {
-    text.contains(&std::io::Error::from_raw_os_error(DISK_FULL).to_string())
 }
 
 #[cfg(test)]

@@ -278,12 +278,11 @@ impl VariantReader for LimitedRepo {
 
 impl HubReader for LimitedRepo {
     fn limited(&self) -> Option<DownloadError> {
-        Some(DownloadError::from_hub(
+        Some(DownloadError::from(
             gglib_core::ports::HfPortError::RateLimited {
                 bucket: gglib_core::hub_limit::HubBucket::Resolvers,
                 resets_in: std::time::Duration::from_mins(2),
             },
-            |_| unreachable!("a rate limit"),
         ))
     }
 }
@@ -341,12 +340,11 @@ impl QuantizationResolver for Watched {
     ) -> Result<GgufFileRole, DownloadError> {
         self.roles_read.lock().unwrap().push(variant.label.clone());
         if self.limited {
-            return Err(DownloadError::from_hub(
+            return Err(DownloadError::from(
                 gglib_core::ports::HfPortError::RateLimited {
                     bucket: gglib_core::hub_limit::HubBucket::Resolvers,
                     resets_in: std::time::Duration::from_mins(2),
                 },
-                |_| unreachable!("a rate limit"),
             ));
         }
         self.repo.role_of(repo_id, revision, variant).await

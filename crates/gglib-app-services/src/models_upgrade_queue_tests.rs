@@ -96,13 +96,10 @@ async fn an_upgrade_the_hubs_limit_refused_to_queue_is_the_limit() {
     use gglib_core::ports::HfPortError;
     use std::time::Duration;
 
-    let limited = gglib_core::download::DownloadError::from_hub(
-        HfPortError::RateLimited {
-            bucket: HubBucket::Resolvers,
-            resets_in: Duration::from_secs(134),
-        },
-        |_| unreachable!("a rate limit"),
-    );
+    let limited = gglib_core::download::DownloadError::from(HfPortError::RateLimited {
+        bucket: HubBucket::Resolvers,
+        resets_in: Duration::from_secs(134),
+    });
     let library = library_over(
         upgrade_hub("newer"),
         MockDownloadManager {

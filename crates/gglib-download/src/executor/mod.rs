@@ -125,7 +125,7 @@ pub(crate) async fn download_file(
         if dest.exists() {
             may_replace(plan.replace_guard.as_ref(), &dest)
                 .await
-                .map_err(DownloadError::other)?;
+                .map_err(DownloadError::conflict)?;
         }
         run_native(plan, &dest, url, &counter).await?;
         Landed::Fetched
@@ -187,6 +187,10 @@ async fn run_native(
         .await
         .map_err(|e| match e {
             NativeError::OtherBytes { listed, given } => other_bytes(plan, dest, &listed, &given),
+            // A gated repository lists its files and refuses their bytes.
+            NativeError::Http {
+                status: 401 | 403, ..
+            } => DownloadError::token_required(plan.repo_id),
             e => to_download_error(e),
         })
 }
@@ -228,7 +232,7 @@ fn to_download_error(e: NativeError) -> DownloadError {
             DownloadError::integrity_failed(format!("{expected} bytes"), format!("{actual} bytes"))
         }
         NativeError::Io { operation, message } => DownloadError::io(operation, message),
-        NativeError::InUse(why) => DownloadError::other(why),
+        NativeError::InUse(why) => DownloadError::conflict(why),
         NativeError::TooManyRedirects(url) => {
             DownloadError::network(format!("too many redirects for {url}"))
         }

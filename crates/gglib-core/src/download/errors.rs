@@ -11,7 +11,7 @@ use thiserror::Error;
 
 use super::format::{format_duration, format_size};
 use crate::hub_limit::{HubBucket, clock};
-use crate::ports::huggingface::HfPortError;
+use crate::ports::huggingface::token_required_sentence;
 
 /// What a download that gave up on a quiet connection says: what happened,
 /// and that trying again carries on from the part already there.
@@ -60,6 +60,35 @@ pub enum DownloadError {
     NotFound {
         /// What was not found (model ID, file, etc.).
         message: String,
+    },
+
+    /// Hugging Face answers this repository only to a token that may read it.
+    #[error("{}", token_required_sentence(repo))]
+    TokenRequired {
+        /// The repository (`owner/name`).
+        repo: String,
+    },
+
+    /// Something the download would change is in the way: a model being
+    /// served uses a file it replaces, or another model is the one it would
+    /// make.
+    #[error("{message}")]
+    Conflict {
+        /// What is in the way, and what to do about it.
+        message: String,
+    },
+
+    /// The disk has no room for what is still to be fetched.
+    #[error(
+        "There is not enough room on the disk: {} are still to be downloaded, and {} are free.",
+        format_size(*needed),
+        format_size(*free)
+    )]
+    NoSpace {
+        /// Bytes still to be fetched.
+        needed: u64,
+        /// Bytes free where they would go.
+        free: u64,
     },
 
     /// Failed to resolve quantization to a file.
@@ -166,6 +195,24 @@ impl DownloadError {
         }
     }
 
+    /// A repository Hugging Face answers only to a token that may read it.
+    pub fn token_required(repo: impl Into<String>) -> Self {
+        Self::TokenRequired { repo: repo.into() }
+    }
+
+    /// Something stands in the download's way, as `message` says.
+    pub fn conflict(message: impl Into<String>) -> Self {
+        Self::Conflict {
+            message: message.into(),
+        }
+    }
+
+    /// `needed` bytes are still to be fetched and the disk has `free`.
+    #[must_use]
+    pub const fn no_space(needed: u64, free: u64) -> Self {
+        Self::NoSpace { needed, free }
+    }
+
     /// Create a resolution failed error.
     pub fn resolution_failed(message: impl Into<String>) -> Self {
         Self::ResolutionFailed {
@@ -207,18 +254,6 @@ impl DownloadError {
         }
     }
 
-    /// A Hub error met on the way to a download: a rate limit is
-    /// [`Self::HubLimited`], and any other is what `otherwise` makes of it.
-    pub fn from_hub(error: HfPortError, otherwise: impl FnOnce(HfPortError) -> Self) -> Self {
-        match error {
-            HfPortError::RateLimited { bucket, resets_in } => Self::HubLimited {
-                bucket: bucket.name().to_owned(),
-                resets_in,
-            },
-            other => otherwise(other),
-        }
-    }
-
     /// The allowance a [`Self::HubLimited`] names and the time until it
     /// opens; `None` for any other error, and for an allowance gglib does
     /// not know.
@@ -247,6 +282,7 @@ impl DownloadError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ports::huggingface::HfPortError;
 
     #[test]
     fn test_error_serialization() {
@@ -280,16 +316,13 @@ mod tests {
     }
 
     /// A rate limit met on the way to a download keeps its allowance and
-    /// reset, and says when it lifts; any other Hub error is the caller's.
+    /// reset, and says when it lifts.
     #[test]
-    fn a_hub_rate_limit_is_its_own_error() {
-        let limited = DownloadError::from_hub(
-            HfPortError::RateLimited {
-                bucket: HubBucket::Api,
-                resets_in: Duration::from_millis(133_200),
-            },
-            |_| unreachable!("a rate limit is not the caller's"),
-        );
+    fn a_hub_rate_limit_keeps_its_allowance_and_reset() {
+        let limited = DownloadError::from(HfPortError::RateLimited {
+            bucket: HubBucket::Api,
+            resets_in: Duration::from_millis(133_200),
+        });
         assert_eq!(
             limited.hub_limit(),
             Some((HubBucket::Api, Duration::from_millis(133_200)))
@@ -298,14 +331,6 @@ mod tests {
             limited.to_string(),
             "Hugging Face's rate limit lifts in 2:14"
         );
-
-        let other = DownloadError::from_hub(
-            HfPortError::Network {
-                message: "down".to_owned(),
-            },
-            |e| DownloadError::resolution_failed(format!("Failed to list variants: {e}")),
-        );
-        assert!(matches!(other, DownloadError::ResolutionFailed { .. }));
-        assert_eq!(other.hub_limit(), None);
+        assert_eq!(DownloadError::network("down").hub_limit(), None);
     }
 }

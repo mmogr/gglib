@@ -1,6 +1,7 @@
 #![doc = include_str!("README.md")]
 pub mod auto_pick;
 pub(crate) mod completion;
+pub(crate) mod error_class;
 pub(crate) mod errors;
 pub(crate) mod events;
 pub(crate) mod file_role;
@@ -20,6 +21,7 @@ pub use auto_pick::{
 pub use completion::{
     AttemptCounts, CompletionDetail, CompletionKey, CompletionKind, QueueRunSummary,
 };
+pub use error_class::{ErrorClass, names_no_space};
 pub use errors::DownloadError;
 pub use events::DownloadEvent;
 pub use file_role::GgufFileRole;

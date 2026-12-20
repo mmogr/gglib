@@ -187,8 +187,7 @@ async fn a_repository_looked_up_by_its_id_is_the_summary_a_search_gives() {
     assert_eq!(serde_json::to_value(&looked_up).unwrap(), expected);
 }
 
-/// A repository the Hub does not hold is not found: only its rate limit
-/// is answered otherwise.
+/// A repository the Hub does not hold is not found, in the Hub's words.
 #[tokio::test]
 async fn a_repository_the_hub_does_not_hold_is_not_found() {
     let ops = ops_over(Arc::new(FakeHub::default()));
@@ -196,8 +195,8 @@ async fn a_repository_the_hub_does_not_hold_is_not_found() {
     let missing = ops.get_model_summary("nobody/nothing").await;
 
     assert!(
-        matches!(&missing, Err(GuiError::NotFound { entity: "model", id })
-            if id.starts_with("nobody/nothing: ")),
+        matches!(&missing, Err(GuiError::Missing(said))
+            if said == "nobody/nothing is not a repository on Hugging Face"),
         "{missing:?}"
     );
 }

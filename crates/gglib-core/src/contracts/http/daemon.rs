@@ -76,6 +76,17 @@ pub const ENDPOINT_DIFFERS_TYPE: &str = "endpoint_differs";
 /// answers 429 for other refusals too: only this type is the Hub's limit.
 pub const HUB_LIMITED_TYPE: &str = "hub_rate_limited";
 
+/// The `type` of a refusal because Hugging Face answers the repository only
+/// to a token that may read it (403).
+///
+/// It is never 401, which says the caller's own key was refused: the token is
+/// the daemon's, from the `HF_TOKEN` it was started with.
+pub const HUB_TOKEN_REQUIRED_TYPE: &str = "hub_token_required";
+
+/// The `type` of a refusal because the disk has no room for what was to be
+/// written (507).
+pub const NO_SPACE_TYPE: &str = "no_space";
+
 /// How a client connects to the endpoint for one model (`?model=<gglib id>`).
 ///
 /// The address, the key rule, the id a client sends, and the recipes per

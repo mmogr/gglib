@@ -511,3 +511,24 @@ async fn an_adopted_file_leaves_no_part_behind() {
     assert_eq!(landed, Landed::Adopted);
     assert_eq!(left(dir.path()), ["model.gguf"]);
 }
+
+/// A gated repository lists its files to anyone and refuses their bytes:
+/// the transfer's 401 or 403 names the repository and the token it wants,
+/// with no word of the network.
+#[tokio::test]
+async fn a_transfer_the_hub_refuses_wants_a_token() {
+    for status in [401, 403] {
+        let server = TestServer::start(vec![Reply::Status(status)]).await;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let sha256 = sha256_of(&body_of(4096));
+        let (plan, _) = plan(dir.path(), 4096, &sha256);
+
+        let refused = download_file(&plan, &server.url()).await;
+
+        assert_eq!(
+            refused.map(|_| ()),
+            Err(DownloadError::token_required("owner/repo")),
+            "{status}"
+        );
+    }
+}
