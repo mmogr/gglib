@@ -201,8 +201,8 @@ pub(crate) async fn retag(
 ///
 /// 404 for a model that is not there, and for one whose repository or variant
 /// the Hub does not have; 409 for one that is being served, did not come from
-/// the Hub, or is being downloaded; 403 for a gated repository; 429 at the
-/// Hub's rate limit.
+/// the Hub, or is being downloaded; 403 for a repository the Hub does not
+/// show without a token; 429 at the Hub's rate limit.
 ///
 /// [`ModelOps::queue_upgrade`]: gglib_app_services::ModelOps::queue_upgrade
 pub(crate) async fn queue_upgrade(

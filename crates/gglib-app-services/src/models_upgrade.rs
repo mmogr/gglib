@@ -46,8 +46,8 @@ impl ModelOps {
     ///
     /// Not found for a model that is not there, and for one whose repository
     /// or variant the Hub does not have; a conflict for one that did not come
-    /// from the Hub; [`GuiError::TokenRequired`] for a gated repository;
-    /// [`GuiError::HubLimited`] at the Hub's rate limit; otherwise internal.
+    /// from the Hub; [`GuiError::TokenRequired`] for a repository the Hub does
+    /// not show without a token; [`GuiError::HubLimited`] at the Hub's rate limit; otherwise internal.
     pub async fn check_update(&self, id: i64) -> Result<UpdateCheck, GuiError> {
         self.deps
             .core

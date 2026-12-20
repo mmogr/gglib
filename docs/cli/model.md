@@ -289,7 +289,9 @@ on disk matches too, nothing is fetched.
   is cancelled or fails part-way leaves the model as it was, and the next one
   carries on from what was fetched.
 - The new files are stored beside the old ones until then, so the disk needs
-  room for both; an upgrade that cannot fit says so before it fetches.
+  room for both. Each file is fetched only when there is room for it and for
+  the later ones sure to be fetched; an upgrade that runs out of room stops
+  there, and the model is as it was.
 - An old file the repository has no more is deleted once the new ones are in:
   only one that was downloaded as the model's weights or its projector, and
   that no model uses. A projector you linked by hand stays, and so do an
