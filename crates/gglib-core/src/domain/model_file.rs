@@ -203,23 +203,36 @@ fn own_folder(model: &Model, records: &[ModelFile]) -> Option<ModelFolder> {
     let first = records
         .iter()
         .find(|record| record.role == ModelFileRole::Weights)?;
-    let first = Path::new(&first.file_path);
-    let made = repository_dir(Path::new(""), model.hf_repo_id.as_deref()?);
-    let folder = ModelFolder::of(&model.file_path, records);
-    let name = folder.path().file_name()?;
-    let is_own = first.is_relative()
-        && ends_with(&model.file_path, first)
-        && name.eq_ignore_ascii_case(made.as_os_str());
-    is_own.then_some(folder)
+    is_where_a_download_wrote(model, &model.file_path, &first.file_path)
+        .then(|| ModelFolder::of(&model.file_path, records))
+}
+
+/// Whether `file` is where a download of `model` writes the file `row`
+/// records: at that path in a folder named for the model's repository
+/// ([`repository_dir`]), ASCII case ignored.
+fn is_where_a_download_wrote(model: &Model, file: &Path, row: &str) -> bool {
+    let row = Path::new(row);
+    let Some(repo) = model.hf_repo_id.as_deref() else {
+        return false;
+    };
+    let made = repository_dir(Path::new(""), repo);
+    row.is_relative()
+        && ends_with(file, row)
+        && file
+            .ancestors()
+            .nth(row.components().count())
+            .and_then(Path::file_name)
+            .is_some_and(|name| name.eq_ignore_ascii_case(made.as_os_str()))
 }
 
 /// Where on disk the file of each of `records`, the records of `model`, is,
 /// in their order: in the model's folder ([`ModelFolder`]).
 ///
 /// The projector of a model whose file was pointed elsewhere is where the
-/// model's link has it, when that is a file of the record's path: the link
-/// did not move with the weights, and a file of that name beside them may be
-/// another model's.
+/// model's link has it, when that is where a download wrote it: the link did
+/// not move with the weights, and a file of that name beside them may be
+/// another model's. A link to a file of that name in any other folder was
+/// made by hand, and is not the recorded file.
 #[must_use]
 pub fn recorded_files(model: &Model, records: &[ModelFile]) -> Vec<PathBuf> {
     let folder = ModelFolder::of(&model.file_path, records);
@@ -232,7 +245,7 @@ pub fn recorded_files(model: &Model, records: &[ModelFile]) -> Vec<PathBuf> {
         .map(|record| match linked {
             Some(link)
                 if record.role == ModelFileRole::Projector
-                    && ends_with(link, Path::new(&record.file_path)) =>
+                    && is_where_a_download_wrote(model, link, &record.file_path) =>
             {
                 link.to_path_buf()
             }

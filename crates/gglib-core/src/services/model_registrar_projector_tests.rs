@@ -271,3 +271,27 @@ async fn a_downloaded_projector_gives_way_to_its_successor() {
     assert_eq!(registered.answer.projector_refusal, None);
     assert_eq!(registered.rows, both_rows());
 }
+
+/// The model's file is in a folder of its owner's, and the projector was
+/// chosen by hand from another repository's folder, under the very name the
+/// model's own record has: the link is the owner's, and an update keeps it.
+#[tokio::test]
+async fn a_hand_made_link_to_a_file_of_the_recorded_name_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let download = downloaded(dir.path(), "projector");
+    let other = dir.path().join("owner_other-GGUF");
+    std::fs::create_dir(&other).unwrap();
+    std::fs::write(other.join("mmproj-F16.gguf"), "projector").unwrap();
+    let chosen = canonical_model_path(&other.join("mmproj-F16.gguf")).unwrap();
+    let projector = ("mmproj-F16.gguf", ModelFileRole::Projector);
+    let library = holding(&download, &chosen, &[WEIGHTS, projector]).await;
+
+    let registered = register_into(library, &download, Some(1)).await;
+
+    assert_eq!(registered.stored.projector_path, Some(chosen));
+    let kept = registered
+        .answer
+        .projector_refusal
+        .expect("the answer says the downloaded projector is not the link");
+    assert!(kept.contains("keeps its link"), "{kept}");
+}
