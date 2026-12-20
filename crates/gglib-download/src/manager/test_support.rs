@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use gglib_core::download::QueueSnapshot;
 
+use super::swap::LandedFile;
 use super::worker::CompletedJob;
 use super::*;
 use crate::executor::FileProgress;

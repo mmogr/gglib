@@ -12,7 +12,7 @@ use anyhow::Result;
 use gglib_bootstrap::{BootstrapConfig, BuiltCore, CoreBootstrap};
 use gglib_core::hub_limit::OnLimit;
 use gglib_core::ports::{
-    AppEventEmitter, DESKTOP_DOWNLOAD_CONNECTIONS, DownloadManagerPort, GgufParserPort,
+    AppEventEmitter, DESKTOP_DOWNLOAD_CONNECTIONS, DownloadManagerPort, FreeBytes, GgufParserPort,
     HfClientPort, ModelCatalogPort, NoopEmitter, SettingsRepository,
 };
 use gglib_core::services::{AppCore, CatalogPortImpl};
@@ -144,6 +144,7 @@ fn core_config(
             crate::hub_wait::on_hub_limit(command, console)
         }),
         download_connections: DESKTOP_DOWNLOAD_CONNECTIONS,
+        free_bytes: Some(FreeBytes::new(gglib_runtime::system::free_disk_bytes)),
         ..config
     }
 }

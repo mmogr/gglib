@@ -2,6 +2,7 @@
 //! failed, a cancel that the worker's answer cannot undo, a cancel that came
 //! too late, and a model the library refused.
 
+use crate::manager::swap::LandedFile;
 use std::sync::{Mutex as StdMutex, OnceLock};
 
 use async_trait::async_trait;
@@ -259,7 +260,7 @@ async fn the_outcome_is_recorded_under_the_guard_that_empties_active() {
         let download = download.clone();
         async move {
             let outcome = failed("connection reset");
-            manager.settle(&download, Some(outcome)).await;
+            manager.settle(&download, Some(outcome.into())).await;
         }
     });
     tokio::task::yield_now().await;

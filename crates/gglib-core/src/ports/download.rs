@@ -3,6 +3,8 @@
 //! This module contains trait definitions for download-related operations
 //! that abstract away infrastructure concerns.
 
+use std::path::PathBuf;
+
 use async_trait::async_trait;
 
 use crate::domain::ComponentRole;
@@ -93,6 +95,21 @@ pub struct ResolvedFile {
     pub repo: String,
     /// The commit of `repo` it is fetched at.
     pub commit: String,
+    /// The folder it goes in, when the model it is for has its files in one:
+    /// with `None`, its repository's under the models directory.
+    pub folder: Option<PathBuf>,
+    /// What the model's record says the file on disk is, for one that is
+    /// kept while it still is that, whatever the Hub lists now.
+    pub recorded: Option<RecordedBytes>,
+}
+
+/// The bytes a record says a file is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordedBytes {
+    /// Their size.
+    pub size: u64,
+    /// Their SHA-256: 64 lowercase hex characters.
+    pub sha256: String,
 }
 
 impl ResolvedFile {
@@ -119,6 +136,8 @@ impl ResolvedFile {
             size,
             repo: STAND_IN_REPO.to_owned(),
             commit: crate::ports::huggingface::fake_hub::commit_of(STAND_IN_REPO),
+            folder: None,
+            recorded: None,
         }
     }
 

@@ -175,6 +175,8 @@ where
             gate: transfer.gate,
             connections: transfer.connections,
             replace_guard: None,
+            room: None,
+            recorded: None,
         })
     };
     fetch_solo(id, files, rows, PROGRESS_TICK, fetch).await

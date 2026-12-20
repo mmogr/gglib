@@ -1,13 +1,14 @@
 //! The models already on the device: their list, and removing one, files
 //! and row.
 
-use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use gglib_core::domain::capability_tags::capabilities_of;
-use gglib_core::domain::{ListedModel, openai_model_ids};
+use gglib_core::domain::{LibraryModel, ListedModel, openai_model_ids};
 use gglib_core::ports::{ModelFilesRepositoryPort, ModelRepository};
-use gglib_core::services::{files_on_disk, resident_bytes, total_model_bytes};
+use gglib_core::services::{
+    files_on_disk, remove_empty_folders, resident_bytes, total_model_bytes, used_by_none,
+};
 
 use crate::errors::GglibError;
 use crate::verdict::{FitVerdict, ModelShape};
@@ -100,19 +101,19 @@ pub(crate) async fn remove(
     id: i64,
 ) -> Result<(), GglibError> {
     let model = models.get_by_id(id).await?;
-    let mut used_by_others = HashSet::new();
+    let mut others = Vec::new();
     for other in models.list().await? {
         if other.id != id {
-            let rows = model_files.get_by_model_id(other.id).await?;
-            used_by_others.extend(files_on_disk(&other, &rows).into_iter().map(|f| f.resolved));
+            let records = model_files.get_by_model_id(other.id).await?;
+            others.push(LibraryModel {
+                model: other,
+                records,
+            });
         }
     }
     let rows = model_files.get_by_model_id(id).await?;
-    let mut files: Vec<PathBuf> = files_on_disk(&model, &rows)
-        .into_iter()
-        .filter(|file| !used_by_others.contains(&file.resolved))
-        .map(|file| file.path)
-        .collect();
+    let own = files_on_disk(&model, &rows);
+    let mut files = used_by_none(own.into_iter().map(|file| file.path).collect(), &others);
     files.sort();
     files.dedup();
 
@@ -128,29 +129,6 @@ pub(crate) async fn remove(
         remove_empty_folders(file, models_dir);
     }
     Ok(())
-}
-
-/// Remove each folder `file` was in that is now empty, from its own up to,
-/// and not including, `models_dir`. A folder outside `models_dir` is left
-/// alone. Both are compared as the file system resolves them, since the
-/// library may record a path through a link (`/var` on macOS is one).
-fn remove_empty_folders(file: &Path, models_dir: &Path) {
-    let (Ok(models_dir), Some(Ok(folder))) = (
-        gglib_core::paths::canonical(models_dir),
-        file.parent().map(gglib_core::paths::canonical),
-    ) else {
-        return;
-    };
-    for folder in folder.ancestors() {
-        if folder == models_dir || !folder.starts_with(&models_dir) {
-            return;
-        }
-        // `remove_dir` refuses a folder with anything in it, which is the
-        // only test of emptiness that cannot race a file being written.
-        if std::fs::remove_dir(folder).is_err() {
-            return;
-        }
-    }
 }
 
 #[cfg(test)]

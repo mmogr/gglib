@@ -372,11 +372,14 @@ impl ModelVerificationService {
         snapshot: &RepoSnapshot,
         label: &str,
     ) -> Result<Vec<String>, String> {
+        let variant = snapshot
+            .stored_variant(None, label)
+            .map_err(|e| e.to_string())?;
         let group = download_group(
             self.hf_client.as_ref(),
             self.gguf_parser.as_ref(),
             snapshot,
-            label,
+            &variant,
         )
         .await
         .map_err(|e| {

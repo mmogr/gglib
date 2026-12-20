@@ -1,0 +1,161 @@
+//! What an update may delete: over real files, the rule's every edge.
+
+use std::path::PathBuf;
+
+use chrono::Utc;
+
+use super::*;
+use crate::domain::{ComponentRole, Model, ModelFile, NewModel};
+
+/// Model `id` whose file is `weights` in `folder`, with a record of each of
+/// `files`.
+fn model(id: i64, folder: &Path, weights: &str, files: &[(&str, ModelFileRole)]) -> LibraryModel {
+    let file = crate::paths::canonical(folder).unwrap().join(weights);
+    let new = NewModel::new(format!("model {id}"), file, None, Utc::now());
+    let records = files
+        .iter()
+        .zip(0..)
+        .map(|((path, role), index)| ModelFile {
+            model_id: id,
+            file_index: index,
+            file_path: (*path).to_owned(),
+            role: *role,
+            size: 1,
+            sha256: "0".repeat(64),
+        });
+    LibraryModel {
+        model: Model::stored(id, &new),
+        records: records.collect(),
+    }
+}
+
+/// A folder holding each of `files`.
+fn folder(files: &[&str]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    for file in files {
+        let path = dir.path().join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, file).unwrap();
+    }
+    dir
+}
+
+/// The names `paths` end with.
+fn names(paths: &[PathBuf]) -> Vec<String> {
+    paths
+        .iter()
+        .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+        .collect()
+}
+
+const WEIGHTS: ModelFileRole = ModelFileRole::Weights;
+const PROJECTOR: ModelFileRole = ModelFileRole::Projector;
+
+/// Only the old weights and projector that are on disk and not among the new
+/// files are left behind: no component, and no file without a record.
+#[test]
+fn only_recorded_weights_and_projectors_are_left_behind() {
+    let dir = folder(&["a.gguf", "b.gguf", "mmproj.gguf", "vae.gguf", "mine.gguf"]);
+    let old = model(
+        1,
+        dir.path(),
+        "a.gguf",
+        &[
+            ("a.gguf", WEIGHTS),
+            ("b.gguf", WEIGHTS),
+            ("gone.gguf", WEIGHTS),
+            ("mmproj.gguf", PROJECTOR),
+            ("vae.gguf", ModelFileRole::Component(ComponentRole::Vae)),
+        ],
+    );
+
+    let left = left_behind(&old, &[dir.path().join("a.gguf")]);
+
+    assert_eq!(names(&left), ["b.gguf", "mmproj.gguf"]);
+}
+
+/// A record that leads out of the model's folder names nothing that may be
+/// deleted: not by a full path, nor by `..`.
+#[test]
+fn a_record_that_leads_out_of_the_folder_names_nothing() {
+    let dir = folder(&["model/a.gguf", "outside.gguf"]);
+    let outside = dir.path().join("outside.gguf");
+    let old = model(
+        1,
+        &dir.path().join("model"),
+        "a.gguf",
+        &[
+            ("a.gguf", WEIGHTS),
+            ("../outside.gguf", WEIGHTS),
+            (&outside.to_string_lossy(), WEIGHTS),
+        ],
+    );
+
+    assert_eq!(names(&left_behind(&old, &[])), ["a.gguf"]);
+}
+
+/// Nor through a folder that is a link to another.
+#[cfg(unix)]
+#[test]
+fn a_record_through_a_linked_folder_names_nothing() {
+    let dir = folder(&["model/a.gguf", "theirs/b.gguf"]);
+    crate::paths::link_folder(dir.path().join("theirs"), dir.path().join("model/sub"));
+    let old = model(
+        1,
+        &dir.path().join("model"),
+        "a.gguf",
+        &[("a.gguf", WEIGHTS), ("sub/b.gguf", WEIGHTS)],
+    );
+
+    assert_eq!(names(&left_behind(&old, &[])), ["a.gguf"]);
+}
+
+/// A model whose file its owner pointed elsewhere has no folder of its own:
+/// a file there with a record's name is not known to be the model's.
+#[test]
+fn nothing_is_left_behind_beside_a_file_pointed_elsewhere() {
+    let dir = folder(&["chosen.gguf", "a.gguf"]);
+    let old = model(1, dir.path(), "chosen.gguf", &[("a.gguf", WEIGHTS)]);
+
+    assert!(left_behind(&old, &[]).is_empty());
+}
+
+/// A file any model uses is taken out, by its records or its links, and
+/// under whatever name it reaches it.
+#[test]
+fn a_file_a_model_uses_is_not_unused() {
+    let dir = folder(&["a.gguf", "b.gguf", "mmproj.gguf", "free.gguf", "sub/x"]);
+    let all: Vec<PathBuf> = ["a.gguf", "b.gguf", "mmproj.gguf", "free.gguf"]
+        .iter()
+        .map(|name| dir.path().join(name))
+        .collect();
+    let by_record = model(1, dir.path(), "a.gguf", &[("a.gguf", WEIGHTS)]);
+    let mut by_link = model(2, dir.path(), "b.gguf", &[]);
+    by_link.model.projector_path = Some(dir.path().join("sub/../mmproj.gguf"));
+
+    let unused = used_by_none(all, &[by_record, by_link]);
+
+    assert_eq!(names(&unused), ["free.gguf"]);
+}
+
+/// The folders a file leaves empty go, up to the models directory, which
+/// stays, as does a folder with anything left in it.
+#[test]
+fn folders_left_empty_go_up_to_the_models_directory() {
+    let dir = folder(&["repo/deep/er/a.gguf", "other/b.gguf", "other/c.gguf"]);
+    for file in ["repo/deep/er/a.gguf", "other/b.gguf"] {
+        let path = dir.path().join(file);
+        std::fs::remove_file(&path).unwrap();
+        remove_empty_folders(&path, dir.path());
+    }
+
+    assert!(dir.path().is_dir());
+    assert!(!dir.path().join("repo").exists());
+    assert!(dir.path().join("other/c.gguf").exists());
+
+    let outside = folder(&["x/a"]);
+    let file = outside.path().join("x/a");
+    std::fs::remove_file(&file).unwrap();
+    remove_empty_folders(&file, dir.path());
+    assert!(outside.path().join("x").is_dir());
+}

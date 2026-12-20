@@ -62,13 +62,8 @@ impl DownloadManagerPort for Recording {
         }
     }
 
-    async fn queue_upgrade(
-        self: Arc<Self>,
-        repo_id: String,
-        quantization: String,
-        model_id: i64,
-    ) -> Result<DownloadId, DownloadError> {
-        self.record(format!("queue_upgrade {repo_id} {quantization} {model_id}"));
+    async fn queue_upgrade(self: Arc<Self>, model_id: i64) -> Result<DownloadId, DownloadError> {
+        self.record(format!("queue_upgrade {model_id}"));
         Ok(DownloadId::from(QUEUED))
     }
 

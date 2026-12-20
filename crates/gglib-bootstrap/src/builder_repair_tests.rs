@@ -96,7 +96,7 @@ async fn a_repair_leaves_a_running_download() {
         .await
         .expect("the download was left waiting on the queue");
     let DownloadOutcome::Failed { error } = &ended.outcome else {
-        panic!("the worker cannot make its folder, yet {:?}", ended.outcome);
+        panic!("nothing serves the file, yet {:?}", ended.outcome);
     };
-    assert!(error.starts_with("I/O error (create_dir)"), "{error}");
+    assert!(error.starts_with("Network error"), "{error}");
 }

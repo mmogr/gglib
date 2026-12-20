@@ -12,8 +12,39 @@ use gglib_core::download::{
 use super::{ActiveJob, DownloadManagerImpl};
 use crate::queue::DownloadQueue;
 
+/// How a download ended: what a person is told, and what the run's summary
+/// counts it as.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Ending {
+    pub(super) outcome: DownloadOutcome,
+    pub(super) kind: CompletionKind,
+}
+
+impl Ending {
+    /// Completed with `message`, every file having been there already.
+    pub(super) const fn already_present(message: String) -> Self {
+        Self {
+            outcome: DownloadOutcome::Completed {
+                message: Some(message),
+            },
+            kind: CompletionKind::AlreadyPresent,
+        }
+    }
+}
+
+impl From<DownloadOutcome> for Ending {
+    fn from(outcome: DownloadOutcome) -> Self {
+        let kind = match &outcome {
+            DownloadOutcome::Completed { .. } => CompletionKind::Downloaded,
+            DownloadOutcome::Failed { .. } => CompletionKind::Failed,
+            DownloadOutcome::Cancelled => CompletionKind::Cancelled,
+        };
+        Self { outcome, kind }
+    }
+}
+
 impl DownloadManagerImpl {
-    /// End the download `id` with `outcome`, and answer its finished entry.
+    /// End the download `id` as `ending` says, and answer its finished entry.
     /// `None` when nothing of it is left: no file pending, and no `job`.
     ///
     /// Its files still pending leave the queue, its group is closed in the
@@ -32,7 +63,7 @@ impl DownloadManagerImpl {
         queue: &mut DownloadQueue,
         id: &DownloadId,
         job: Option<ActiveJob>,
-        outcome: DownloadOutcome,
+        ending: Ending,
     ) -> Option<FinishedDownload> {
         let mut pending = queue.take_pending(id);
         let item = match job {
@@ -46,13 +77,9 @@ impl DownloadManagerImpl {
         }
         self.meters().remove(id);
         self.directories().remove(id);
-        let kind = match &outcome {
-            DownloadOutcome::Completed { .. } => CompletionKind::Downloaded,
-            DownloadOutcome::Failed { .. } => CompletionKind::Failed,
-            DownloadOutcome::Cancelled => CompletionKind::Cancelled,
-        };
+        let Ending { outcome, kind } = ending;
         self.record_completion_in_run(&item, kind).await;
-        // An upgrade is tried again as an upgrade of its model.
+        // An update is tried again as an update of its model.
         let upgrade_of = item.upgrade.as_ref().map(|upgrade| upgrade.model_id);
         let ended = FinishedDownload::new(id, outcome).upgrading(upgrade_of);
         Some(queue.record_ending(id, ended))
@@ -69,20 +96,20 @@ impl DownloadManagerImpl {
     }
 
     /// Take the file the worker has returned from out of `active`, and end
-    /// its download when `outcome` says it has ended.
+    /// its download when `ending` says it has ended.
     ///
-    /// With no outcome the download has files still to come, and goes on,
+    /// With no ending the download has files still to come, and goes on,
     /// unless it was cancelled while this file was being put away: then it
     /// ends here, cancelled, and not between two files with nobody to stop
     /// it. The file leaves `active` and the outcome is recorded under one
     /// queue guard.
-    pub(super) async fn settle(&self, id: &DownloadId, outcome: Option<DownloadOutcome>) {
+    pub(super) async fn settle(&self, id: &DownloadId, ending: Option<Ending>) {
         let mut queue = self.queue.write().await;
         let job = self.active.lock().await.remove(id);
         let cancelled = job.as_ref().is_some_and(|job| job.cancel.is_cancelled());
-        let outcome = outcome.or_else(|| cancelled.then_some(DownloadOutcome::Cancelled));
-        let ended = match outcome {
-            Some(outcome) => self.end_download(&mut queue, id, job, outcome).await,
+        let ending = ending.or_else(|| cancelled.then(|| DownloadOutcome::Cancelled.into()));
+        let ended = match ending {
+            Some(ending) => self.end_download(&mut queue, id, job, ending).await,
             None => None,
         };
         drop(queue);
@@ -108,7 +135,7 @@ impl DownloadManagerImpl {
             return true;
         }
         let ended = self
-            .end_download(&mut queue, id, None, DownloadOutcome::Cancelled)
+            .end_download(&mut queue, id, None, DownloadOutcome::Cancelled.into())
             .await;
         drop(queue);
 
@@ -132,8 +159,8 @@ impl DownloadManagerImpl {
         let mut ended = Vec::new();
         for id in queue.pending_ids() {
             if !fetching.contains(&id) {
-                let outcome = DownloadOutcome::Cancelled;
-                ended.extend(self.end_download(&mut queue, &id, None, outcome).await);
+                let ending = DownloadOutcome::Cancelled.into();
+                ended.extend(self.end_download(&mut queue, &id, None, ending).await);
             }
         }
         drop(queue);

@@ -73,6 +73,7 @@ fn holders(config: &BootstrapConfig, env_token: impl FnOnce() -> Option<String>)
             models_directory: config.models_dir.clone(),
             hub_gate: Arc::clone(&gate),
             download_connections: config.download_connections,
+            free_bytes: config.free_bytes.clone(),
             ..DownloadManagerConfig::default().with_hf_token(token.clone())
         },
         core: CoreHub {

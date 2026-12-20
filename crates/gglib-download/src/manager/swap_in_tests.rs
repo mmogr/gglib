@@ -3,6 +3,7 @@
 
 use super::machine_tests::{Disk, Machine, completed, failed};
 use super::*;
+use crate::executor::Landed;
 
 const FIRST: &str = "zeta.Q8_0-00001-of-00002.gguf";
 const SECOND: &str = "zeta.Q8_0-00002-of-00002.gguf";

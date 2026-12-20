@@ -28,8 +28,8 @@ impl DownloadGroup {
     }
 }
 
-/// The files a download of the variant labelled `label` of `snapshot`'s
-/// repository fetches, each with its size and SHA-256.
+/// The files a download of `variant` of `snapshot`'s repository fetches,
+/// each with its size and SHA-256.
 ///
 /// They are the variant's weights, and the repository's projector
 /// ([`repository_projector`]), whose heads are read through `client` with
@@ -37,15 +37,14 @@ impl DownloadGroup {
 ///
 /// # Errors
 ///
-/// [`super::HfPortError::QuantizationNotFound`] for a label the repository
-/// has no variant of, and a rate limit that refused a head.
+/// A rate limit that refused a head.
 pub async fn download_group(
     client: &dyn HfClientPort,
     parser: &dyn GgufParserPort,
     snapshot: &RepoSnapshot,
-    label: &str,
+    variant: &HfQuantInfo,
 ) -> HfPortResult<DownloadGroup> {
-    let weights = snapshot.variant_files(label)?;
+    let weights = snapshot.files_of(variant);
     let projector = repository_projector(client, parser, snapshot).await?;
     Ok(DownloadGroup { weights, projector })
 }
@@ -60,7 +59,7 @@ pub async fn download_group(
 /// # Errors
 ///
 /// A rate limit that refused a head ([`read_roles`]).
-async fn repository_projector(
+pub async fn repository_projector(
     client: &dyn HfClientPort,
     parser: &dyn GgufParserPort,
     snapshot: &RepoSnapshot,

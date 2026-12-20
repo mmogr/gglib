@@ -10,11 +10,12 @@ use gglib_core::ports::{Resolution, ResolvedFile};
 
 use super::shard_group::ShardGroupId;
 
-/// What an upgrade's download is for: a model in the library, its files
-/// fetched again at the commit the download was resolved at.
+/// What an update's download is for: a model in the library, whose files it
+/// brings to what its repository held as the download was resolved.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Upgrade {
-    /// The model whose row the download rewrites, instead of adding one.
+    /// The model whose row the download is registered in, instead of adding
+    /// one.
     pub model_id: i64,
 }
 
@@ -39,18 +40,12 @@ pub(crate) struct QueuedItem {
     /// The download the file is one of, as it was resolved: every file of
     /// it, and its repository's tags, which the model is registered with.
     pub download: Arc<Resolution>,
-    /// The upgrade the file's download is, or `None` for a download that
-    /// adds a model.
+    /// The update the file's download is, or `None` for a download that adds
+    /// a model.
     pub upgrade: Option<Upgrade>,
 }
 
 impl QueuedItem {
-    /// The repository the file is fetched from: the download's own, or an
-    /// image model's companion's.
-    pub(crate) fn repo(&self) -> &str {
-        &self.file.repo
-    }
-
     /// Make the file part of `upgrade`.
     #[must_use]
     pub(crate) fn upgrading(mut self, upgrade: Option<&Upgrade>) -> Self {

@@ -9,6 +9,7 @@ use std::sync::{MutexGuard, PoisonError};
 
 use gglib_core::download::{DownloadError, DownloadId};
 use gglib_core::paths::{repository_dir, resolve_models_dir};
+use gglib_core::ports::ResolvedFile;
 
 use super::DownloadManagerImpl;
 use crate::queue::QueuedItem;
@@ -25,7 +26,7 @@ impl DownloadManagerImpl {
 
     /// The models directory a download starting now goes under: the one the
     /// config names, or with none the one [`resolve_models_dir`] answers now.
-    fn current_models_directory(&self) -> Result<PathBuf, DownloadError> {
+    pub(super) fn current_models_directory(&self) -> Result<PathBuf, DownloadError> {
         if let Some(named) = &self.config.models_directory {
             return Ok(named.clone());
         }
@@ -35,9 +36,10 @@ impl DownloadManagerImpl {
         Ok(resolved.path)
     }
 
-    /// Where `item`'s file goes: in the folder of the repository it is
+    /// Where `item`'s file goes: in the folder it was resolved to, where the
+    /// model it updates has it, or else in the folder of the repository it is
     /// fetched from, under the models directory its download started with.
-    /// That is its model's folder, except for an image model's companion,
+    /// That is a new model's folder, except for an image model's companion,
     /// which goes in its own repository's folder: one place for the file,
     /// whichever model's download fetches it, so the next finds it there.
     ///
@@ -58,13 +60,18 @@ impl DownloadManagerImpl {
             self.directories().insert(item.id.clone(), current.clone());
             current
         };
-        let files = Self::extract_files(item);
-        Ok(DownloadDestination::plan(
-            &models_directory,
-            item.repo(),
-            files,
-        ))
+        Ok(DownloadDestination {
+            model_dir: folder_of(&item.file, &models_directory),
+            files: Self::extract_files(item),
+        })
     }
+}
+
+/// The folder `file` goes in, its download under `models_directory`.
+pub(super) fn folder_of(file: &ResolvedFile, models_directory: &Path) -> PathBuf {
+    file.folder
+        .clone()
+        .unwrap_or_else(|| repository_dir(models_directory, &file.repo))
 }
 
 /// A planned download destination.
@@ -77,20 +84,6 @@ pub(crate) struct DownloadDestination {
 }
 
 impl DownloadDestination {
-    /// Create a new download destination plan.
-    ///
-    /// # Arguments
-    ///
-    /// * `models_directory` - Base directory for all models
-    /// * `repo_id` - The repository the files come from, which the
-    ///   subdirectory name derives from
-    /// * `files` - List of files to download
-    pub(crate) fn plan(models_directory: &Path, repo_id: &str, files: Vec<String>) -> Self {
-        let model_dir = repository_dir(models_directory, repo_id);
-
-        Self { model_dir, files }
-    }
-
     /// Ensure the model directory exists, creating it if necessary.
     pub(crate) fn ensure_dir(&self) -> Result<(), DownloadError> {
         if !self.model_dir.exists() {
@@ -114,26 +107,30 @@ mod models_directory_tests;
 mod tests {
     use super::*;
 
+    /// A file goes in its repository's folder under the models directory,
+    /// or in the folder it was resolved to.
     #[test]
-    fn plan_creates_correct_model_dir() {
-        let base = PathBuf::from("/models");
-        let files = vec!["model.gguf".to_string()];
-
-        let dest = DownloadDestination::plan(&base, "unsloth/Llama-3-GGUF", files);
-
+    fn a_file_goes_in_its_repositorys_folder_or_the_models_own() {
+        let file = ResolvedFile::stand_in("model.gguf", 1).in_repo("unsloth/Llama-3-GGUF");
+        let models = Path::new("/models");
         assert_eq!(
-            dest.model_dir,
-            PathBuf::from("/models/unsloth_Llama-3-GGUF")
+            folder_of(&file, models),
+            Path::new("/models/unsloth_Llama-3-GGUF")
         );
-        assert_eq!(dest.files, vec!["model.gguf"]);
+
+        let held = ResolvedFile {
+            folder: Some(PathBuf::from("/elsewhere/mine")),
+            ..file
+        };
+        assert_eq!(folder_of(&held, models), Path::new("/elsewhere/mine"));
     }
 
     #[test]
-    fn primary_path_returns_first_file() {
-        let base = PathBuf::from("/models");
-        let files = vec!["file1.gguf".to_string(), "file2.gguf".to_string()];
-
-        let dest = DownloadDestination::plan(&base, "test/model", files);
+    fn the_primary_path_is_the_first_file() {
+        let dest = DownloadDestination {
+            model_dir: PathBuf::from("/models/test_model"),
+            files: vec!["file1.gguf".to_string(), "file2.gguf".to_string()],
+        };
 
         assert_eq!(
             dest.primary_path(),

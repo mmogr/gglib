@@ -34,11 +34,13 @@ fn plan<'a>(dir: &'a Path, size: u64, sha256: &'a str) -> (DownloadPlan<'a>, See
         progress: Some(Arc::new(move |p| sink.lock().unwrap().push(p))),
         notice: None,
         size,
+        recorded: None,
         sha256,
         cancel: None,
         gate: &GATE,
         connections: 1,
         replace_guard: None,
+        room: None,
     };
     (plan, seen)
 }

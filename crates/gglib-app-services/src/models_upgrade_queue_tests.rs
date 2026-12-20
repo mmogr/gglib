@@ -61,8 +61,8 @@ impl Library {
     }
 }
 
-/// A model with a changed file has its upgrade queued: its repository,
-/// label and id. The answer is the download's ID, at once; the row is
+/// A model with a changed file has its upgrade queued, by its id. The answer
+/// is the download's ID, at once; the row is
 /// rewritten when the download completes, not here.
 #[tokio::test]
 async fn an_upgrade_is_queued_when_the_check_finds_a_changed_file() {
@@ -81,10 +81,7 @@ async fn an_upgrade_is_queued_when_the_check_finds_a_changed_file() {
         }
     );
     let id = library.id;
-    assert_eq!(
-        library.calls(),
-        [format!("queue_upgrade {UPGRADE_REPO} Q8_0 {id}")]
-    );
+    assert_eq!(library.calls(), [format!("queue_upgrade {id}")]);
     assert_eq!(library.snapshots(), 1);
 }
 

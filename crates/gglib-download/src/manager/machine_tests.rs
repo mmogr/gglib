@@ -9,12 +9,12 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex as StdMutex;
 
-use gglib_core::domain::ModelFile;
+use gglib_core::domain::{Model, ModelFile};
 use gglib_core::download::FinishedDownload;
 use gglib_core::ports::huggingface::fake_hub::{FakeHub, served_file};
 use gglib_core::ports::{
-    DownloadManagerConfig, FirstBytesParser, GgufParserPort, NoopEmitter, ServedFilesPort,
-    ServedModel,
+    DownloadManagerConfig, FirstBytesParser, GgufParserPort, ModelRepository, NoopEmitter,
+    ServedFilesPort, ServedModel,
 };
 use gglib_core::services::ModelRegistrar;
 use gglib_core::services::memory_library_fixture::MemoryLibrary;
@@ -77,6 +77,11 @@ impl Disk {
         found
     }
 
+    pub(super) fn model(&self, id: i64) -> Model {
+        let models = self.library.models();
+        models.into_iter().find(|m| m.id == id).expect("the model")
+    }
+
     /// Model `id`'s records, as path and SHA-256.
     pub(super) fn records(&self, id: i64) -> Vec<(String, String)> {
         self.library
@@ -85,6 +90,13 @@ impl Disk {
             .filter(|record| record.model_id == id)
             .map(|record: ModelFile| (record.file_path, record.sha256))
             .collect()
+    }
+
+    /// Store `model` as it is now.
+    pub(super) async fn edit(&self, id: i64, edit: impl FnOnce(&mut Model)) {
+        let mut model = self.model(id);
+        edit(&mut model);
+        self.library.update(&model).await.unwrap();
     }
 }
 
@@ -99,6 +111,7 @@ struct Shelf {
 /// A download manager over a Hub whose files are as it was made with.
 pub(super) struct Machine {
     pub(super) manager: Arc<DownloadManagerImpl>,
+    pub(super) hub: Arc<FakeHub>,
     shelf: Arc<StdMutex<Shelf>>,
 }
 
@@ -139,6 +152,7 @@ impl Machine {
                     .insert(format!("{repo}/{path}"), bytes.as_bytes().to_vec());
             }
         }
+        let hub = Arc::new(hub);
         let library = Arc::clone(&disk.library);
         let registrar = ModelRegistrar::new(library.clone(), Arc::clone(&parser), library);
         let config = configure(DownloadManagerConfig {
@@ -147,12 +161,16 @@ impl Machine {
         });
         let manager = Arc::new(DownloadManagerImpl::new(
             Arc::new(registrar),
-            Arc::new(hub),
+            Arc::clone(&hub) as _,
             Arc::new(NoopEmitter::new()),
             config,
             parser,
         ));
-        Self { manager, shelf }
+        Self {
+            manager,
+            hub,
+            shelf,
+        }
     }
 
     /// Fail every fetch of `path` from [`REPO`].
@@ -185,6 +203,17 @@ impl Machine {
             .await
             .expect("the download is queued");
         self.ended(&queued).await
+    }
+
+    /// Bring model `id` up to date, to the download's end.
+    pub(super) async fn upgrade(&self, id: i64) -> DownloadOutcome {
+        let queued = self.try_upgrade(id).await.expect("the update is queued");
+        self.ended(&queued).await
+    }
+
+    /// Ask for an update of model `id`.
+    pub(super) async fn try_upgrade(&self, id: i64) -> Result<DownloadId, DownloadError> {
+        Arc::clone(&self.manager).queue_upgrade(id).await
     }
 
     /// Queue the variant `label` and leave it waiting.

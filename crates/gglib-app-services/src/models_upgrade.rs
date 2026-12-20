@@ -229,14 +229,12 @@ impl ModelOps {
     /// replaced then, one file at a time: an upgrade cancelled part-way
     /// leaves files of two revisions.
     pub async fn queue_upgrade(&self, id: i64) -> Result<UpgradeQueued, GuiError> {
-        let Due {
-            repo, quant, check, ..
-        } = self.upgrade_due(id).await?;
+        let Due { check, .. } = self.upgrade_due(id).await?;
         if check.up_to_date {
             return Ok(UpgradeQueued { id: None });
         }
 
-        let queued = self.deps.core.downloads().queue_upgrade(repo, quant, id);
+        let queued = self.deps.core.downloads().queue_upgrade(id);
         let download = queued.await.map_err(|e| match e {
             DownloadError::AlreadyQueued { id } => GuiError::Conflict(format!(
                 "A download of {id} is already waiting or running. Upgrade the model once it \

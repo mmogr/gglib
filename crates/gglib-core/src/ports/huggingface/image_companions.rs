@@ -13,7 +13,7 @@ use super::client::{HfClientPort, SNIFF_HEAD_BYTES};
 use super::error::{HfPortError, HfPortResult};
 use super::snapshot::RepoSnapshot;
 use super::types::HfFileInfo;
-use crate::domain::{ComponentRole, ImageFamily};
+use crate::domain::{ComponentRole, ComponentSpec, ImageFamily};
 use crate::ports::GgufParserPort;
 
 /// One file an image model draws with beside its weights, as the Hub lists
@@ -111,9 +111,23 @@ pub async fn companions_of(
     client: &dyn HfClientPort,
     family: ImageFamily,
 ) -> HfPortResult<Vec<Companion>> {
+    companions_among(client, family.recipe().components).await
+}
+
+/// Each of `specs`, a recipe's components, found in its repository's
+/// snapshot, as [`companions_of`] finds a whole recipe's.
+///
+/// # Errors
+///
+/// What [`companions_of`] answers.
+pub async fn companions_among(
+    client: &dyn HfClientPort,
+    specs: impl IntoIterator<Item = &ComponentSpec> + Send,
+) -> HfPortResult<Vec<Companion>> {
+    let specs: Vec<&ComponentSpec> = specs.into_iter().collect();
     let mut snapshots: Vec<(&str, RepoSnapshot)> = Vec::new();
     let mut companions = Vec::new();
-    for spec in family.recipe().components {
+    for spec in specs {
         let at = if let Some(at) = snapshots.iter().position(|(repo, _)| *repo == spec.repo) {
             at
         } else {

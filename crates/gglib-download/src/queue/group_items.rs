@@ -203,7 +203,7 @@ mod tests {
                 Some(FilePlace::Component(ComponentRole::T5xxl)),
             ]
         );
-        let repos: Vec<_> = queued.iter().map(QueuedItem::repo).collect();
+        let repos: Vec<_> = queued.iter().map(|item| item.file.repo.as_str()).collect();
         assert_eq!(
             repos,
             [

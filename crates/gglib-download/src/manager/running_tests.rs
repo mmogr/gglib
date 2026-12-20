@@ -1,6 +1,7 @@
 //! Tests for which download the manager reports as running, and what the
 //! queue does around it.
 
+use crate::manager::swap::LandedFile;
 use gglib_core::download::DownloadPhase;
 use gglib_core::ports::NoopEmitter;
 

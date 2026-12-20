@@ -1,17 +1,19 @@
 #![doc = include_str!("README.md")]
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use async_trait::async_trait;
 
-use gglib_core::domain::ComponentRole;
+use gglib_core::domain::{ComponentRole, ComponentSpec, LibraryModel, ModelFile, ModelFileRole};
 use gglib_core::download::{DownloadError, GgufFileRole};
+use gglib_core::paths::repository_dir;
 use gglib_core::ports::huggingface::{
-    LabelMismatch, download_group, image_companions, label_refusal, match_variant,
-    no_sha256_refusal, variant_role,
+    Companion, DownloadGroup, LabelMismatch, companions_among, download_group, image_companions,
+    label_refusal, match_variant, no_sha256_refusal, repository_projector, variant_role,
 };
 use gglib_core::ports::{
     GgufParserPort, HfClientPort, HfFileInfo, HfQuantInfo, Listing, QuantizationResolver,
-    RepoSnapshot, Resolution, ResolvedFile,
+    RecordedBytes, RepoSnapshot, Resolution, ResolvedFile,
 };
 
 /// Resolver that uses the `HuggingFace` client port.
@@ -118,6 +120,8 @@ fn resolved(
         sha256,
         repo: repo.to_owned(),
         commit: commit.to_owned(),
+        folder: None,
+        recorded: None,
     })
 }
 
@@ -127,54 +131,32 @@ impl HfQuantizationResolver {
     /// # Errors
     ///
     /// The Hub's own, in its class ([`DownloadError::class`]).
-    async fn snapshot(&self, repo_id: &str) -> Result<RepoSnapshot, DownloadError> {
+    pub(crate) async fn snapshot(&self, repo_id: &str) -> Result<RepoSnapshot, DownloadError> {
         Ok(self.hf_client.snapshot(repo_id).await?)
     }
-}
 
-#[async_trait]
-impl QuantizationResolver for HfQuantizationResolver {
-    /// The variant is the one `label` names as a request for a download
-    /// does ([`requested_variant`]): where several labels hold it, the one
-    /// model among them. The resolution carries its label as the
-    /// repository's variants give it.
+    /// The files a first download of `variant` of `snapshot`'s repository
+    /// brings: its weights, the repository's projector and an image model's
+    /// companions.
     ///
-    /// The repository is asked for once; every file chosen (the weights,
-    /// the projector and an image model's companions) comes with its size
-    /// and SHA-256, and a file the Hub gives no SHA-256 for refuses the
-    /// whole resolution before anything is queued.
-    async fn resolve(&self, repo_id: &str, label: &str) -> Result<Resolution, DownloadError> {
-        let snapshot = self.snapshot(repo_id).await?;
-        let variants = snapshot.variants();
-        let labels: Vec<&str> = variants.iter().map(|v| v.label.as_str()).collect();
-        let label = requested_variant(self, repo_id, &snapshot.commit, &variants, label)
-            .await?
-            .map_err(|mismatch| {
-                DownloadError::not_found(label_refusal(repo_id, label, &labels, &mismatch))
-            })?
-            .label
-            .as_str();
-
-        // The weights of this variant, and the projector fetched with them
-        // when the repository has one
+    /// Every file chosen comes with its size and SHA-256, and one the Hub
+    /// gives no SHA-256 for refuses the whole resolution before anything is
+    /// queued.
+    pub(crate) async fn resolve_new(
+        &self,
+        snapshot: &RepoSnapshot,
+        variant: &HfQuantInfo,
+    ) -> Result<Resolution, DownloadError> {
         let group = download_group(
             self.hf_client.as_ref(),
             self.head_reader.as_ref(),
-            &snapshot,
-            label,
+            snapshot,
+            variant,
         )
         .await?;
-
-        if group.weights.is_empty() {
-            return Err(DownloadError::resolution_failed(format!(
-                "No files found for variant {label} in {repo_id}"
-            )));
-        }
-
-        // Check if this is a sharded model (multiple parts). Only the weights
-        // are shards.
-        let is_sharded =
-            group.weights.len() > 1 || group.weights.iter().any(|f| f.path.contains("-00001-of-"));
+        let Some(first) = group.weights.first() else {
+            return Err(no_files(snapshot, variant));
+        };
 
         // An image model's family, from the head of its first weights file,
         // and the companions its recipe draws with, each from its own
@@ -183,46 +165,180 @@ impl QuantizationResolver for HfQuantizationResolver {
             image_companions(
                 self.hf_client.as_ref(),
                 self.head_reader.as_ref(),
-                repo_id,
+                snapshot.model_id(),
                 &snapshot.commit,
-                &group.weights[0].path,
+                &first.path,
             )
             .await?
         } else {
             None
         };
         let companions = image.map_or_else(Vec::new, |(_, companions)| companions);
-
-        // Weights first, so the group's first file is always a weights file;
-        // then the projector, then the companions. Each is at the commit of
-        // the repository it is fetched from.
-        let own = |file: HfFileInfo, role| resolved(file, role, None, repo_id, &snapshot.commit);
-        let weights = group
-            .weights
+        let companions = companions
             .into_iter()
-            .map(|file| own(file, GgufFileRole::Weights));
-        let projector = group
-            .projector
-            .map(|file| own(file, GgufFileRole::Projector));
-        let companions = companions.into_iter().map(|companion| {
-            resolved(
-                companion.file,
-                GgufFileRole::Weights,
-                Some(companion.role),
-                &companion.repo,
-                &companion.commit,
-            )
-        });
+            .map(companion)
+            .collect::<Result<_, _>>()?;
+        resolution(snapshot, variant, group, companions)
+    }
 
-        Ok(Resolution {
-            label: label.to_owned(),
-            files: weights
-                .chain(projector)
-                .chain(companions)
-                .collect::<Result<_, _>>()?,
-            is_sharded,
-            tags: snapshot.info.tags.clone(),
+    /// The files an update of `held` brings, `variant` of `snapshot`'s
+    /// repository being the one it is of now.
+    ///
+    /// They are the variant's weights; the projector its record names while
+    /// the repository has it, with no header read, and otherwise the one a
+    /// first download takes; and each component of an image model that has a
+    /// record, from the repository its recipe names. Every file goes where
+    /// the model has it: its own files in its folder, when that is on disk,
+    /// and a component at the path of its record, with the bytes recorded,
+    /// which keep it whatever the Hub lists now.
+    pub(crate) async fn resolve_update(
+        &self,
+        snapshot: &RepoSnapshot,
+        variant: &HfQuantInfo,
+        held: &LibraryModel,
+    ) -> Result<Resolution, DownloadError> {
+        let recorded = held
+            .records
+            .iter()
+            .filter(|record| record.role == ModelFileRole::Projector)
+            .find_map(|record| snapshot.file(&record.file_path));
+        let projector = if let Some(file) = recorded {
+            Some(file.clone())
+        } else {
+            let (client, parser) = (self.hf_client.as_ref(), self.head_reader.as_ref());
+            repository_projector(client, parser, snapshot).await?
+        };
+        let group = DownloadGroup {
+            weights: snapshot.files_of(variant),
+            projector,
+        };
+        if group.weights.is_empty() {
+            return Err(no_files(snapshot, variant));
+        }
+
+        let recorded = recorded_components(held);
+        let specs = recorded.iter().map(|(spec, _)| *spec);
+        let found = companions_among(self.hf_client.as_ref(), specs).await?;
+        let mut companions = Vec::new();
+        for (found, (spec, record)) in found.into_iter().zip(&recorded) {
+            companions.push(ResolvedFile {
+                folder: folder_above(Path::new(&record.file_path), spec.path),
+                recorded: Some(RecordedBytes {
+                    size: record.size,
+                    sha256: record.sha256.clone(),
+                }),
+                ..companion(found)?
+            });
+        }
+
+        let mut resolution = resolution(snapshot, variant, group, companions)?;
+        let folder = held.own_folder().map(|folder| folder.path().to_path_buf());
+        if let Some(folder) = folder.filter(|folder| folder.is_dir()) {
+            for file in resolution
+                .files
+                .iter_mut()
+                .filter(|f| f.component.is_none())
+            {
+                file.folder = Some(folder.clone());
+            }
+        }
+        Ok(resolution)
+    }
+}
+
+/// Each component of `held`'s recipe that it has a record of, at the path in
+/// its own repository's folder a download puts it at, with that record.
+fn recorded_components(held: &LibraryModel) -> Vec<(&'static ComponentSpec, &ModelFile)> {
+    let Some(family) = held.model.image_family else {
+        return Vec::new();
+    };
+    let record_of = |spec: &ComponentSpec| {
+        let place = repository_dir(Path::new(""), spec.repo).join(spec.path);
+        held.records.iter().find(|record| {
+            record.role == ModelFileRole::Component(spec.role)
+                && Path::new(&record.file_path).ends_with(&place)
         })
+    };
+    let specs = family.recipe().components.iter();
+    specs
+        .filter_map(|spec| Some((spec, record_of(spec)?)))
+        .collect()
+}
+
+/// The folder `file` is in when it is at `path` there.
+fn folder_above(file: &Path, path: &str) -> Option<PathBuf> {
+    let depth = Path::new(path).components().count();
+    file.ancestors().nth(depth).map(Path::to_path_buf)
+}
+
+/// The refusal of a variant no file of which is in the repository.
+fn no_files(snapshot: &RepoSnapshot, variant: &HfQuantInfo) -> DownloadError {
+    DownloadError::resolution_failed(format!(
+        "No files found for variant {} in {}",
+        variant.label,
+        snapshot.model_id()
+    ))
+}
+
+/// An image model's companion as a file of a download.
+fn companion(found: Companion) -> Result<ResolvedFile, DownloadError> {
+    let Companion {
+        role,
+        repo,
+        commit,
+        file,
+    } = found;
+    resolved(file, GgufFileRole::Weights, Some(role), &repo, &commit)
+}
+
+/// `group`, `variant`'s files in `snapshot`, and `companions` as one
+/// download: the weights first, so its first file is always a weights file,
+/// then the projector, then the companions. Each is at the commit of the
+/// repository it is fetched from.
+fn resolution(
+    snapshot: &RepoSnapshot,
+    variant: &HfQuantInfo,
+    group: DownloadGroup,
+    companions: Vec<ResolvedFile>,
+) -> Result<Resolution, DownloadError> {
+    // Only the weights are shards.
+    let is_sharded =
+        group.weights.len() > 1 || group.weights.iter().any(|f| f.path.contains("-00001-of-"));
+    let own = |file, role| resolved(file, role, None, snapshot.model_id(), &snapshot.commit);
+    let mut files = Vec::new();
+    for file in group.weights {
+        files.push(own(file, GgufFileRole::Weights)?);
+    }
+    if let Some(file) = group.projector {
+        files.push(own(file, GgufFileRole::Projector)?);
+    }
+    files.extend(companions);
+    Ok(Resolution {
+        label: variant.label.clone(),
+        files,
+        is_sharded,
+        tags: snapshot.info.tags.clone(),
+    })
+}
+
+#[async_trait]
+impl QuantizationResolver for HfQuantizationResolver {
+    /// The variant is the one `label` names as a request for a download
+    /// does ([`requested_variant`]): where several labels hold it, the one
+    /// model among them. The resolution carries its label as the
+    /// repository's variants give it, and its files as
+    /// [`HfQuantizationResolver::resolve_new`] does. The repository is asked
+    /// for once.
+    async fn resolve(&self, repo_id: &str, label: &str) -> Result<Resolution, DownloadError> {
+        let snapshot = self.snapshot(repo_id).await?;
+        let variants = snapshot.variants();
+        let labels: Vec<&str> = variants.iter().map(|v| v.label.as_str()).collect();
+        let variant = requested_variant(self, repo_id, &snapshot.commit, &variants, label)
+            .await?
+            .map_err(|mismatch| {
+                DownloadError::not_found(label_refusal(repo_id, label, &labels, &mismatch))
+            })?;
+        self.resolve_new(&snapshot, variant).await
     }
 
     async fn list_available(&self, repo_id: &str) -> Result<Listing, DownloadError> {

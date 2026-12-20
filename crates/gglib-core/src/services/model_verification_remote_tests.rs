@@ -279,9 +279,14 @@ async fn a_corrupt_projector_is_deleted_and_its_group_is_queued_again() {
         [(REPO.to_owned(), Some("Q8_0".to_owned()))]
     );
     // What was queued is a group that holds the projector.
-    let group = download_group(f.hub.as_ref(), &FirstBytesParser, &f.hub.repos[0], "Q8_0")
-        .await
-        .unwrap();
+    let group = download_group(
+        f.hub.as_ref(),
+        &FirstBytesParser,
+        &f.hub.repos[0],
+        &f.hub.repos[0].stored_variant(None, "Q8_0").unwrap(),
+    )
+    .await
+    .unwrap();
     assert!(group.files().any(|file| file.path == PROJECTOR));
 }
 

@@ -16,7 +16,7 @@ use gglib_app_services::{
 };
 use gglib_bootstrap::{BootstrapConfig, BuiltCore, CoreBootstrap};
 use gglib_core::ports::{
-    AppEventEmitter, DESKTOP_DOWNLOAD_CONNECTIONS, HfClientPort, ImageGenerationPort,
+    AppEventEmitter, DESKTOP_DOWNLOAD_CONNECTIONS, FreeBytes, HfClientPort, ImageGenerationPort,
     ModelCatalogPort, ModelRuntimePort,
 };
 use gglib_core::services::AppCore;
@@ -262,6 +262,7 @@ pub async fn bootstrap(config: ServerConfig) -> Result<AxumContext> {
 fn core_config(db_path: std::path::PathBuf) -> BootstrapConfig {
     BootstrapConfig {
         download_connections: DESKTOP_DOWNLOAD_CONNECTIONS,
+        free_bytes: Some(FreeBytes::new(gglib_runtime::system::free_disk_bytes)),
         ..BootstrapConfig::for_db(db_path)
     }
 }

@@ -2,12 +2,15 @@
 mod ending;
 mod enqueue;
 mod group_completion;
+mod landing;
 mod meter;
 mod paths;
 mod publish;
+mod room;
 mod running;
 mod shard_group_tracker;
 mod swap;
+mod update;
 mod worker;
 
 #[cfg(test)]
@@ -29,7 +32,7 @@ mod swap_in_tests;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
-mod upgrade_registration_tests;
+mod update_files_tests;
 
 use crate::queue::ShardGroupId;
 use std::collections::HashMap;
@@ -53,16 +56,13 @@ use gglib_core::ports::{
     ModelRegistrarPort, QuantizationResolver, ServedFilesPort,
 };
 
-use crate::cached_hub::CachedHub;
 use crate::quant_selector::QuantizationSelector;
 use crate::queue::{DownloadQueue, QueuedItem};
-use crate::resolver::HfQuantizationResolver;
 use crate::variant_reader::HubSource;
 
-use crate::executor::Landed;
+use ending::Ending;
 pub(crate) use meter::GroupMeter;
 use shard_group_tracker::{GroupMetadata, ShardGroupTracker};
-use swap::{LandedFile, Swap};
 
 pub(crate) use worker::{CompletedJob, DownloadJob, ProgressUpdate, WorkerDeps};
 
@@ -288,8 +288,6 @@ pub struct DownloadManagerImpl {
     event_emitter: Arc<dyn AppEventEmitter>,
     /// The Hub client every download is resolved and fetched through.
     hf_client: Arc<dyn HfClientPort>,
-    /// File resolver, shared with [`QuantizationSelector`].
-    resolver: Arc<HfQuantizationResolver>,
     /// Reads the heads of a repository's files, for the variant a download
     /// takes and the projector it brings.
     gguf_parser: Arc<dyn GgufParserPort>,
@@ -335,16 +333,10 @@ impl DownloadManagerImpl {
         config: DownloadManagerConfig,
         gguf_parser: Arc<dyn GgufParserPort>,
     ) -> Self {
-        let resolver = Arc::new(HfQuantizationResolver::new(
-            Arc::clone(&hf_client),
-            Arc::clone(&gguf_parser),
-        ));
-
         Self {
             model_registrar,
             event_emitter,
             hf_client,
-            resolver,
             gguf_parser,
             queue: RwLock::new(DownloadQueue::new(config.max_queue_size)),
             config,
@@ -467,7 +459,15 @@ impl DownloadManagerImpl {
         progress_tx: watch::Sender<ProgressUpdate>,
     ) -> Result<CompletedJob, DownloadError> {
         let destination = self.destination(item)?;
-        let job = Self::job_for(item, destination, cancel, progress_tx);
+        let room = self
+            .directories()
+            .get(&item.id)
+            .cloned()
+            .and_then(|models_directory| self.room_for(item, &models_directory));
+        let job = DownloadJob {
+            room,
+            ..Self::job_for(item, destination, cancel, progress_tx)
+        };
         let deps = WorkerDeps {
             config: self.config.clone(),
             hub: Arc::clone(&self.hf_client),
@@ -489,6 +489,7 @@ impl DownloadManagerImpl {
             id: item.id.clone(),
             file: item.file.clone(),
             destination,
+            room: None,
             cancel,
             progress_tx,
         }
@@ -593,7 +594,7 @@ impl DownloadManagerImpl {
 
         // Step 2 — register while still active: no monitor races past it.
         let ended = if cancelled {
-            Some(DownloadOutcome::Cancelled)
+            Some(DownloadOutcome::Cancelled.into())
         } else {
             self.handle_job_result(item, result).await
         };
@@ -620,25 +621,20 @@ impl DownloadManagerImpl {
         &self,
         item: &QueuedItem,
         result: Result<CompletedJob, DownloadError>,
-    ) -> Option<DownloadOutcome> {
+    ) -> Option<Ending> {
         match result {
             Ok(completed) => self.handle_success(item, completed).await,
-            Err(DownloadError::Cancelled) => Some(DownloadOutcome::Cancelled),
+            Err(DownloadError::Cancelled) => Some(DownloadOutcome::Cancelled.into()),
             Err(e) => {
                 tracing::warn!(id = %item.id, error = %e, "Download failed");
-                Some(DownloadOutcome::Failed {
-                    error: e.to_string(),
-                })
+                let error = e.to_string();
+                Some(DownloadOutcome::Failed { error }.into())
             }
         }
     }
 
     /// Handle successful download completion.
-    async fn handle_success(
-        &self,
-        item: &QueuedItem,
-        completed: CompletedJob,
-    ) -> Option<DownloadOutcome> {
+    async fn handle_success(&self, item: &QueuedItem, completed: CompletedJob) -> Option<Ending> {
         // The file's bytes join those of the files before it.
         if let Some(meter) = self.meters().get_mut(&item.id) {
             meter.file_done();
@@ -663,7 +659,7 @@ impl DownloadManagerImpl {
         group_id: &ShardGroupId,
         shard_info: &ShardInfo,
         completed: CompletedJob,
-    ) -> Option<DownloadOutcome> {
+    ) -> Option<Ending> {
         // The same identity for every file of the group, the projector's too
         let metadata = GroupMetadata::of(&completed, &item.download);
 
@@ -701,7 +697,7 @@ impl DownloadManagerImpl {
         &self,
         item: &QueuedItem,
         completed: CompletedJob,
-    ) -> DownloadOutcome {
+    ) -> Ending {
         tracing::info!(id = %item.id, "Single-file download completed");
 
         let complete = shard_group_tracker::GroupComplete {
@@ -709,121 +705,6 @@ impl DownloadManagerImpl {
             metadata: GroupMetadata::of(&completed, &item.download),
         };
         self.register_completed_model(item, complete).await
-    }
-
-    /// Put a download's verified files in place and register its model: both
-    /// or neither.
-    ///
-    /// This is the single point of model registration, called only when
-    /// every file of a group is verified (or for single-file downloads).
-    /// Nothing is replaced while a model being served uses it, and when a
-    /// file cannot be put in place or the model cannot be registered, every
-    /// old file is put back. Returns how the download ended.
-    ///
-    /// An upgrade rewrites its model's row instead of adding one, and
-    /// announces the row as it now is.
-    async fn register_completed_model(
-        &self,
-        item: &QueuedItem,
-        complete: shard_group_tracker::GroupComplete,
-    ) -> DownloadOutcome {
-        // The weights are the model's files; a projector is handed over
-        // apart, to be linked. The tags and the commit are the download's
-        // own, from the answer it was resolved from.
-        let files = complete.files.clone();
-        let completed = complete.into_completed_download();
-        let swap = match self.swap_in(files).await {
-            Ok(swap) => swap,
-            Err(error) => {
-                tracing::warn!(id = %item.id, %error, "The files were not put in place");
-                return DownloadOutcome::Failed {
-                    error: error.to_string(),
-                };
-            }
-        };
-        if let Some(meter) = self.meters().get_mut(&item.id) {
-            meter.all_in_place();
-        }
-        self.set_phase(&item.id, DownloadPhase::Registering).await;
-
-        let into = item.upgrade.as_ref().map(|upgrade| upgrade.model_id);
-        match self.model_registrar.register_model(&completed, into).await {
-            Ok(registered) => {
-                on_blocking_thread(move || swap.commit()).await;
-                if item.upgrade.is_some() {
-                    let model = (&registered.model).into();
-                    self.event_emitter.emit(AppEvent::model_updated(model));
-                }
-                tracing::info!(
-                    model_id = registered.model.id,
-                    model_name = %registered.model.name,
-                    shard_count = group_completion::shard_count(&completed),
-                    "Model registered successfully"
-                );
-                let refusal = registered.projector_refusal.as_deref();
-                if let Some(reason) = refusal {
-                    tracing::warn!(
-                        model_id = registered.model.id,
-                        reason,
-                        "Projector not linked"
-                    );
-                }
-                for reason in &registered.component_refusals {
-                    tracing::warn!(
-                        model_id = registered.model.id,
-                        reason,
-                        "Component not linked"
-                    );
-                }
-                let linked = group_completion::linked_components(&completed, &registered.model);
-
-                // The outcome says so when the reader refused the weights,
-                // and when the projector or a companion was not linked
-                let message = group_completion::completion_message(
-                    &completed,
-                    registered.metadata_refusal.as_deref(),
-                    refusal,
-                );
-                DownloadOutcome::Completed {
-                    message: Some(group_completion::with_companions(
-                        message,
-                        &linked,
-                        &registered.component_refusals,
-                    )),
-                }
-            }
-            Err(e) => {
-                tracing::warn!(
-                    error = %e,
-                    path = %completed.primary_path.display(),
-                    "Failed to register model - the files on disk are put back as they were"
-                );
-                let left = on_blocking_thread(move || swap.roll_back())
-                    .await
-                    .unwrap_or_default();
-                DownloadOutcome::Failed {
-                    error: format!("Registration failed: {e}{left}"),
-                }
-            }
-        }
-    }
-
-    /// Put `files` in place, the old ones set aside, once no model being
-    /// served uses one that would be replaced.
-    async fn swap_in(&self, files: Vec<LandedFile>) -> Result<Swap, DownloadError> {
-        if let Some(served) = self.served.get() {
-            let replaced = files
-                .iter()
-                .filter(|file| matches!(file.landed, Landed::Staged(_)) && file.path.exists());
-            for file in replaced {
-                worker::may_be_replaced(served.as_ref(), &file.path)
-                    .await
-                    .map_err(DownloadError::conflict)?;
-            }
-        }
-        on_blocking_thread(move || Swap::put_in_place(&files))
-            .await
-            .unwrap_or_else(|| Err(DownloadError::other("the files could not be put in place")))
     }
 
     /// Extract files from a queued item.
@@ -1001,15 +882,8 @@ impl DownloadManagerPort for DownloadManagerImpl {
         Ok(id)
     }
 
-    async fn queue_upgrade(
-        self: Arc<Self>,
-        repo_id: String,
-        quantization: String,
-        model_id: i64,
-    ) -> Result<DownloadId, DownloadError> {
-        let id = self
-            .queue_upgrade_download(&repo_id, &quantization, model_id)
-            .await?;
+    async fn queue_upgrade(self: Arc<Self>, model_id: i64) -> Result<DownloadId, DownloadError> {
+        let id = self.queue_upgrade_download(model_id).await?;
         self.ensure_runner();
         Ok(id)
     }
@@ -1113,11 +987,7 @@ impl DownloadManagerImpl {
         // One Hub cache for the choice and its resolution: the repository's
         // snapshot and each file's head are read once, and a longer read of
         // a header goes on from where the last one ended.
-        let hub: Arc<dyn HfClientPort> = Arc::new(CachedHub::new(Arc::clone(&self.hf_client)));
-        let resolver = Arc::new(HfQuantizationResolver::new(
-            Arc::clone(&hub),
-            Arc::clone(&self.gguf_parser),
-        ));
+        let (hub, resolver) = self.one_request();
         let selector = QuantizationSelector::new(
             Arc::clone(&resolver) as Arc<dyn QuantizationResolver>,
             Arc::new(HubSource {
@@ -1130,7 +1000,23 @@ impl DownloadManagerImpl {
             .select(&repo_id, quantization.as_deref(), budget_bytes)
             .await?;
 
-        let resolution = resolver.resolve(&repo_id, &label).await?;
+        let snapshot = resolver.snapshot(&repo_id).await?;
+        let variant = snapshot
+            .variants()
+            .into_iter()
+            .find(|variant| variant.label == label)
+            .ok_or_else(|| DownloadError::not_found(format!("{repo_id} has no {label}")))?;
+
+        // A variant the library holds is brought up to date in its row.
+        let library = self.library().await?;
+        if let Some(held) = update::held_as(&library, &repo_id, &snapshot, &variant) {
+            let (id, _) = self
+                .queue_update(&resolver, &repo_id, &snapshot, &variant, held, &library)
+                .await?;
+            return Ok(id);
+        }
+
+        let resolution = resolver.resolve_new(&snapshot, &variant).await?;
         let id = DownloadId::new(&repo_id, Some(&resolution.label));
 
         // `None` is a repeat request, attached to the download already in

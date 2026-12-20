@@ -22,7 +22,7 @@ use gglib_core::ports::{
     DownloadManagerConfig, HfClientPort, ResolvedFile, ServedFilesPort, served_refusal,
 };
 
-use crate::executor::{DownloadPlan, FileProgress, Landed, ReplaceGuard, download_file};
+use crate::executor::{DownloadPlan, FileProgress, Landed, ReplaceGuard, RoomCheck, download_file};
 
 use super::paths::DownloadDestination;
 use super::swap::LandedFile;
@@ -57,6 +57,9 @@ pub(crate) struct DownloadJob {
     pub file: ResolvedFile,
     /// Planned destination (model directory + files).
     pub destination: DownloadDestination,
+    /// Asked whether the disk has room before the file is fetched, for a file
+    /// of an update.
+    pub room: Option<RoomCheck>,
     /// Cancellation token for this job.
     pub cancel: CancellationToken,
     /// Progress sender for this job.
@@ -202,11 +205,13 @@ pub(super) fn plan_for<'a>(
         progress: Some(progress),
         notice: Some(notice),
         size: job.file.size,
+        recorded: job.file.recorded.as_ref(),
         sha256: &job.file.sha256,
         cancel: Some(job.cancel.clone()),
         gate: &deps.config.hub_gate,
         connections: deps.config.download_connections,
         replace_guard: deps.served.clone().map(replace_guard),
+        room: job.room.clone(),
     }
 }
 

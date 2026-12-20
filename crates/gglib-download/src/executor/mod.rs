@@ -19,6 +19,7 @@ use tokio_util::sync::CancellationToken;
 
 use gglib_core::download::{DownloadError, format_size};
 use gglib_core::hub_limit::HubGate;
+use gglib_core::ports::RecordedBytes;
 use sha2::Digest;
 
 use native::{NativeError, existing_len};
@@ -42,6 +43,11 @@ fn http_client() -> &'static Client {
 pub(crate) type ReplaceGuard =
     Arc<dyn Fn(PathBuf) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send>> + Send + Sync>;
 
+/// Asked before a file is fetched: an error when the disk has no room for
+/// what is still to come.
+pub(crate) type RoomCheck =
+    Arc<dyn Fn() -> Pin<Box<dyn Future<Output = Result<(), DownloadError>> + Send>> + Send + Sync>;
+
 /// One file to fetch into a directory.
 pub(crate) struct DownloadPlan<'a> {
     /// `owner/name` on `HuggingFace`.
@@ -60,6 +66,9 @@ pub(crate) struct DownloadPlan<'a> {
     pub notice: Option<NoticeCallback>,
     /// The file's size at that commit, as the Hub lists it.
     pub size: u64,
+    /// The bytes the library records for the file, which keep it as it is
+    /// when it still holds them.
+    pub recorded: Option<&'a RecordedBytes>,
     /// The file's SHA-256 at that commit, as the Hub lists it: a file on
     /// disk is kept when it hashes to it, and every byte fetched is checked
     /// against it.
@@ -75,6 +84,8 @@ pub(crate) struct DownloadPlan<'a> {
     /// Asked before a file of other bytes at the destination is fetched
     /// again.
     pub replace_guard: Option<ReplaceGuard>,
+    /// Asked whether the disk has room just before the file is fetched.
+    pub room: Option<RoomCheck>,
 }
 
 /// Where a file a plan named is, verified.
@@ -83,6 +94,10 @@ pub(crate) enum Landed {
     /// In place: the file at the destination already hashed to the plan's
     /// SHA-256, and nothing was asked of the Hub for it.
     Adopted,
+    /// In place, and hashing to the bytes its record names, which are not
+    /// the ones the plan fetches: a component as it was recorded is kept
+    /// whatever its repository holds now.
+    AsRecorded,
     /// Staged beside the destination at this path. What is at the
     /// destination, if anything, is as it was.
     Staged(PathBuf),
@@ -93,7 +108,8 @@ pub(crate) enum Landed {
 ///
 /// A file already at the destination is hashed first, in the caller's task
 /// with a note on the row: one that hashes to the plan's SHA-256 is kept
-/// ([`Landed::Adopted`]). Otherwise the native transport fetches it from
+/// ([`Landed::Adopted`]), and so is one that hashes to the plan's record
+/// ([`Landed::AsRecorded`]). Otherwise the native transport fetches it from
 /// `url`, the address the Hub the download was resolved on gives for it
 /// (`HfClientPort::file_url`), to a part beside the destination
 /// ([`Landed::Staged`]). A part an earlier fetch left whole is verified and
@@ -108,43 +124,68 @@ pub(crate) async fn download_file(
 ) -> Result<Landed, DownloadError> {
     let dest = plan.destination.join(plan.file);
     let counter = Arc::new(FileCounter::new(Some(plan.size), plan.progress.clone()));
-    if on_disk_already(plan, &dest).await? {
+    if let Some(landed) = on_disk_already(plan, &dest).await? {
         // The whole file is here: no part of it is needed, these bytes'
         // own included.
         native::remove_other_parts(&dest, &dest);
         counter.finish(existing_len(&dest));
-        return Ok(Landed::Adopted);
+        return Ok(landed);
     }
     if dest.exists()
         && let Some(guard) = &plan.replace_guard
     {
         guard(dest.clone()).await.map_err(DownloadError::conflict)?;
     }
+    if let Some(room) = &plan.room {
+        room().await?;
+    }
     run_native(plan, &dest, url, &counter)
         .await
         .map(Landed::Staged)
 }
 
-/// Whether the file at `dest` is the one `plan` names: as long as its size,
-/// and hashing to its SHA-256. It is read whole on a blocking thread, with
-/// a note on the row while it runs; a cancel stops the read.
-async fn on_disk_already(plan: &DownloadPlan<'_>, dest: &Path) -> Result<bool, DownloadError> {
+/// How the file at `dest` is kept, when it is: as long as the bytes `plan`
+/// names, or its record does, and hashing to them. It is read whole on a
+/// blocking thread, with a note on the row while it runs; a cancel stops the
+/// read.
+async fn on_disk_already(
+    plan: &DownloadPlan<'_>,
+    dest: &Path,
+) -> Result<Option<Landed>, DownloadError> {
     let Ok(metadata) = std::fs::metadata(dest) else {
-        return Ok(false);
+        return Ok(None);
     };
-    if !metadata.is_file() || metadata.len() != plan.size {
-        return Ok(false);
+    let len = metadata.len();
+    let of_the_recorded_size = plan.recorded.is_some_and(|recorded| recorded.size == len);
+    if !metadata.is_file() || (len != plan.size && !of_the_recorded_size) {
+        return Ok(None);
     }
     if let Some(notice) = plan.notice.as_ref() {
         notice(&format!(
             "checking the {} already on disk…",
-            format_size(plan.size)
+            format_size(len)
         ));
     }
-    let hasher = native::hash_part(dest, plan.size, plan.cancel.as_ref())
+    let hasher = native::hash_part(dest, len, plan.cancel.as_ref())
         .await
         .map_err(to_download_error)?;
-    Ok(native::hex(&hasher.finalize()).eq_ignore_ascii_case(plan.sha256))
+    let sha256 = native::hex(&hasher.finalize());
+    Ok(if sha256.eq_ignore_ascii_case(plan.sha256) {
+        Some(Landed::Adopted)
+    } else if plan
+        .recorded
+        .is_some_and(|recorded| sha256.eq_ignore_ascii_case(&recorded.sha256))
+    {
+        Some(Landed::AsRecorded)
+    } else {
+        None
+    })
+}
+
+/// The bytes of `size` still to be fetched for the file at `dest` whose
+/// SHA-256 is `sha256`: its size, less the part of it already there.
+pub(crate) fn left_to_fetch(dest: &Path, size: u64, sha256: &str) -> u64 {
+    size.saturating_sub(existing_len(&native::part_path_for(dest, sha256)))
 }
 
 /// Fetch the file from `url` over plain HTTPS, to the part named for its

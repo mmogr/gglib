@@ -183,6 +183,16 @@ impl LibraryModel {
     pub fn folder(&self) -> ModelFolder {
         ModelFolder::of(&self.model.file_path, &self.records)
     }
+
+    /// The folder its download wrote its files in, when the model's file is
+    /// still the one its first record names there. `None` for a model whose
+    /// file was pointed elsewhere: what else is in that folder is not known
+    /// to be the model's.
+    #[must_use]
+    pub fn own_folder(&self) -> Option<ModelFolder> {
+        let first = Path::new(self.first_weights()?);
+        (first.is_relative() && self.model.file_path.ends_with(first)).then(|| self.folder())
+    }
 }
 
 /// The folder a model's download wrote its files in, which every one of its

@@ -4,6 +4,7 @@ use std::fmt;
 use std::path::PathBuf;
 
 use gglib_core::hub_limit::OnLimit;
+use gglib_core::ports::FreeBytes;
 
 /// Configuration required to run [`crate::CoreBootstrap::build`].
 ///
@@ -48,6 +49,10 @@ pub struct BootstrapConfig {
     /// `DESKTOP_DOWNLOAD_CONNECTIONS` where the daemon and the CLI ask for
     /// it. An upgrade fetched off the queue uses the same.
     pub download_connections: usize,
+    /// What tells the download manager how much room a disk has, which the
+    /// daemon and the CLI read off the machine. An update fetches its files
+    /// beside the old ones, and with this it is refused when they cannot fit.
+    pub free_bytes: Option<FreeBytes>,
     /// What opening the database does with a library an older gglib made:
     /// refuse it in [`BootstrapConfig::for_db`].
     pub on_older_library: OnOlderLibrary,
@@ -78,6 +83,7 @@ impl BootstrapConfig {
             hf_token: None,
             on_hub_limit: OnLimit::Surface,
             download_connections: 1,
+            free_bytes: None,
             on_older_library: OnOlderLibrary::Refuse,
         }
     }
@@ -91,6 +97,7 @@ impl fmt::Debug for BootstrapConfig {
             .field("has_hf_token", &self.hf_token.is_some())
             .field("on_hub_limit", &self.on_hub_limit)
             .field("download_connections", &self.download_connections)
+            .field("free_bytes", &self.free_bytes)
             .field("on_older_library", &self.on_older_library)
             .finish()
     }
