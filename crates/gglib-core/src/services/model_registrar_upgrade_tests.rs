@@ -1,6 +1,7 @@
 //! A download registered into the row of a model the library holds: what is
 //! read again, what its owner keeps, and a write that fails.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -8,14 +9,17 @@ use chrono::Utc;
 
 use super::*;
 use crate::domain::{
-    FileType, GgufCapabilities, GgufMetadata, HeadMetadata, NewModel, TensorPayload, TensorTable,
+    FileType, GgufCapabilities, GgufMetadata, HeadMetadata, ModelCapabilities, NewModel,
+    TensorPayload, TensorTable,
 };
 use crate::ports::huggingface::fake_hub::FakeHub;
 use crate::ports::{GgufParseError, NoopGgufParser, ResolvedFile};
 use crate::services::memory_library_fixture::{MemoryLibrary, REFUSED_WRITE};
 
-/// Reads every file as a `Q8_0` header over 8000 weights in 8500 bytes.
-struct Q8Parser;
+/// Reads every file as a `Q8_0` header over 8000 weights in 8500 bytes, with
+/// the keys it holds.
+#[derive(Default)]
+struct Q8Parser(HashMap<String, String>);
 
 impl GgufParserPort for Q8Parser {
     fn parse(&self, _path: &Path) -> Result<GgufMetadata, GgufParseError> {
@@ -25,6 +29,11 @@ impl GgufParserPort for Q8Parser {
                 bytes: 8_500,
                 elements: 8_000,
             }),
+            context_length: self
+                .0
+                .get("llama.context_length")
+                .and_then(|length| length.parse().ok()),
+            metadata: self.0.clone(),
             ..Default::default()
         })
     }
@@ -78,7 +87,11 @@ async fn library() -> (Arc<MemoryLibrary>, ModelRegistrar) {
     held.bits_per_weight = Some(4.5);
     held.tags = vec!["my-tag".to_owned()];
     library.insert(&held).await.unwrap();
-    let registrar = ModelRegistrar::new(library.clone(), Arc::new(Q8Parser), library.clone());
+    let registrar = ModelRegistrar::new(
+        library.clone(),
+        Arc::new(Q8Parser::default()),
+        library.clone(),
+    );
     (library, registrar)
 }
 
@@ -160,4 +173,68 @@ async fn an_update_whose_write_is_refused_leaves_the_model_as_it_was() {
         library.models()[0].file_path,
         PathBuf::from("/models/old.gguf")
     );
+}
+
+/// The header of a model trained on `context` tokens, with `template`.
+fn header(template: &str, context: &str) -> HashMap<String, String> {
+    [
+        ("general.architecture", "llama"),
+        ("tokenizer.chat_template", template),
+        ("llama.context_length", context),
+    ]
+    .map(|(key, value)| (key.to_owned(), value.to_owned()))
+    .into()
+}
+
+/// The model of [`library`] as a download of a file with `old` for a header
+/// left it, then given capabilities and a context length by hand, and
+/// updated with a file whose header is `new`. Answers those two.
+async fn updated_by_hand(
+    old: HashMap<String, String>,
+    new: HashMap<String, String>,
+) -> (ModelCapabilities, Option<u64>) {
+    let (library, _) = library().await;
+    let mut model = library.models().remove(0);
+    model.metadata = old;
+    model.capabilities = BY_HAND;
+    model.context_length = Some(4_096);
+    library.update(&model).await.unwrap();
+    let registrar = ModelRegistrar::new(library.clone(), Arc::new(Q8Parser(new)), library);
+
+    let updated = registrar
+        .register_model(&download("/models/new.gguf", "Q8_0"), Some(1))
+        .await
+        .unwrap()
+        .model;
+    (updated.capabilities, updated.context_length)
+}
+
+/// Capabilities no header here gives.
+const BY_HAND: ModelCapabilities = ModelCapabilities::SUPPORTS_REASONING;
+
+/// An update of files whose header says what the stored one says leaves the
+/// capabilities and the context length as the owner set them.
+#[tokio::test]
+async fn what_the_owner_set_stays_while_the_header_says_the_same() {
+    let same = header("{{ messages }}", "8192");
+
+    let kept = updated_by_hand(same.clone(), same).await;
+
+    assert_eq!(kept, (BY_HAND, Some(4_096)));
+}
+
+/// A new template is a reason to read the capabilities again, and a new
+/// length to take it; neither is one for the other.
+#[tokio::test]
+async fn a_header_that_says_otherwise_is_read_again() {
+    let old = header("{{ messages }}", "8192");
+
+    let (capabilities, context) =
+        updated_by_hand(old.clone(), header("{{ tools }}{{ messages }}", "8192")).await;
+    assert_ne!(capabilities, BY_HAND);
+    assert_eq!(context, Some(4_096));
+
+    let longer = header("{{ messages }}", "16384");
+    let (capabilities, context) = updated_by_hand(old, longer).await;
+    assert_eq!((capabilities, context), (BY_HAND, Some(16_384)));
 }

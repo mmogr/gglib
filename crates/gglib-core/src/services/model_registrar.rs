@@ -17,7 +17,8 @@ use super::model_links::resolved_or_literal;
 use super::model_projector::link_projector;
 use super::{HfOrigin, ModelOrigin, build_new_model};
 use crate::domain::{
-    LibraryModel, ModelFileRole, ModelRecords, NewModelFile, SameFile, recorded_files,
+    LibraryModel, Model, ModelFileRole, ModelRecords, NewModel, NewModelFile, SameFile,
+    recorded_files,
 };
 use crate::ports::huggingface::HfClientPort;
 use crate::ports::{
@@ -150,6 +151,9 @@ impl ModelRegistrarPort for ModelRegistrar {
             &origin,
             Utc::now(),
         );
+        if let Some(held) = held {
+            keep_what_the_header_does_not_change(&mut model, &held.model);
+        }
 
         let projector_refusal = download.projector_path.as_deref().and_then(|projector| {
             let kept = held.and_then(|held| kept_projector(held, projector));
@@ -185,6 +189,39 @@ impl ModelRegistrarPort for ModelRegistrar {
             component_refusals,
         })
     }
+}
+
+/// Keep the capabilities and the context length of `held`, the model as the
+/// library has it, where the header `model` was just read from says what
+/// the stored one says.
+///
+/// Both start as what the header gave and can be set by hand since. A header
+/// that says the same gives no reason to read them again, so an update that
+/// fetches nothing changes neither. One that could not be read says nothing.
+fn keep_what_the_header_does_not_change(model: &mut NewModel, held: &Model) {
+    if model.metadata.is_empty() || says_the_same(model, held, gives_capabilities) {
+        model.capabilities = held.capabilities;
+    }
+    if model.metadata.is_empty()
+        || says_the_same(model, held, |key| key.ends_with("context_length"))
+    {
+        model.context_length = held.context_length;
+    }
+}
+
+/// Whether the capabilities are read from the header's `key`.
+fn gives_capabilities(key: &str) -> bool {
+    matches!(
+        key,
+        "tokenizer.chat_template" | "general.name" | "general.architecture"
+    )
+}
+
+/// Whether the headers of `model` and `held` have the same value for every
+/// key that `concerns` picks, or neither has one.
+fn says_the_same(model: &NewModel, held: &Model, concerns: fn(&str) -> bool) -> bool {
+    let mut keys = model.metadata.keys().chain(held.metadata.keys());
+    keys.all(|key| !concerns(key) || model.metadata.get(key) == held.metadata.get(key))
 }
 
 /// The projector link of `held` that `projector`, just downloaded for it,
