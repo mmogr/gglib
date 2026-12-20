@@ -7,11 +7,16 @@ use chrono::Utc;
 use super::*;
 use crate::domain::{ComponentRole, Model, ModelFile, NewModel};
 
-/// Model `id` whose file is `weights` in `folder`, with a record of each of
-/// `files`.
+/// The folder a download of `o/r` makes, where the models here are.
+const OWN: &str = "o_r";
+
+/// Model `id` of repository `o/r` whose file is `weights` in `folder`, with a
+/// record of each of `files`.
 fn model(id: i64, folder: &Path, weights: &str, files: &[(&str, ModelFileRole)]) -> LibraryModel {
     let file = crate::paths::canonical(folder).unwrap().join(weights);
-    let new = NewModel::new(format!("model {id}"), file, None, Utc::now());
+    let mut new = NewModel::new(format!("model {id}"), file, None, Utc::now());
+    new.hf_repo_id = Some("o/r".to_owned());
+    new.variant_label = Some("r".to_owned());
     let records = files
         .iter()
         .zip(0..)
@@ -55,10 +60,16 @@ const PROJECTOR: ModelFileRole = ModelFileRole::Projector;
 /// files are left behind: no component, and no file without a record.
 #[test]
 fn only_recorded_weights_and_projectors_are_left_behind() {
-    let dir = folder(&["a.gguf", "b.gguf", "mmproj.gguf", "vae.gguf", "mine.gguf"]);
+    let dir = folder(&[
+        "o_r/a.gguf",
+        "o_r/b.gguf",
+        "o_r/mmproj.gguf",
+        "o_r/vae.gguf",
+        "o_r/mine.gguf",
+    ]);
     let old = model(
         1,
-        dir.path(),
+        &dir.path().join(OWN),
         "a.gguf",
         &[
             ("a.gguf", WEIGHTS),
@@ -69,7 +80,7 @@ fn only_recorded_weights_and_projectors_are_left_behind() {
         ],
     );
 
-    let left = left_behind(&old, &[dir.path().join("a.gguf")]);
+    let left = left_behind(&old, &[dir.path().join("o_r/a.gguf")]);
 
     assert_eq!(names(&left), ["b.gguf", "mmproj.gguf"]);
 }
@@ -78,11 +89,11 @@ fn only_recorded_weights_and_projectors_are_left_behind() {
 /// deleted: not by a full path, nor by `..`.
 #[test]
 fn a_record_that_leads_out_of_the_folder_names_nothing() {
-    let dir = folder(&["model/a.gguf", "outside.gguf"]);
+    let dir = folder(&["o_r/a.gguf", "outside.gguf"]);
     let outside = dir.path().join("outside.gguf");
     let old = model(
         1,
-        &dir.path().join("model"),
+        &dir.path().join(OWN),
         "a.gguf",
         &[
             ("a.gguf", WEIGHTS),
@@ -97,11 +108,11 @@ fn a_record_that_leads_out_of_the_folder_names_nothing() {
 /// Nor through a folder that is a link to another.
 #[test]
 fn a_record_through_a_linked_folder_names_nothing() {
-    let dir = folder(&["model/a.gguf", "theirs/b.gguf"]);
-    crate::paths::link_folder(dir.path().join("theirs"), dir.path().join("model/sub"));
+    let dir = folder(&["o_r/a.gguf", "theirs/b.gguf"]);
+    crate::paths::link_folder(dir.path().join("theirs"), dir.path().join("o_r/sub"));
     let old = model(
         1,
-        &dir.path().join("model"),
+        &dir.path().join(OWN),
         "a.gguf",
         &[("a.gguf", WEIGHTS), ("sub/b.gguf", WEIGHTS)],
     );
@@ -110,13 +121,33 @@ fn a_record_through_a_linked_folder_names_nothing() {
 }
 
 /// A model whose file its owner pointed elsewhere has no folder of its own:
-/// a file there with a record's name is not known to be the model's.
+/// a file there with a record's name is not known to be the model's, whether
+/// the model's file was renamed or only moved.
 #[test]
 fn nothing_is_left_behind_beside_a_file_pointed_elsewhere() {
-    let dir = folder(&["chosen.gguf", "a.gguf"]);
-    let old = model(1, dir.path(), "chosen.gguf", &[("a.gguf", WEIGHTS)]);
+    let projector = ("mmproj.gguf", PROJECTOR);
+    let dir = folder(&[
+        "o_r/chosen.gguf",
+        "o_r/a.gguf",
+        "mixed/a.gguf",
+        "mixed/mmproj.gguf",
+    ]);
 
-    assert!(left_behind(&old, &[]).is_empty());
+    let renamed = model(
+        1,
+        &dir.path().join(OWN),
+        "chosen.gguf",
+        &[("a.gguf", WEIGHTS)],
+    );
+    let moved = model(
+        1,
+        &dir.path().join("mixed"),
+        "a.gguf",
+        &[("a.gguf", WEIGHTS), projector],
+    );
+
+    assert!(left_behind(&renamed, &[]).is_empty());
+    assert!(left_behind(&moved, &[]).is_empty());
 }
 
 /// A file any model uses is taken out, by its records or its links, and

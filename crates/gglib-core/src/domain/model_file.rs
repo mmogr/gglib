@@ -16,6 +16,7 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 
 use super::ComponentRole;
+use crate::paths::repository_dir;
 
 /// What a file is to the model it is recorded for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -184,14 +185,23 @@ impl LibraryModel {
         ModelFolder::of(&self.model.file_path, &self.records)
     }
 
-    /// The folder its download wrote its files in, when the model's file is
-    /// still the one its first record names there. `None` for a model whose
-    /// file was pointed elsewhere: what else is in that folder is not known
-    /// to be the model's.
+    /// The folder a download made for its files, when the model's file is
+    /// still there: named for its repository, as every download names one
+    /// ([`repository_dir`]), with the file where its first record says.
+    ///
+    /// `None` for a model whose file was pointed elsewhere. A file there that
+    /// has a record's name, `mmproj-F16.gguf` say, may be another model's, so
+    /// nothing in that folder is the model's to replace or delete.
     #[must_use]
     pub fn own_folder(&self) -> Option<ModelFolder> {
         let first = Path::new(self.first_weights()?);
-        (first.is_relative() && self.model.file_path.ends_with(first)).then(|| self.folder())
+        let made = repository_dir(Path::new(""), self.model.hf_repo_id.as_deref()?);
+        let folder = self.folder();
+        let name = folder.path().file_name()?;
+        let is_own = first.is_relative()
+            && self.model.file_path.ends_with(first)
+            && name.eq_ignore_ascii_case(made.as_os_str());
+        is_own.then_some(folder)
     }
 }
 

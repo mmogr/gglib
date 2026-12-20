@@ -172,7 +172,8 @@ impl HfQuantizationResolver {
     /// the repository has it, with no header read, and otherwise the one a
     /// first download takes; and each component of an image model that has a
     /// record, from the repository its recipe names. Every file goes where
-    /// the model has it: its own files in its folder, when that is on disk,
+    /// the model has it: its own files in the folder its download made
+    /// ([`LibraryModel::own_folder`]), when that is on disk,
     /// and a component at the path of its record, with the bytes recorded,
     /// which keep it whatever the Hub lists now.
     pub(crate) async fn resolve_update(

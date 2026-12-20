@@ -313,26 +313,29 @@ async fn an_update_of_a_model_whose_folder_is_gone_goes_to_the_models_directory(
     );
 }
 
-/// A model whose file was pointed elsewhere by its owner is brought to the
-/// models directory, and nothing beside the file they chose is touched, a
-/// file that has a recorded file's name included.
+/// A model whose file was pointed elsewhere by its owner, under another name
+/// or its own, is brought to the models directory. Nothing beside the file
+/// they chose is touched, a file that has a recorded file's name included:
+/// it may be another model's projector.
 #[tokio::test]
 async fn nothing_is_replaced_or_deleted_beside_a_file_the_owner_chose() {
-    let disk = downloaded(&V1, LABEL).await;
-    let theirs = tempfile::tempdir().unwrap();
-    for (name, bytes) in [("chosen.gguf", "weights mine"), (SECOND, "not the model's")] {
-        std::fs::write(theirs.path().join(name), bytes).unwrap();
+    for chosen in ["chosen.gguf", FIRST] {
+        let disk = downloaded(&V1, LABEL).await;
+        let theirs = tempfile::tempdir().unwrap();
+        for (name, bytes) in [(chosen, "weights mine"), (PROJECTOR, "another model's")] {
+            std::fs::write(theirs.path().join(name), bytes).unwrap();
+        }
+        let file = canonical_model_path(&theirs.path().join(chosen)).unwrap();
+        disk.edit(1, |model| model.file_path = file).await;
+        let machine = Machine::new(&disk, &V2).await;
+
+        completed(machine.upgrade(1).await);
+
+        let beside = |name: &str| std::fs::read_to_string(theirs.path().join(name)).unwrap();
+        assert_eq!(beside(chosen), "weights mine");
+        assert_eq!(beside(PROJECTOR), "another model's");
+        holds(&disk, &V2);
     }
-    let chosen = canonical_model_path(&theirs.path().join("chosen.gguf")).unwrap();
-    disk.edit(1, |model| model.file_path = chosen.clone()).await;
-    let machine = Machine::new(&disk, &V2).await;
-
-    completed(machine.upgrade(1).await);
-
-    let beside = |name: &str| std::fs::read_to_string(theirs.path().join(name)).unwrap();
-    assert_eq!(beside("chosen.gguf"), "weights mine");
-    assert_eq!(beside(SECOND), "not the model's");
-    holds(&disk, &V2);
 }
 
 // ── Room ─────────────────────────────────────────────────────────────────

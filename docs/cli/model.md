@@ -293,6 +293,8 @@ on disk matches too, nothing is fetched.
   only one that was downloaded as the model's weights or its projector, and
   that no model uses. A projector you linked by hand stays, and so do an
   image model's companions.
+- A model whose file you pointed somewhere else is brought to the models
+  folder, and nothing beside the file you chose is replaced or deleted.
 - The model is found by its files. Another size added to the repository
   changes what gglib calls yours, and nothing else. A model whose file was
   renamed is found by its label, compared as it is, case ignored: a variant

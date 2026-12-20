@@ -68,8 +68,9 @@ This crate is in the **Infrastructure Layer** — it orchestrates downloads, ask
   model's update (`queue_upgrade`).
 - **One Way to Update** — A download of a variant the library has, and
   `gglib model upgrade`, are the same operation (`manager/update.rs`): the
-  model is found by its files, fetched into its own folder and registered in
-  its own row. What matches is kept, whatever changed, is damaged or is
+  model is found by its files, fetched into the folder its download made and
+  registered in its own row. One whose file was pointed elsewhere is fetched
+  into the models directory, and nothing beside that file is touched. What matches is kept, whatever changed, is damaged or is
   missing is fetched, and what the new version has no more is deleted, unless
   a model uses it (`manager/landing.rs`). It is refused before a fetch when
   the disk has no room for what is still to come (`manager/room.rs`).

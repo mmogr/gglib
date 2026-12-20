@@ -168,7 +168,8 @@ pub trait DownloadManagerPort: Send + Sync {
     ) -> Result<DownloadId, DownloadError>;
 
     /// Queue the download that brings model `model_id`'s files to what its
-    /// repository holds now, in the model's own row and folder.
+    /// repository holds now, in the model's own row, and in the folder its
+    /// download made when the model's file is still there.
     ///
     /// The variant is found by the model's files, and by its stored label
     /// where they are gone
