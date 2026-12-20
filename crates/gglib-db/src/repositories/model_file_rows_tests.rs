@@ -196,3 +196,37 @@ async fn a_record_that_fails_writes_nothing_at_all() {
     assert!(stored.components.is_empty());
     assert_eq!(files.get_by_model_id(id).await.unwrap(), as_read(&kept, id));
 }
+
+/// What the answer needs is read before anything is committed: one of the
+/// model's links cannot be read, and the registration fails with nothing
+/// written, so its caller may put the old files back.
+#[tokio::test]
+async fn a_registration_that_cannot_be_read_back_writes_nothing() {
+    let (models, files) = library().await;
+    let kept = [file(0, "z.gguf", ModelFileRole::Weights, 'a')];
+    let id = models
+        .store(&downloaded("zeta", "z.gguf"), None, Some(&records(&kept)))
+        .await
+        .unwrap()
+        .id;
+    sqlx::query("INSERT INTO model_components (model_id, role, path) VALUES (?, 'vae', x'ff')")
+        .bind(id)
+        .execute(models.pool())
+        .await
+        .unwrap();
+
+    let new = [file(0, "sub/z.gguf", ModelFileRole::Weights, 'b')];
+    let refused = models
+        .store(
+            &downloaded("zeta", "sub/z.gguf"),
+            Some(id),
+            Some(&records(&new)),
+        )
+        .await;
+
+    assert!(
+        matches!(refused, Err(RepositoryError::Storage(_))),
+        "{refused:?}"
+    );
+    assert_eq!(files.get_by_model_id(id).await.unwrap(), as_read(&kept, id));
+}

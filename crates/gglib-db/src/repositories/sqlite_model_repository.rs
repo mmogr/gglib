@@ -352,11 +352,13 @@ impl ModelRepository for SqliteModelRepository {
         if let Some(records) = records {
             model_file_rows::replace(&mut tx, id, records).await?;
         }
-        let stored = held_row(&mut tx, id).await?;
+        // Read here too, so nothing can fail once the registration stands.
+        let mut stored = held_row(&mut tx, id).await?;
+        stored.components = model_component_rows::of_model(&mut *tx, id).await?;
         tx.commit()
             .await
             .map_err(|e| RepositoryError::Storage(e.to_string()))?;
-        self.with_components(stored).await
+        Ok(stored)
     }
 
     /// Five of the columns read leniently, `inference_defaults`,

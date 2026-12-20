@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use gglib_core::RepositoryError;
 use gglib_core::domain::ModelComponent;
-use sqlx::{Row, SqliteConnection, SqlitePool};
+use sqlx::{Row, SqliteConnection, SqliteExecutor, SqlitePool};
 
 use super::row_mappers::normalized_file_path_string;
 
@@ -29,12 +29,12 @@ fn component(row: &sqlx::sqlite::SqliteRow) -> Result<Option<ModelComponent>, Re
 
 /// The components of model `model_id`, in role order.
 pub(super) async fn of_model(
-    pool: &SqlitePool,
+    db: impl SqliteExecutor<'_>,
     model_id: i64,
 ) -> Result<Vec<ModelComponent>, RepositoryError> {
     let rows = sqlx::query("SELECT role, path FROM model_components WHERE model_id = ?")
         .bind(model_id)
-        .fetch_all(pool)
+        .fetch_all(db)
         .await
         .map_err(|e| storage(&e))?;
     let mut components = Vec::with_capacity(rows.len());
