@@ -606,11 +606,8 @@
                                         note: for security reasons, this will limit --cors-origins to
                                         localhost by default
                                         (env: LLAMA_ARG_AGENT)
---ui-agent                              enable agent mode in Llama Chat with nothing enabled on the server:
-                                        the tools that run in the browser and MCP servers the browser reaches
-                                        itself, no server tools and no MCP proxy (default: disabled)
-                                        note: not needed with --agent, --tools or --ui-mcp-proxy, they enable
-                                        agent mode in Llama Chat too
+--ui-agent                              deprecated and ignored: Llama Chat offers the browser's tools and MCP
+                                        servers on any llama-server
                                         (env: LLAMA_ARG_UI_AGENT)
 --ui,  --webui, --no-ui, --no-webui     whether to enable Llama Chat, the built-in chat app (default: enabled)
                                         (env: LLAMA_ARG_UI)
@@ -674,6 +671,9 @@
 --models-memory-margin N                for router server, MiB of device memory to keep free per device,
                                         unload LRU models until a new one fits (default: 0, 0 = disabled)
                                         (env: LLAMA_ARG_MODELS_MEMORY_MARGIN)
+--service-sock PATH                     for router server, UNIX socket (ending in .sock) of the service API
+                                        used by 'llama service' (default: disabled)
+                                        (env: LLAMA_ARG_SERVICE_SOCK)
 --models-autoload, --no-models-autoload
                                         for router server, whether to automatically load models (default:
                                         enabled)
@@ -755,6 +755,13 @@
                                         then it will be treated as a full message and not prefilled
                                         
                                         (env: LLAMA_ARG_PREFILL_ASSISTANT)
+--chat-input-special, --no-chat-input-special
+                                        experimental: whether to parse special tokens from user input messages
+                                        in chat completions, does not affect the raw /completions endpoint
+                                        (default: enabled)
+                                        note: this is not a security feature, do not rely on it to prevent
+                                        prompt injection
+                                        (env: LLAMA_ARG_CHAT_INPUT_SPECIAL)
 -sps,  --slot-prompt-similarity SIMILARITY
                                         how much the prompt of a request must match the prompt of a slot in
                                         order to use that slot (default: 0.10, 0.0 = disabled)
