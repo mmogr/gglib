@@ -7,7 +7,7 @@ import type { VerifiedFileKind } from "./VerifiedFileKind";
  */
 export type ShardHealthReport = { 
 /**
- * The file's index among the model's files, which a repair names it by.
+ * The file's index among the model's files.
  */
 index: number, 
 /**

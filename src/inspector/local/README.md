@@ -49,15 +49,14 @@ service's machine splits a path (`hostRegistry`'s `fileName`).
 Hugging Face) start the check at once and open Details on Source, where
 its line is: the file the daemon is hashing, with a bar; then the
 daemon's verdict in its word (`VERDICT_WORDS`): `✓ Healthy`; when
-files are corrupt or missing, the report's damaged line in its place, `▲ 2 files damaged
-[Re-download them]`, the re-download naming the report's damaged files;
-with every file's health (`FILE_HEALTH_WORDS`) in a list opened from the
+files are corrupt or missing, the report's damaged line in its place,
+`▲ 2 files damaged`, with Update…; with every file's health (`FILE_HEALTH_WORDS`) in a list opened from the
 line;
 for updates, the update check's line as the daemon serves it
 (`update_line`): `✓ Up to date`, or `▲ 2 files changed, 1 added` with
-Update…, which asks first and queues the upgrade;
-a refusal in the daemon's words with Retry. Each repair and update asks
-first, then runs on the download queue. The status is the model's, kept
+Update…; a refusal in the daemon's words with Retry. Update… is one thing
+after either check: it asks first, then queues the model's upgrade on the
+download queue. The status is the model's, kept
 across leaving it and never shown on another; a file check answered here
 is the "files checked" time, since the daemon stores none.
 
@@ -67,12 +66,12 @@ you", "Auto", "On", "Off", "Applies at next load.", "Copy as command",
 "Didn't load:" and "Didn't unload:" (`utils/errors` `loadFailed`),
 "Copied" beside ⋯ after ⋯ › Copy path and beside Copy as command, "Drawing needs
 stable-diffusion.cpp.", and the verification line's "Checking files…",
-"Checking … N%", "Re-download it/them", "Checking for
+"Checking … N%", "Checking for
 updates…", "Update…", "Sent to the download queue.", "Retry", "added" before
-the time a model entered the library, and the confirms' words (the
-re-download's names the damaged line and "This will re-download it/them.";
-the update's, "Update this model?", gives the check's line for the model's
-name and says the files that differ are downloaded on the queue). The verdict
+the time a model entered the library, and the confirm's words ("Update this
+model?" gives the check's line for the model's name, and says the files that
+differ, are missing or are damaged are downloaded on the queue and that
+nothing is replaced until all of them are in). The verdict
 and per-file health words are `OverallHealth::word` and `ShardHealth::word`,
 from `words.ts`; the damaged line is `damaged_line`, served on the report's
 `damage`, and the update check's line is `update_line`, served on the check.
@@ -85,10 +84,10 @@ from `words.ts`; the damaged line is `damaged_line`, served on the report's
 | `Change.tsx` | Each row's control (Context field, Templates and Speculative selects, Images and Parts file menus, the compact sampling form) and each row's Reset, saving one field of the update |
 | `LaunchLine.tsx` | The launch line in mono, the daemon's tokens (`CommandLine`), each argument a button opening a note with its reason and source, and Change for this model… where the sheet holds its decision; a token the person chose underlined |
 | `rows.ts` | Pure: the decision labels, the rows of a plan, a row's value and hover, the caption, the Sampling and Reasoning lines, and whether the person set them |
-| `Details.tsx` | Details ▸: file, source (the repository, when the model was added, the last file check and the verification line), name and quant label (click to edit), architecture, trained context, tags, abilities, reasoning support, measured speed, the loaded server's llama-server port ("port 9001, internal"), raw GGUF metadata; open or closed remembered per viewer (the far model's Details share its fold, `Item` and `When`) |
+| `Details.tsx` | Details ▸: file, source (the repository, when the model was added, the last file check and the verification line), name and quant label (click to edit; a Hub model's label is plain text), architecture, trained context, tags, abilities, reasoning support, measured speed, the loaded server's llama-server port ("port 9001, internal"), raw GGUF metadata; open or closed remembered per viewer (the far model's Details share its fold, `Item` and `When`) |
 | `LogLink.tsx` | `▸ Log` on a loaded model: the label opens `/models/:id/log`, the server's last line follows it in tertiary mono, cut with an ellipsis |
 | `SourceStatus.tsx` | The line under Source a file check or update check writes: progress and bar, the daemon's verdict in its word and its action, the file list opened from it, a refusal with Retry |
-| `useVerification.ts` | Each model's file check and update check, held per model outside the inspector: the `verification` stream's progress, the daemon's answers, a later run overtaking an earlier, and the confirmed repair and update |
+| `useVerification.ts` | Each model's file check and update check, held per model outside the inspector: the `verification` stream's progress, the daemon's answers, a later run overtaking an earlier, and the confirmed update |
 | `Tags.tsx` | The tags as chips with ×, and a field that adds one |
 | `Abilities.tsx` | The four capability flags as boxes, with one footnote |
 | `ReasoningSupport.tsx` | Whether the template reads `reasoning_effort`, re-checked while loaded, known after the first load otherwise |

@@ -9,7 +9,8 @@
  * moves a model that is idle or being checked, never one holding an answer,
  * so an event that arrives after the reply it belongs to cannot overwrite
  * it. A reply applies only when no later run on that model overtook it.
- * A repair and an update each ask first, and then run on the download queue.
+ * An update asks first, after either check, and then runs on the download
+ * queue.
  *
  * @module inspector/local/useVerification
  */
@@ -18,7 +19,6 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { useConfirmContext } from '../../contexts/ConfirmContext';
 import { getTransport, type UpdateCheck, type VerificationReport } from '../../services/transport';
 import type { VerificationEvent } from '../../services/transport/types/events';
-import type { Damage } from '../../types/generated/Damage';
 import { formatError } from '../../utils/errors';
 
 export type VerifyStatus =
@@ -28,7 +28,7 @@ export type VerifyStatus =
   | { kind: 'verified'; report: VerificationReport }
   | { kind: 'checking' }
   | { kind: 'checked'; check: UpdateCheck }
-  /** A repair or update handed to the download queue. */
+  /** An update handed to the download queue. */
   | { kind: 'queued' }
   /** The daemon's refusal, and which check Retry asks again. */
   | { kind: 'failed'; message: string; retry: 'verify' | 'update' };
@@ -106,14 +106,16 @@ async function runCheck(id: number): Promise<void> {
 
 export interface Verification {
   status: VerifyStatus;
-  /** A repair or update being asked or queued. */
+  /** An update being queued. */
   busy: boolean;
   verify: () => void;
   checkUpdates: () => void;
-  /** Ask, then re-download the damaged files the report names. */
-  repairDamaged: (damage: Damage) => Promise<void>;
-  /** Ask, then download the files the update check found differing. */
-  update: (check: UpdateCheck) => Promise<void>;
+  /**
+   * Ask, then bring the model's files up to date: `found` is the line of the
+   * check that offered it, `2 files damaged` or `1 file changed`, and `retry`
+   * that check.
+   */
+  update: (found: string, retry: 'verify' | 'update') => Promise<void>;
 }
 
 export function useVerification(modelId: number, modelName: string): Verification {
@@ -128,12 +130,16 @@ export function useVerification(modelId: number, modelName: string): Verificatio
   const verify = useCallback(() => void runVerify(modelId), [modelId]);
   const checkUpdates = useCallback(() => void runCheck(modelId), [modelId]);
 
-  /**
-   * Hand `start` to the queue once asked; its refusal is the line's, with
-   * Retry asking `retry` again. Its answer is written only while no check
-   * started since overtook it.
-   */
-  const queue = async (asked: boolean, retry: 'verify' | 'update', start: () => Promise<boolean>) => {
+  /** A refusal is the line's, and an answer is written only while no check started since overtook it. */
+  const update = async (found: string, retry: 'verify' | 'update') => {
+    const asked = await confirm({
+      title: 'Update this model?',
+      description:
+        `${found} for "${modelName}". The files that differ, are missing or are damaged are downloaded on the ` +
+        'download queue, where their progress shows and they can be cancelled. Nothing is replaced until all ' +
+        'of them are in.',
+      confirmLabel: 'Update',
+    });
     if (!asked) return;
     const run = runs.get(modelId);
     const settle = (next: VerifyStatus) => {
@@ -141,7 +147,8 @@ export function useVerification(modelId: number, modelName: string): Verificatio
     };
     setBusyFor(modelId);
     try {
-      if (await start()) settle({ kind: 'queued' });
+      await getTransport().upgradeModel(modelId);
+      settle({ kind: 'queued' });
     } catch (err) {
       settle({ kind: 'failed', message: formatError(err), retry });
     } finally {
@@ -149,34 +156,5 @@ export function useVerification(modelId: number, modelName: string): Verificatio
     }
   };
 
-  const repairDamaged = async (damage: Damage) => {
-    const asked = await confirm({
-      title: 'Re-download unhealthy files?',
-      description: `${damage.line} in "${modelName}". This will re-download ${damage.files.length === 1 ? 'it' : 'them'}.`,
-      confirmLabel: 'Re-download',
-    });
-    await queue(asked, 'verify', async () => {
-      await getTransport().repairModel(modelId, damage.files);
-      return true;
-    });
-  };
-
-  const update = async (check: UpdateCheck) => {
-    const asked = await confirm({
-      title: 'Update this model?',
-      description:
-        `${check.line} for "${modelName}". The files that differ are downloaded on the download queue, ` +
-        'where their progress shows and they can be cancelled. Each file is replaced once its new copy is ' +
-        'in, so cancelling part-way can leave files of two revisions.',
-      confirmLabel: 'Update',
-    });
-    await queue(asked, 'update', async () => {
-      const queued = await getTransport().upgradeModel(modelId);
-      // Nothing queued: up to date by the time it was asked. Ask again, for the daemon's own answer.
-      if (queued.id === null) void runCheck(modelId);
-      return queued.id !== null;
-    });
-  };
-
-  return { status, busy: busyFor === modelId, verify, checkUpdates, repairDamaged, update };
+  return { status, busy: busyFor === modelId, verify, checkUpdates, update };
 }

@@ -5,7 +5,8 @@
  * read as UTC through `parseDbTimestamp`) and the line a file check or an
  * update check writes there (`SourceStatus`; ⋯ Verify files and Check for
  * updates open Details and bring Source into view), the name and quant label (click
- * to edit, one field per save), architecture, trained context, tags,
+ * to edit, one field per save; a Hub model's label is its repository's, and plain
+ * text), architecture, trained context, tags,
  * abilities, whether the template reads reasoning effort, measured speed
  * when a benchmark exists, the loaded server's llama-server port ("port
  * 9001, internal": clients use the endpoint), and the raw GGUF metadata.
@@ -214,7 +215,11 @@ export const Details: FC<DetailsProps> = ({ model, detail, loaded, port, onUpdat
           <Editable label="name" value={model.name} onSave={(name) => save({ name })} />
         </Item>
         <Item label="Quant label">
-          <Editable label="quant label" value={model.quantization ?? ''} onSave={(quantization) => save({ quantization })} />
+          {model.hfRepoId ? (
+            <span>{model.quantization}</span>
+          ) : (
+            <Editable label="quant label" value={model.quantization ?? ''} onSave={(quantization) => save({ quantization })} />
+          )}
           {model.bitsPerWeight != null && <span className="ml-sm text-text-secondary">{`${model.bitsPerWeight.toFixed(2)} bpw`}</span>}
         </Item>
         {model.architecture && <Item label="Architecture">{model.architecture}</Item>}

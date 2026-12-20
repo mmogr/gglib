@@ -36,7 +36,6 @@ import { startAgentRun } from '../../../../src/services/transport/api/runs';
 import { stopServer } from '../../../../src/services/transport/api/servers';
 import { installProfileTemplates } from '../../../../src/services/transport/api/settings';
 import { addModelTag } from '../../../../src/services/transport/api/tags';
-import { repairModel } from '../../../../src/services/transport/api/verification';
 
 const fetchMock = vi.fn();
 
@@ -178,18 +177,6 @@ describe('what a typed request body sends', () => {
       path: '/api/servers/stop',
       body: { model_id: 7 },
     });
-  });
-
-  it('repairing a model with no shards named sends no `shards` key', async () => {
-    expect(await sent(() => repairModel(7))).toStrictEqual({
-      method: 'POST',
-      path: '/api/models/7/repair',
-      body: {},
-    });
-  });
-
-  it('repairing named shards sends them', async () => {
-    expect((await sent(() => repairModel(7, [0, 2]))).body).toStrictEqual({ shards: [0, 2] });
   });
 
   it("stopping the far machine's daemon sends the confirmation word", async () => {

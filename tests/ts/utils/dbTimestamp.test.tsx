@@ -105,7 +105,6 @@ describe('every place a database time is shown', () => {
     busy: false,
     verify: vi.fn(),
     checkUpdates: vi.fn(),
-    repairDamaged: vi.fn(async () => {}),
     update: vi.fn(async () => {}),
   });
 

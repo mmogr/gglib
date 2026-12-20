@@ -78,7 +78,14 @@ const FileList: FC<{ report: VerificationReport }> = ({ report }) => {
   );
 };
 
-/** The daemon's verdict in its word, or how many files are damaged in its line, with Re-download for those. */
+/** Bring the model up to date, for what a check found: its own line. */
+const Update: FC<{ v: Verification; found: string; retry: 'verify' | 'update' }> = ({ v, found, retry }) => (
+  <Action onClick={() => void v.update(found, retry)} disabled={v.busy}>
+    Update…
+  </Action>
+);
+
+/** The daemon's verdict in its word, or how many files are damaged in its line, with Update… for those. */
 const Verified: FC<{ v: Verification; report: VerificationReport }> = ({ v, report }) => {
   const verdict = report.overall_health;
   const { damage } = report;
@@ -89,14 +96,10 @@ const Verified: FC<{ v: Verification; report: VerificationReport }> = ({ v, repo
           {verdict === 'healthy' ? (
             <Good>{VERDICT_WORDS[verdict]}</Good>
           ) : (
-            <StatusMark kind="attention" word={damage?.line ?? VERDICT_WORDS[verdict]} className="text-xs text-text" />
+            <StatusMark kind="attention" word={damage ?? VERDICT_WORDS[verdict]} className="text-xs text-text" />
           )}
         </span>
-        {damage && (
-          <Action onClick={() => void v.repairDamaged(damage)} disabled={v.busy}>
-            {damage.files.length === 1 ? 'Re-download it' : 'Re-download them'}
-          </Action>
-        )}
+        {damage && <Update v={v} found={damage} retry="verify" />}
       </Line>
       <FileList report={report} />
     </>
@@ -110,9 +113,7 @@ const Checked: FC<{ v: Verification; status: Extract<Verification['status'], { k
   return (
     <Line>
       <StatusMark kind="attention" word={check.line} className="text-xs text-text" />
-      <Action onClick={() => void v.update(check)} disabled={v.busy}>
-        Update…
-      </Action>
+      <Update v={v} found={check.line} retry="update" />
     </Line>
   );
 };
