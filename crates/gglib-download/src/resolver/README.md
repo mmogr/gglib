@@ -39,6 +39,8 @@ An image model is known by the head of its first weights file, read before
 anything is fetched (`image_companions`). An update goes by the model's
 records instead: it takes the projector they name while the repository has it,
 with no head read, and the companions they name, each with its recorded bytes,
-which keep it as it is.
+which keep it as it is. A companion of the recipe's in a role the model has no
+file in comes as a first download brings it, and a role linked by hand is left
+alone.
 
 <!-- module-docs:end -->

@@ -112,6 +112,10 @@ impl DownloadManagerImpl {
         let id = DownloadId::new(repo_id, Some(&resolution.label));
         let upgrade = Upgrade {
             model_id: held.model.id,
+            beside: match held.own_folder() {
+                Some(_) => None,
+                None => Some(held.folder().path().to_path_buf()),
+            },
         };
         let position = self.enqueue_group(&id, &resolution, Some(&upgrade)).await?;
         if let Some(position) = position {

@@ -40,8 +40,10 @@ pub use catalog::{
 pub use chat_history::{ChangeError, ChatHistoryService};
 pub use component_choices::component_choices;
 pub use drawing::{drawing_availability, drawing_refusal, image_model_answer, resolve_image_model};
-pub use model_files_on_disk::{FileOnDisk, files_on_disk, uses_file};
-pub use model_files_removal::{left_behind, remove_empty_folders, used_by_none};
+pub use model_files_on_disk::{FileOnDisk, files_on_disk, same_file, uses_file};
+pub use model_files_removal::{
+    InUse, delete_file, left_behind, remove_empty_folders, remove_if_there, set_aside_copy,
+};
 pub use model_header_facts::{HeaderFacts, header_facts};
 pub use model_import::{
     HfOrigin, MAX_GENERATION_CONFIG_LOOKUPS, ModelOrigin, build_new_model, fetch_published_sampling,

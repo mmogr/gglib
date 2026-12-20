@@ -150,22 +150,83 @@ fn nothing_is_left_behind_beside_a_file_pointed_elsewhere() {
     assert!(left_behind(&moved, &[]).is_empty());
 }
 
-/// A file any model uses is taken out, by its records or its links, and
-/// under whatever name it reaches it.
+/// A file any model uses is in use, by its records or its links, under
+/// whatever name it reaches it.
 #[test]
-fn a_file_a_model_uses_is_not_unused() {
+fn a_file_a_model_uses_is_in_use() {
     let dir = folder(&["a.gguf", "b.gguf", "mmproj.gguf", "free.gguf", "sub/x"]);
-    let all: Vec<PathBuf> = ["a.gguf", "b.gguf", "mmproj.gguf", "free.gguf"]
-        .iter()
-        .map(|name| dir.path().join(name))
-        .collect();
     let by_record = model(1, dir.path(), "a.gguf", &[("a.gguf", WEIGHTS)]);
     let mut by_link = model(2, dir.path(), "b.gguf", &[]);
     by_link.model.projector_path = Some(dir.path().join("sub/../mmproj.gguf"));
+    let in_use = InUse::of(&[dir.path().join("new.gguf")], &[by_record, by_link]);
 
-    let unused = used_by_none(all, &[by_record, by_link]);
+    let used = ["a.gguf", "b.gguf", "mmproj.gguf", "free.gguf", "gone.gguf"]
+        .map(|name| in_use.has(&dir.path().join(name)));
 
-    assert_eq!(names(&unused), ["free.gguf"]);
+    assert_eq!(used, [true, true, true, false, false]);
+}
+
+/// One file under two names is one file: a hard link stands for a second
+/// spelling of the name, as a disk that ignores case has.
+#[test]
+fn a_file_in_use_under_another_name_is_in_use() {
+    let dir = folder(&["zeta.gguf", "Other.gguf"]);
+    let second = dir.path().join("second.gguf");
+    std::fs::hard_link(dir.path().join("zeta.gguf"), &second).unwrap();
+    let by_record = model(1, dir.path(), "zeta.gguf", &[("zeta.gguf", WEIGHTS)]);
+
+    assert!(InUse::of(&[], &[by_record]).has(&second));
+    assert!(InUse::of(&[dir.path().join("zeta.gguf")], &[]).has(&second));
+    assert!(!InUse::of(&[dir.path().join("Other.gguf")], &[]).has(&second));
+}
+
+/// What a file is cannot be read, so it may be the one in use.
+// Unix-only: a file nobody may open is made by its mode.
+#[cfg(unix)]
+#[test]
+fn a_file_that_cannot_be_told_apart_is_in_use() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = folder(&["closed.gguf", "free.gguf"]);
+    let closed = dir.path().join("closed.gguf");
+    std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::File::open(&closed).is_ok() {
+        return; // The tests run as root, whom no mode stops.
+    }
+
+    assert!(InUse::of(&[closed], &[]).has(&dir.path().join("free.gguf")));
+}
+
+/// A process killed between two renames left a file as its copy alone: that
+/// file is left behind too. The copy of one still in use is in use with it,
+/// though the file itself is not there.
+#[test]
+fn a_file_there_only_as_its_copy_is_left_behind() {
+    let dir = folder(&["o_r/a.gguf", "o_r/b.gguf.replaced"]);
+    let own = dir.path().join(OWN);
+    let files = [("a.gguf", WEIGHTS), ("b.gguf", WEIGHTS)];
+    let old = model(1, &own, "a.gguf", &files);
+    let other = model(2, &own, "b.gguf", &files[1..]);
+
+    let left = left_behind(&old, &[own.join("a.gguf")]);
+
+    assert_eq!(names(&left), ["b.gguf"]);
+    assert!(InUse::of(&[], &[other]).has(&left[0]));
+    assert!(!InUse::of(&[own.join("a.gguf")], &[]).has(&left[0]));
+}
+
+/// The copy a swap set aside goes with its file, and alone when the file is
+/// gone; nothing else does.
+#[test]
+fn a_file_is_deleted_with_its_copy() {
+    let dir = folder(&["a", "a.replaced", "b.replaced", "ab.replaced"]);
+    let path = |name: &str| dir.path().join(name);
+
+    assert!(delete_file(&path("a")).unwrap());
+    assert!(!delete_file(&path("b")).unwrap());
+
+    assert!(!path("a").exists() && !path("a.replaced").exists());
+    assert!(!path("b.replaced").exists());
+    assert!(path("ab.replaced").exists());
 }
 
 /// The folders a file leaves empty go, up to the models directory, which

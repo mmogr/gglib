@@ -8,6 +8,7 @@ use gglib_core::ports::{ResolvedFile, STAND_IN_REPO};
 use gglib_core::download::CompletionKind;
 
 use super::*;
+use crate::executor::Seen;
 use crate::manager::shard_group_tracker::ShardGroupTracker;
 use crate::manager::swap::LandedFile;
 use crate::queue::ShardGroupId;
@@ -383,10 +384,13 @@ fn an_update_says_what_it_did_with_its_files() {
     let cases = [
         ((2, 0, 0), "2 files downloaded"),
         ((1, 2, 1), "1 file downloaded, 2 already matched, 1 removed"),
-        ((0, 3, 0), "Every file already matches Hugging Face"),
+        (
+            (0, 3, 0),
+            "Nothing to download: every file is as it should be",
+        ),
         (
             (0, 3, 2),
-            "Every file already matches Hugging Face; 2 old files removed",
+            "Nothing to download: every file is as it should be; 2 old files removed",
         ),
     ];
     for ((fetched, matched, removed), said) in cases {
@@ -465,8 +469,9 @@ fn a_component_kept_as_recorded_keeps_its_record() {
         metadata: GroupMetadata::of(&job("zeta.Q8_0.gguf"), &resolution(entries.clone(), &[])),
     };
 
-    let kept = landed(Landed::AsRecorded).into_completed_download();
-    let fetched = landed(Landed::Adopted).into_completed_download();
+    let seen = Seen::at(&dir());
+    let kept = landed(Landed::AsRecorded(seen)).into_completed_download();
+    let fetched = landed(Landed::Adopted(seen)).into_completed_download();
 
     let sha256 = |download: &CompletedDownload| download.hf_file_entries[1].sha256.clone();
     assert_eq!(sha256(&kept), recorded.sha256);

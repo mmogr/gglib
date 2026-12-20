@@ -1,6 +1,6 @@
-//! Tests that verify and repair read a model's files where its download
-//! wrote them, when its weights sit in a repository subdirectory, and that
-//! each file is named by what it is.
+//! Tests that verify reads a model's files where its download wrote them,
+//! when its weights sit in a repository subdirectory, that each file is named
+//! by what it is, and that a model is verified once at a time.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -103,6 +103,27 @@ async fn shards_in_a_subdirectory_and_a_projector_at_the_root_are_healthy() {
         ]
     );
     assert_eq!(started, ["Shard 1/2", "Shard 2/2", "Projector"]);
+}
+
+/// A model is being verified until its last file is read. Nobody takes the
+/// progress here, so the verification stands in the middle of its files:
+/// another is refused then, and not once it is over.
+#[tokio::test]
+async fn a_model_is_being_verified_until_its_last_file_is_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let gone = (0..200).map(|index| row(index, &format!("{index}.gguf"), "a"));
+    let service = service(dir.path(), gone.collect());
+
+    let (mut progress, handle) = service.verify_model_integrity(1).await.unwrap();
+    while progress.len() < progress.max_capacity() {
+        tokio::task::yield_now().await;
+    }
+    let refused = service.verify_model_integrity(1).await.map(|_| ());
+    assert_eq!(refused, Err("Model 1 is already being verified".to_owned()));
+
+    while progress.recv().await.is_some() {}
+    handle.await.unwrap().unwrap();
+    assert!(service.verify_model_integrity(1).await.is_ok());
 }
 
 #[test]

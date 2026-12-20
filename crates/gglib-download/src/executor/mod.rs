@@ -9,10 +9,12 @@ mod progress;
 mod ranges;
 mod source;
 
+use std::fs::Metadata;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
+use std::time::SystemTime;
 
 use reqwest::Client;
 use tokio_util::sync::CancellationToken;
@@ -88,16 +90,39 @@ pub(crate) struct DownloadPlan<'a> {
     pub room: Option<RoomCheck>,
 }
 
+/// The size and modification time of a file as its bytes were read, which
+/// tell whether it is still that file; `None` for no file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Seen(Option<(u64, Option<SystemTime>)>);
+
+impl Seen {
+    /// The file at `path` as it is now.
+    pub(crate) fn at(path: &Path) -> Self {
+        Self(std::fs::metadata(path).ok().as_ref().map(Self::stamp))
+    }
+
+    fn of(metadata: &Metadata) -> Self {
+        Self(Some(Self::stamp(metadata)))
+    }
+
+    fn stamp(metadata: &Metadata) -> (u64, Option<SystemTime>) {
+        (metadata.len(), metadata.modified().ok())
+    }
+}
+
 /// Where a file a plan named is, verified.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Landed {
     /// In place: the file at the destination already hashed to the plan's
     /// SHA-256, and nothing was asked of the Hub for it.
-    Adopted,
+    Adopted(Seen),
     /// In place, and hashing to the bytes its record names, which are not
     /// the ones the plan fetches: a component as it was recorded is kept
     /// whatever its repository holds now.
-    AsRecorded,
+    AsRecorded(Seen),
+    /// In place, and hashing to the plan's SHA-256, in a folder no download
+    /// made: nothing beside it is a download's to touch.
+    Beside(Seen),
     /// Staged beside the destination at this path. What is at the
     /// destination, if anything, is as it was.
     Staged(PathBuf),
@@ -160,26 +185,59 @@ async fn on_disk_already(
     if !metadata.is_file() || (len != plan.size && !of_the_recorded_size) {
         return Ok(None);
     }
-    if let Some(notice) = plan.notice.as_ref() {
+    let seen = Seen::of(&metadata);
+    let sha256 = hash_there(dest, len, plan.notice.as_ref(), plan.cancel.as_ref()).await?;
+    Ok(if sha256.eq_ignore_ascii_case(plan.sha256) {
+        Some(Landed::Adopted(seen))
+    } else if plan
+        .recorded
+        .is_some_and(|recorded| sha256.eq_ignore_ascii_case(&recorded.sha256))
+    {
+        Some(Landed::AsRecorded(seen))
+    } else {
+        None
+    })
+}
+
+/// The SHA-256 of the `len` bytes of the file at `path`, read on a blocking
+/// thread with a note on the row while it runs.
+async fn hash_there(
+    path: &Path,
+    len: u64,
+    notice: Option<&NoticeCallback>,
+    cancel: Option<&CancellationToken>,
+) -> Result<String, DownloadError> {
+    if let Some(notice) = notice {
         notice(&format!(
             "checking the {} already on disk…",
             format_size(len)
         ));
     }
-    let hasher = native::hash_part(dest, len, plan.cancel.as_ref())
+    let hasher = native::hash_part(path, len, cancel)
         .await
         .map_err(to_download_error)?;
-    let sha256 = native::hex(&hasher.finalize());
-    Ok(if sha256.eq_ignore_ascii_case(plan.sha256) {
-        Some(Landed::Adopted)
-    } else if plan
-        .recorded
-        .is_some_and(|recorded| sha256.eq_ignore_ascii_case(&recorded.sha256))
-    {
-        Some(Landed::AsRecorded)
-    } else {
-        None
-    })
+    Ok(native::hex(&hasher.finalize()))
+}
+
+/// The file at `path` as it was read, when it is `size` bytes long and they
+/// hash to `sha256`; `None` for any other file, or none.
+pub(crate) async fn read_as(
+    path: &Path,
+    size: u64,
+    sha256: &str,
+    notice: &NoticeCallback,
+    cancel: &CancellationToken,
+) -> Result<Option<Seen>, DownloadError> {
+    let Some(metadata) = std::fs::metadata(path).ok().filter(Metadata::is_file) else {
+        return Ok(None);
+    };
+    if metadata.len() != size {
+        return Ok(None);
+    }
+    let found = hash_there(path, size, Some(notice), Some(cancel)).await?;
+    Ok(found
+        .eq_ignore_ascii_case(sha256)
+        .then(|| Seen::of(&metadata)))
 }
 
 /// The bytes of `size` still to be fetched for the file at `dest` whose

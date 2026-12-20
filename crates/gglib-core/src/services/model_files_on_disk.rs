@@ -2,23 +2,24 @@
 //!
 //! A model uses its weights and their later shards, its projector, the
 //! files its component links name, and every file its records name, read in
-//! its folder ([`ModelFolder`]). Two models use the same file when the two
-//! paths resolve to one ([`resolved_or_literal`]): a file reached through a
-//! link, or named in two spellings, is one file.
+//! its folder ([`recorded_files`]). Whether two paths name one file is the
+//! file system's to say, not their spelling's ([`same_file`]).
 
-use std::path::PathBuf;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use same_file::Handle;
 
 use super::catalog::weights_paths;
 use super::model_links::resolved_or_literal;
-use crate::domain::{Model, ModelFile, ModelFolder};
+use crate::domain::{Model, ModelFile, recorded_files};
 
 /// A file on disk a model uses.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileOnDisk {
     /// The file as the model names it: the path to open or delete.
     pub path: PathBuf,
-    /// The file as it resolves on disk: two models use the same file
-    /// exactly when these are equal.
+    /// The file as it resolves on disk.
     pub resolved: PathBuf,
     /// The path the model's record of the file holds, when it has one.
     pub record: Option<String>,
@@ -32,18 +33,14 @@ pub struct FileOnDisk {
 /// async threads when that matters.
 #[must_use]
 pub fn files_on_disk(model: &Model, records: &[ModelFile]) -> Vec<FileOnDisk> {
-    let folder = ModelFolder::of(&model.file_path, records);
     let named = weights_paths(&model.file_path)
         .into_iter()
         .chain(model.projector_path.clone())
         .chain(model.components.iter().map(|link| link.path.clone()))
         .map(|path| (path, None));
-    let recorded = records.iter().map(|record| {
-        (
-            folder.file(&record.file_path),
-            Some(record.file_path.clone()),
-        )
-    });
+    let recorded = recorded_files(model, records)
+        .into_iter()
+        .zip(records.iter().map(|record| Some(record.file_path.clone())));
     let mut files: Vec<FileOnDisk> = Vec::new();
     for (path, record) in named.chain(recorded) {
         let resolved = resolved_or_literal(&path);
@@ -64,13 +61,68 @@ pub fn files_on_disk(model: &Model, records: &[ModelFile]) -> Vec<FileOnDisk> {
 }
 
 /// Whether `model`, whose records are `records`, uses the file at `path`
-/// ([`files_on_disk`]), the two compared as they resolve.
+/// ([`files_on_disk`], [`same_file`]).
 #[must_use]
-pub fn uses_file(model: &Model, records: &[ModelFile], path: &std::path::Path) -> bool {
-    let wanted = resolved_or_literal(path);
+pub fn uses_file(model: &Model, records: &[ModelFile], path: &Path) -> bool {
     files_on_disk(model, records)
         .iter()
-        .any(|file| file.resolved == wanted)
+        .any(|file| same_file(path, &file.path) == Some(true))
+}
+
+/// Whether `one` and `other` name the same file on disk.
+///
+/// They do when they resolve to one path, and when the file system says the
+/// two are one file: a disk that ignores case holds one file under every
+/// spelling of its name, and resolving a path may keep the spelling asked
+/// for. Two hard links are one file too.
+///
+/// A path with no file there is the same only as one of the same name, ASCII
+/// case ignored. `None` when a file is there and what it is cannot be read.
+#[must_use]
+pub fn same_file(one: &Path, other: &Path) -> Option<bool> {
+    let (one_at, other_at) = (place(one), place(other));
+    if one_at == other_at {
+        return Some(true);
+    }
+    match (opened(one), opened(other)) {
+        (Ok(Some(one)), Ok(Some(other))) => Some(one == other),
+        (Ok(None), _) | (_, Ok(None)) => Some(
+            one_at
+                .as_os_str()
+                .eq_ignore_ascii_case(other_at.as_os_str()),
+        ),
+        _ => None,
+    }
+}
+
+/// The file at `path` held open, which is what it is told from others by;
+/// `None` when there is none.
+fn opened(path: &Path) -> io::Result<Option<Handle>> {
+    match Handle::from_path(path) {
+        Ok(file) => Ok(Some(file)),
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Where `path` is: as it resolves, or, with no file there, its name in its
+/// folder as that resolves.
+pub(super) fn place(path: &Path) -> PathBuf {
+    let resolved = crate::paths::canonical(path).ok();
+    let in_its_folder = || {
+        let folder = crate::paths::canonical(path.parent()?).ok()?;
+        Some(folder.join(path.file_name()?))
+    };
+    resolved
+        .or_else(in_its_folder)
+        .unwrap_or_else(|| path.to_path_buf())
 }
 
 #[cfg(test)]

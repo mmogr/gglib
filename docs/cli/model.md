@@ -256,8 +256,9 @@ becomes a live monitor:
   already here and the bytes to fetch, and its last line says which were
   linked.
 - `search --images` and `browse --images` look for image models.
-- Private and gated repositories need `HF_TOKEN` in the environment. A
-  command and the daemon each read it once, as they start: `search`,
+- Private and gated repositories need `HF_TOKEN`, a token that may read them,
+  in the environment: for the command that asks, and where gglib's service is
+  started. A command and the daemon each read it once, as they start: `search`,
   `browse`, `check-updates`, `upgrade` and `download --list-quants` ask the
   Hub with the command's own, while a queued download, an `upgrade`'s among
   them, runs on the daemon and uses the daemon's, so the daemon must have been
@@ -293,8 +294,13 @@ on disk matches too, nothing is fetched.
   only one that was downloaded as the model's weights or its projector, and
   that no model uses. A projector you linked by hand stays, and so do an
   image model's companions.
-- A model whose file you pointed somewhere else is brought to the models
-  folder, and nothing beside the file you chose is replaced or deleted.
+- A model whose file you pointed somewhere else stays there when its weights
+  are beside that file as the repository has them, and nothing is fetched for
+  them. Otherwise the whole model is brought to the models folder, and the
+  finished line says where your file was left. Nothing in the folder you chose
+  is replaced or deleted either way.
+- An image model gets the companions its recipe draws with and it has none
+  of, as a first download brings them.
 - The model is found by its files. Another size added to the repository
   changes what gglib calls yours, and nothing else. A model whose file was
   renamed is found by its label, compared as it is, case ignored: a variant

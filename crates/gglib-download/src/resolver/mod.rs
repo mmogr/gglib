@@ -15,6 +15,7 @@ use gglib_core::ports::{
     GgufParserPort, HfClientPort, HfFileInfo, HfQuantInfo, Listing, QuantizationResolver,
     RecordedBytes, RepoSnapshot, Resolution, ResolvedFile,
 };
+use gglib_core::services::same_file;
 
 /// Resolver that uses the `HuggingFace` client port.
 #[derive(Clone)]
@@ -170,12 +171,14 @@ impl HfQuantizationResolver {
     ///
     /// They are the variant's weights; the projector its record names while
     /// the repository has it, with no header read, and otherwise the one a
-    /// first download takes; and each component of an image model that has a
-    /// record, from the repository its recipe names. Every file goes where
-    /// the model has it: its own files in the folder its download made
-    /// ([`LibraryModel::own_folder`]), when that is on disk,
+    /// first download takes; and, of an image model's recipe, each component
+    /// a download brought and each one the model has none of
+    /// ([`wanted_components`]), from the repository the recipe names. Every
+    /// file goes where the model has it: its own files in the folder its
+    /// download made ([`LibraryModel::own_folder`]), when that is on disk,
     /// and a component at the path of its record, with the bytes recorded,
-    /// which keep it whatever the Hub lists now.
+    /// which keep it whatever the Hub lists now. A component it has none of
+    /// goes where a first download puts it.
     pub(crate) async fn resolve_update(
         &self,
         snapshot: &RepoSnapshot,
@@ -201,19 +204,20 @@ impl HfQuantizationResolver {
             return Err(no_files(snapshot, variant));
         }
 
-        let recorded = recorded_components(held);
-        let specs = recorded.iter().map(|(spec, _)| *spec);
+        let wanted = wanted_components(held);
+        let specs = wanted.iter().map(|(spec, _)| *spec);
         let found = companions_among(self.hf_client.as_ref(), specs).await?;
         let mut companions = Vec::new();
-        for (found, (spec, record)) in found.into_iter().zip(&recorded) {
-            companions.push(ResolvedFile {
-                folder: folder_above(Path::new(&record.file_path), spec.path),
-                recorded: Some(RecordedBytes {
+        for (found, (spec, record)) in found.into_iter().zip(&wanted) {
+            let mut file = companion(found)?;
+            if let Some(record) = record {
+                file.folder = folder_above(Path::new(&record.file_path), spec.path);
+                file.recorded = Some(RecordedBytes {
                     size: record.size,
                     sha256: record.sha256.clone(),
-                }),
-                ..companion(found)?
-            });
+                });
+            }
+            companions.push(file);
         }
 
         let mut resolution = resolution(snapshot, variant, group, companions)?;
@@ -231,9 +235,14 @@ impl HfQuantizationResolver {
     }
 }
 
-/// Each component of `held`'s recipe that it has a record of, at the path in
-/// its own repository's folder a download puts it at, with that record.
-fn recorded_components(held: &LibraryModel) -> Vec<(&'static ComponentSpec, &ModelFile)> {
+/// Each component of `held`'s recipe an update brings: one a download brought
+/// and the model still uses, with its record, and one in a role the model
+/// has no file in, with none.
+///
+/// The record is of the path in its own repository's folder a download puts
+/// the component at. A role linked to any other file was linked by hand, and
+/// is left alone.
+fn wanted_components(held: &LibraryModel) -> Vec<(&'static ComponentSpec, Option<&ModelFile>)> {
     let Some(family) = held.model.image_family else {
         return Vec::new();
     };
@@ -244,9 +253,24 @@ fn recorded_components(held: &LibraryModel) -> Vec<(&'static ComponentSpec, &Mod
                 && Path::new(&record.file_path).ends_with(&place)
         })
     };
+    let linked = |spec: &ComponentSpec| {
+        let links = held.model.components.iter();
+        links
+            .filter(|link| link.role == spec.role)
+            .map(|link| link.path.as_path())
+            .next()
+    };
     let specs = family.recipe().components.iter();
     specs
-        .filter_map(|spec| Some((spec, record_of(spec)?)))
+        .filter_map(|spec| match (linked(spec), record_of(spec)) {
+            (None, record) => Some((spec, record)),
+            (Some(link), Some(record))
+                if same_file(link, Path::new(&record.file_path)) == Some(true) =>
+            {
+                Some((spec, Some(record)))
+            }
+            (Some(_), _) => None,
+        })
         .collect()
 }
 
@@ -258,7 +282,7 @@ fn folder_above(file: &Path, path: &str) -> Option<PathBuf> {
 
 /// The refusal of a variant no file of which is in the repository.
 fn no_files(snapshot: &RepoSnapshot, variant: &HfQuantInfo) -> DownloadError {
-    DownloadError::resolution_failed(format!(
+    DownloadError::not_found(format!(
         "No files found for variant {} in {}",
         variant.label,
         snapshot.model_id()

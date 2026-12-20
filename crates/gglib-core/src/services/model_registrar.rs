@@ -11,12 +11,14 @@ use async_trait::async_trait;
 use chrono::Utc;
 
 use super::model_components::link_components;
-use super::model_files_on_disk::files_on_disk;
+use super::model_files_on_disk::{files_on_disk, same_file};
 use super::model_import::fetch_published_sampling;
 use super::model_links::resolved_or_literal;
 use super::model_projector::link_projector;
 use super::{HfOrigin, ModelOrigin, build_new_model};
-use crate::domain::{LibraryModel, ModelFileRole, ModelRecords, NewModelFile, SameFile};
+use crate::domain::{
+    LibraryModel, ModelFileRole, ModelRecords, NewModelFile, SameFile, recorded_files,
+};
 use crate::ports::huggingface::HfClientPort;
 use crate::ports::{
     CompletedDownload, GgufParserPort, ModelFilesRepositoryPort, ModelRegistrarPort,
@@ -194,13 +196,11 @@ impl ModelRegistrarPort for ModelRegistrar {
 /// successor. Any other link was made by hand, and stays.
 fn kept_projector(held: &LibraryModel, projector: &Path) -> Option<PathBuf> {
     let linked = held.model.projector_path.clone()?;
-    let folder = held.folder();
-    let recorded = held
-        .records
+    let recorded = recorded_files(&held.model, &held.records)
         .iter()
-        .filter(|record| record.role == ModelFileRole::Projector)
-        .map(|record| resolved_or_literal(&folder.file(&record.file_path)))
-        .any(|path| path == resolved_or_literal(&linked));
+        .zip(&held.records)
+        .filter(|(_, record)| record.role == ModelFileRole::Projector)
+        .any(|(path, _)| resolved_or_literal(path) == resolved_or_literal(&linked));
     let succeeded = recorded && resolved_or_literal(projector) != resolved_or_literal(&linked);
     (!succeeded).then_some(linked)
 }
@@ -268,17 +268,15 @@ async fn same_file_elsewhere(
         .map(|(path, entry)| (path.clone(), entry.size, entry.sha256.clone()))
         .collect();
     tokio::task::spawn_blocking(move || {
-        let mine: Vec<_> = on_disk
-            .into_iter()
-            .map(|(path, size, sha256)| (resolved_or_literal(&path), size, sha256))
-            .collect();
         let mut matched = Vec::new();
         for other in library.iter().filter(|other| Some(other.model.id) != model) {
             for file in files_on_disk(&other.model, &other.records) {
                 let Some(file_path) = file.record else {
                     continue;
                 };
-                let verified = mine.iter().find(|(path, _, _)| *path == file.resolved);
+                let verified = on_disk
+                    .iter()
+                    .find(|(path, _, _)| same_file(path, &file.path) == Some(true));
                 if let Some((_, size, sha256)) = verified {
                     matched.push(SameFile {
                         model_id: other.model.id,

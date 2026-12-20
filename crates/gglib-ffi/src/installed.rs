@@ -7,7 +7,7 @@ use gglib_core::domain::capability_tags::capabilities_of;
 use gglib_core::domain::{LibraryModel, ListedModel, openai_model_ids};
 use gglib_core::ports::{ModelFilesRepositoryPort, ModelRepository};
 use gglib_core::services::{
-    files_on_disk, remove_empty_folders, resident_bytes, total_model_bytes, used_by_none,
+    InUse, delete_file, files_on_disk, remove_empty_folders, resident_bytes, total_model_bytes,
 };
 
 use crate::errors::GglibError;
@@ -90,7 +90,8 @@ pub(crate) async fn installed(
 /// Delete model `id`'s files, then its row.
 ///
 /// Its files are its weights (every shard), the files its download recorded,
-/// and its projector and companions, except a file another model also names.
+/// and its projector and companions, except a file another model also uses,
+/// under whatever name. The copy an update set aside of one goes with it.
 /// Then each folder a file was in, up to `models_dir`, goes once it is empty.
 /// A file already gone is no error, and a file that cannot be deleted stops
 /// the removal before the row goes, so the model can be removed again.
@@ -113,19 +114,17 @@ pub(crate) async fn remove(
     }
     let rows = model_files.get_by_model_id(id).await?;
     let own = files_on_disk(&model, &rows);
-    let mut files = used_by_none(own.into_iter().map(|file| file.path).collect(), &others);
-    files.sort();
-    files.dedup();
+    let in_use = InUse::of(&[], &others);
 
-    for file in &files {
-        match std::fs::remove_file(file) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(GglibError::from_io(&error)),
+    let mut deleted = Vec::new();
+    for file in own.into_iter().map(|file| file.path) {
+        if !in_use.has(&file) {
+            delete_file(&file).map_err(|error| GglibError::from_io(&error))?;
+            deleted.push(file);
         }
     }
     models.delete(id).await?;
-    for file in &files {
+    for file in &deleted {
         remove_empty_folders(file, models_dir);
     }
     Ok(())

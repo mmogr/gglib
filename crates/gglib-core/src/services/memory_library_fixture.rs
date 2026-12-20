@@ -21,13 +21,16 @@ struct Held {
     records: Vec<ModelFile>,
     last_id: i64,
     refuses: bool,
+    /// Refuse reads of the records once a write has been made.
+    goes_quiet: bool,
+    written: bool,
 }
 
 /// A library in memory.
 #[derive(Debug, Default)]
 pub struct MemoryLibrary(Mutex<Held>);
 
-/// What a refused write answers.
+/// What a refused read or write answers.
 pub const REFUSED_WRITE: &str = "the table is gone";
 
 impl MemoryLibrary {
@@ -38,6 +41,13 @@ impl MemoryLibrary {
     /// Refuse every write from now on, or take them again.
     pub fn refuse_writes(&self, refuses: bool) {
         self.held().refuses = refuses;
+    }
+
+    /// Refuse to read the records after the next write.
+    pub fn refuse_reads_after_a_write(&self, refuses: bool) {
+        let mut held = self.held();
+        held.goes_quiet = refuses;
+        held.written = false;
     }
 
     /// Every record, in the order written.
@@ -136,6 +146,7 @@ impl ModelRepository for MemoryLibrary {
         let held = named.or(holder).cloned();
         let id = held.as_ref().map_or(library.last_id + 1, |held| held.id);
         let stored = written(id, model, key, held.as_ref());
+        library.written = true;
         library.last_id = library.last_id.max(id);
         library.models.retain(|model| model.id != id);
         library.models.push(stored.clone());
@@ -194,7 +205,12 @@ impl ModelRepository for MemoryLibrary {
 #[async_trait]
 impl ModelFilesRepositoryPort for MemoryLibrary {
     async fn get_by_model_id(&self, model_id: i64) -> Result<Vec<ModelFile>, RepositoryError> {
-        let mut records = self.records();
+        let held = self.held();
+        if held.goes_quiet && held.written {
+            return Err(RepositoryError::Storage(REFUSED_WRITE.to_owned()));
+        }
+        let mut records = held.records.clone();
+        drop(held);
         records.retain(|record| record.model_id == model_id);
         records.sort_by_key(|record| record.file_index);
         Ok(records)

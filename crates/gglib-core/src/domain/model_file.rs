@@ -15,7 +15,7 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
-use super::ComponentRole;
+use super::{ComponentRole, Model};
 use crate::paths::repository_dir;
 
 /// What a file is to the model it is recorded for.
@@ -163,7 +163,7 @@ pub struct SameFile {
 #[derive(Debug, Clone)]
 pub struct LibraryModel {
     /// The model's row and its links.
-    pub model: super::Model,
+    pub model: Model,
     /// Its records, in file order.
     pub records: Vec<ModelFile>,
 }
@@ -194,15 +194,65 @@ impl LibraryModel {
     /// nothing in that folder is the model's to replace or delete.
     #[must_use]
     pub fn own_folder(&self) -> Option<ModelFolder> {
-        let first = Path::new(self.first_weights()?);
-        let made = repository_dir(Path::new(""), self.model.hf_repo_id.as_deref()?);
-        let folder = self.folder();
-        let name = folder.path().file_name()?;
-        let is_own = first.is_relative()
-            && self.model.file_path.ends_with(first)
-            && name.eq_ignore_ascii_case(made.as_os_str());
-        is_own.then_some(folder)
+        own_folder(&self.model, &self.records)
     }
+}
+
+/// [`LibraryModel::own_folder`] of `model`, whose records are `records`.
+fn own_folder(model: &Model, records: &[ModelFile]) -> Option<ModelFolder> {
+    let first = records
+        .iter()
+        .find(|record| record.role == ModelFileRole::Weights)?;
+    let first = Path::new(&first.file_path);
+    let made = repository_dir(Path::new(""), model.hf_repo_id.as_deref()?);
+    let folder = ModelFolder::of(&model.file_path, records);
+    let name = folder.path().file_name()?;
+    let is_own = first.is_relative()
+        && ends_with(&model.file_path, first)
+        && name.eq_ignore_ascii_case(made.as_os_str());
+    is_own.then_some(folder)
+}
+
+/// Where on disk the file of each of `records`, the records of `model`, is,
+/// in their order: in the model's folder ([`ModelFolder`]).
+///
+/// The projector of a model whose file was pointed elsewhere is where the
+/// model's link has it, when that is a file of the record's path: the link
+/// did not move with the weights, and a file of that name beside them may be
+/// another model's.
+#[must_use]
+pub fn recorded_files(model: &Model, records: &[ModelFile]) -> Vec<PathBuf> {
+    let folder = ModelFolder::of(&model.file_path, records);
+    let linked = match own_folder(model, records) {
+        Some(_) => None,
+        None => model.projector_path.as_deref(),
+    };
+    records
+        .iter()
+        .map(|record| match linked {
+            Some(link)
+                if record.role == ModelFileRole::Projector
+                    && ends_with(link, Path::new(&record.file_path)) =>
+            {
+                link.to_path_buf()
+            }
+            _ => folder.file(&record.file_path),
+        })
+        .collect()
+}
+
+/// Whether `path` ends with the names of `tail`, ASCII case ignored.
+///
+/// A repository that renames a folder or a file by case alone is written
+/// over the old name on a disk that ignores case, and the disk may keep the
+/// old spelling: the model's path then has that one, and its record the new.
+fn ends_with(path: &Path, tail: &Path) -> bool {
+    let mut names = path.components().rev();
+    tail.components().rev().all(|name| {
+        names
+            .next()
+            .is_some_and(|there| there.as_os_str().eq_ignore_ascii_case(name.as_os_str()))
+    })
 }
 
 /// The folder a model's download wrote its files in, which every one of its
@@ -213,8 +263,9 @@ impl LibraryModel {
 /// the folder is that file with the first row's path taken off its end:
 /// `…/owner_repo` for `…/owner_repo/BF16/X-00001-of-00002.gguf` and the row
 /// `BF16/X-00001-of-00002.gguf`, where a projector at the repository's root
-/// is. A file that does not end with that row, or a model with no rows, is
-/// read in the directory the file is in.
+/// is. ASCII case is ignored, as a disk may. A file that does not end with
+/// that row, or a model with no rows, is read in the directory the file is
+/// in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelFolder(PathBuf);
 
@@ -225,7 +276,7 @@ impl ModelFolder {
     pub fn new(weights: &Path, first_row: Option<&str>) -> Self {
         let in_repository = first_row
             .map(Path::new)
-            .filter(|row| row.is_relative() && weights.ends_with(row));
+            .filter(|row| row.is_relative() && ends_with(weights, row));
         let folder = in_repository
             .and_then(|row| weights.ancestors().nth(row.components().count()))
             .or_else(|| weights.parent())
@@ -285,6 +336,20 @@ mod tests {
         assert_eq!(
             folder.file("mmproj-BF16.gguf"),
             Path::new("/models/o_r/mmproj-BF16.gguf")
+        );
+    }
+
+    /// The disk kept the spelling of a folder the repository renamed by case
+    /// alone, and the record has the new one.
+    #[test]
+    fn a_folder_spelled_in_another_case_is_the_row_s_folder() {
+        assert_eq!(
+            folder("/models/o_r/Q8_0/X.gguf", Some("q8_0/x.gguf")),
+            Path::new("/models/o_r")
+        );
+        assert_eq!(
+            folder("/models/o_r/Q4_0/X.gguf", Some("q8_0/X.gguf")),
+            Path::new("/models/o_r/Q4_0")
         );
     }
 

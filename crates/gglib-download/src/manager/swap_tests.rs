@@ -174,7 +174,7 @@ fn what_a_killed_swap_left_is_cleared_by_the_next() {
     let landed = [
         LandedFile {
             path: folder.path("a"),
-            landed: Landed::Adopted,
+            landed: Landed::Adopted(Seen::at(&folder.path("a"))),
         },
         folder.staged("b"),
     ];
@@ -231,7 +231,7 @@ fn a_link_is_replaced_and_what_it_leads_to_is_not() {
 #[test]
 fn an_old_copy_is_named_for_its_file() {
     assert_eq!(
-        aside_of(Path::new("/m/o_r/X.gguf")),
+        set_aside_copy(Path::new("/m/o_r/X.gguf")),
         Path::new("/m/o_r/X.gguf.replaced")
     );
 }

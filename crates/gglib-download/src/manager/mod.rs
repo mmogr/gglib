@@ -1,4 +1,5 @@
 #![doc = include_str!("README.md")]
+mod beside;
 mod ending;
 mod enqueue;
 mod group_completion;
@@ -276,7 +277,7 @@ pub fn build_download_manager(deps: DownloadManagerDeps) -> DownloadManagerImpl 
 ///
 /// Lock order: `publish` → `queue` → `active` → `shard_tracker` → `meters`.
 /// A task takes them in that order and never the other way; `meters` is a
-/// std mutex, never held across an await, and so is `directories`, which
+/// std mutex, never held across an await, and so is `places`, which
 /// is taken with no other std mutex held. `current_run` is taken under
 /// `publish` when a run starts or is summed up, and under `queue` when a
 /// download's ending is recorded in it; nothing else is taken while it is
@@ -315,9 +316,9 @@ pub struct DownloadManagerImpl {
     /// One meter per download that has started, kept from file to file so its
     /// bytes and speed run on, until the download ends.
     meters: std::sync::Mutex<HashMap<DownloadId, GroupMeter>>,
-    /// The models directory of each download that has started, kept from
-    /// file to file until the download ends. See `paths.rs`.
-    directories: std::sync::Mutex<HashMap<DownloadId, std::path::PathBuf>>,
+    /// Where the files of each download that has started are, kept from file
+    /// to file until the download ends. See `paths.rs`.
+    places: std::sync::Mutex<HashMap<DownloadId, paths::Places>>,
     /// What says whether a model being served uses a file, once it is
     /// handed over ([`DownloadManagerPort::bind_served_files`]); until then
     /// nothing is served.
@@ -349,7 +350,7 @@ impl DownloadManagerImpl {
             current_run: Mutex::new(None),
             prev_is_drained: Mutex::new(true), // Start in drained state
             meters: std::sync::Mutex::new(HashMap::new()),
-            directories: std::sync::Mutex::new(HashMap::new()),
+            places: std::sync::Mutex::new(HashMap::new()),
             served: std::sync::OnceLock::new(),
         }
     }
@@ -451,7 +452,9 @@ impl DownloadManagerImpl {
 
     /// Run the worker on `item`'s file, to where its download goes
     /// ([`Self::destination`]). A download with nowhere to go fails as one
-    /// whose transfer did.
+    /// whose transfer did, and so does an update that would delete a file
+    /// being served, before its first file is looked at. A file kept beside
+    /// the model's own ([`Self::kept_beside`]) is there already.
     async fn fetch(
         &self,
         item: &QueuedItem,
@@ -459,11 +462,12 @@ impl DownloadManagerImpl {
         progress_tx: watch::Sender<ProgressUpdate>,
     ) -> Result<CompletedJob, DownloadError> {
         let destination = self.destination(item)?;
-        let room = self
-            .directories()
-            .get(&item.id)
-            .cloned()
-            .and_then(|models_directory| self.room_for(item, &models_directory));
+        let models_directory = self.models_directory_of(item)?;
+        self.refuse_to_leave_served(item, &models_directory).await?;
+        if let Some(file) = self.kept_beside(item, &cancel, &progress_tx).await? {
+            return Ok(CompletedJob::of(&item.id, file));
+        }
+        let room = self.room_for(item, &models_directory);
         let job = DownloadJob {
             room,
             ..Self::job_for(item, destination, cancel, progress_tx)

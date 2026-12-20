@@ -22,7 +22,10 @@ use gglib_core::ports::{
     DownloadManagerConfig, HfClientPort, ResolvedFile, ServedFilesPort, served_refusal,
 };
 
-use crate::executor::{DownloadPlan, FileProgress, Landed, ReplaceGuard, RoomCheck, download_file};
+use crate::executor::{
+    DownloadPlan, FileProgress, Landed, NoticeCallback, ProgressCallback, ReplaceGuard, RoomCheck,
+    download_file,
+};
 
 use super::paths::DownloadDestination;
 use super::swap::LandedFile;
@@ -108,6 +111,17 @@ pub(crate) struct CompletedJob {
     pub variant_label: Option<String>,
 }
 
+impl CompletedJob {
+    /// `file`, of the download `id`.
+    pub(super) fn of(id: &DownloadId, file: LandedFile) -> Self {
+        Self {
+            file,
+            repo_id: id.model_id().to_string(),
+            variant_label: id.quantization().map(str::to_owned),
+        }
+    }
+}
+
 /// Run a download job to completion.
 ///
 /// This function executes the full download pipeline:
@@ -140,31 +154,12 @@ pub(crate) async fn run_job(
     let landed = execute_download(&job, deps).await?;
 
     // Step 3: Prepare result with metadata for manager
-    Ok(CompletedJob {
-        file: LandedFile { path, landed },
-        repo_id: job.id.model_id().to_string(),
-        variant_label: job.id.quantization().map(str::to_owned),
-    })
+    Ok(CompletedJob::of(&job.id, LandedFile { path, landed }))
 }
 
 /// Execute the actual file download with progress and cancellation.
 async fn execute_download(job: &DownloadJob, deps: &WorkerDeps) -> Result<Landed, DownloadError> {
-    // Create progress callback that updates watch channel
-    let progress_tx = job.progress_tx.clone();
-    let progress_callback: crate::executor::ProgressCallback =
-        Arc::new(move |progress: FileProgress| {
-            // send_modify avoids clone and is infallible
-            progress_tx.send_modify(|state| state.advance(progress));
-        });
-
-    // Notice callback: a transient note that carries no byte progress of its
-    // own — e.g. a reconnect after a quiet connection. It rides the watch
-    // channel beside the progress, and is shown on the download's row until
-    // bytes arrive again.
-    let notice_tx = job.progress_tx.clone();
-    let notice_callback: crate::executor::NoticeCallback = Arc::new(move |message: &str| {
-        notice_tx.send_modify(|state| state.note(message));
-    });
+    let (progress_callback, notice_callback) = callbacks(&job.progress_tx);
 
     // A job is one file of its download.
     let Some(file) = job.destination.files.first() else {
@@ -182,6 +177,21 @@ async fn execute_download(job: &DownloadJob, deps: &WorkerDeps) -> Result<Landed
     download_file(&plan, &url).await
 }
 
+/// The two sinks of a file being worked on, both onto its watch channel: its
+/// progress, and a transient note that carries none of its own, such as a
+/// reconnect after a quiet connection, which is shown on the download's row
+/// until bytes arrive again.
+pub(super) fn callbacks(
+    progress_tx: &watch::Sender<ProgressUpdate>,
+) -> (ProgressCallback, NoticeCallback) {
+    let (progress, notice) = (progress_tx.clone(), progress_tx.clone());
+    (
+        // send_modify avoids clone and is infallible
+        Arc::new(move |update: FileProgress| progress.send_modify(|state| state.advance(update))),
+        Arc::new(move |message: &str| notice.send_modify(|state| state.note(message))),
+    )
+}
+
 /// The plan that fetches `file` of `job`: from the repository the file
 /// comes from, which is the download's own or an image model's companion's,
 /// at the commit it was resolved at, into the job's destination, checked
@@ -193,8 +203,8 @@ pub(super) fn plan_for<'a>(
     job: &'a DownloadJob,
     file: &'a str,
     deps: &'a WorkerDeps,
-    progress: crate::executor::ProgressCallback,
-    notice: crate::executor::NoticeCallback,
+    progress: ProgressCallback,
+    notice: NoticeCallback,
 ) -> DownloadPlan<'a> {
     DownloadPlan {
         repo_id: &job.file.repo,

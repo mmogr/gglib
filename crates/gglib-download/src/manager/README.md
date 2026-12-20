@@ -73,8 +73,14 @@ between the worker (core download logic) and publishing (the queue snapshot).
   model's id, or by downloading a variant the library has, and is the
   library's model whose first weights file is in that variant; one whose files
   would be another model's is refused before anything is fetched. Its files
-  are the variant's weights, the projector and each companion the model has a
-  record of, and go where the model has them
+  are the variant's weights, the projector, and of an image model's companions
+  each one a download brought and each one it has none of, and go where the
+  model has them. It is refused before the first fetch when it would delete a
+  file a model being served uses
+- **Beside** (`beside.rs`): A model whose file its owner pointed elsewhere
+  stays there when every weights file of the update is beside it, hashing to
+  what the Hub lists. Otherwise the whole model goes to the models directory,
+  and its old file is left
 - **Room** (`room.rs`): Before each fetch of an update, the bytes certain to
   be still to come, less the parts already there, are compared with what the
   disk has free, where the config says how to read it
@@ -83,10 +89,14 @@ between the worker (core download logic) and publishing (the queue snapshot).
   being served that uses a file to be replaced or deleted stops it first. An
   update then deletes what it left behind, by `gglib-core`'s closed rule:
   files the model's old records name as its weights or projector in its own
-  folder, that no model uses. Its message counts the files downloaded, already
+  folder, that no model uses, each with the copy a swap set aside of it. Each
+  is compared with the files in use as the file system tells them apart, just
+  before it is deleted: on a disk that ignores case, the old name of a renamed
+  file is the new file. Its message counts the files downloaded, already
   matching and removed
 - **Swap** (`swap.rs`): Each old file is set aside as `<file>.replaced`, by a
-  hard link where the file system has them, and the new one renamed in. A
+  hard link where the file system has them, and the new one renamed in, once
+  each file that was there already is found to be as it was read. A
   rename or a registration that fails puts every old file back and stages
   every new one again. A process killed half-way leaves both, and the next
   download keeps the new files by their SHA-256 and clears the copies

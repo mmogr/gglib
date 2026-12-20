@@ -3,6 +3,7 @@
 //! These types are used internally by the queue state machine.
 //! For API responses, use the DTO types from `gglib_core::download::queue`.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use gglib_core::download::{CompletionKey, DownloadId, ShardInfo};
@@ -17,6 +18,11 @@ pub(crate) struct Upgrade {
     /// The model whose row the download is registered in, instead of adding
     /// one.
     pub model_id: i64,
+    /// The folder the model's file is in, for a model whose file was pointed
+    /// elsewhere: no download made it, and nothing in it is replaced or
+    /// deleted. The files there are kept for the model when they are what
+    /// the download brings.
+    pub beside: Option<PathBuf>,
 }
 
 /// A queued download item waiting to be processed.

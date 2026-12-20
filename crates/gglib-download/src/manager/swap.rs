@@ -17,17 +17,14 @@
 //!
 //! Everything here waits on the file system: call it off the async threads.
 
-use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use gglib_core::download::DownloadError;
+use gglib_core::services::{remove_if_there, set_aside_copy};
 
-use crate::executor::Landed;
-
-/// What the old copy of a file being replaced is named, after the file.
-const ASIDE_SUFFIX: &str = ".replaced";
+use crate::executor::{Landed, Seen};
 
 /// One file of a download, verified: where it goes, and whether it is there
 /// or staged beside it.
@@ -39,13 +36,27 @@ pub(crate) struct LandedFile {
     pub landed: Landed,
 }
 
+impl LandedFile {
+    /// Whether the file is still the one verified: in place, of the size
+    /// and modification time it had. A staged file has only just been read.
+    fn is_as_verified(&self) -> bool {
+        match &self.landed {
+            Landed::Adopted(seen) | Landed::AsRecorded(seen) | Landed::Beside(seen) => {
+                Seen::at(&self.path) == *seen
+            }
+            Landed::Staged(_) => true,
+        }
+    }
+}
+
 #[cfg(test)]
 impl LandedFile {
-    /// A file in place at `path`.
+    /// A file in place at `path`, as it is now.
     pub(crate) fn in_place(path: impl Into<PathBuf>) -> Self {
+        let path = path.into();
         Self {
-            path: path.into(),
-            landed: Landed::Adopted,
+            landed: Landed::Adopted(Seen::at(&path)),
+            path,
         }
     }
 }
@@ -79,7 +90,7 @@ struct Step {
 pub(super) struct Swap {
     /// Each file staged, in the order it was put in place.
     steps: Vec<Step>,
-    /// Each file that was in place already.
+    /// Each file that was in place already, in a download's folder.
     matched: Vec<PathBuf>,
 }
 
@@ -89,15 +100,26 @@ impl Swap {
     ///
     /// # Errors
     ///
-    /// When a file cannot be set aside or renamed in. Every file is then as
-    /// it was, the new ones staged again, and the error names the file, and
-    /// any that could not be put back.
+    /// When a file that was in place already is gone or another by now,
+    /// before anything is touched; and when a file cannot be set aside or
+    /// renamed in. Every file is then as it was, the new ones staged again,
+    /// and the error names the file, and any that could not be put back.
     pub(super) fn put_in_place(files: &[LandedFile]) -> Result<Self, DownloadError> {
+        if let Some(file) = files.iter().find(|file| !file.is_as_verified()) {
+            return Err(DownloadError::other(format!(
+                "{} was changed or removed while the download ran",
+                file.path.display()
+            )));
+        }
         let mut swap = Self::default();
         for file in files {
-            let Landed::Staged(part) = &file.landed else {
-                swap.matched.push(file.path.clone());
-                continue;
+            let part = match &file.landed {
+                Landed::Staged(part) => part,
+                Landed::Adopted(_) | Landed::AsRecorded(_) => {
+                    swap.matched.push(file.path.clone());
+                    continue;
+                }
+                Landed::Beside(_) => continue,
             };
             if let Err(error) = swap.place(part, &file.path) {
                 let said = format!(
@@ -134,7 +156,7 @@ impl Swap {
     pub(super) fn commit(self) {
         let replaced = self.steps.iter().map(|step| &step.dest);
         for dest in replaced.chain(&self.matched) {
-            let copy = aside_of(dest);
+            let copy = set_aside_copy(dest);
             if let Err(error) = remove_if_there(&copy) {
                 tracing::warn!(path = %copy.display(), %error, "An old copy could not be deleted");
             }
@@ -155,7 +177,7 @@ impl Swap {
                     left,
                     ". {} could not be put back: {error}. Its old copy is {}",
                     step.dest.display(),
-                    aside_of(&step.dest).display()
+                    set_aside_copy(&step.dest).display()
                 );
             }
         }
@@ -167,7 +189,7 @@ impl Step {
     /// Undo this step: the old file, when there was one, is at its
     /// destination again, and the new one is staged.
     fn undo(&self) -> io::Result<()> {
-        let aside = aside_of(&self.dest);
+        let aside = set_aside_copy(&self.dest);
         match (self.placed, self.aside) {
             (true, Some(_)) => {
                 // Linked first, so the destination always holds one of the
@@ -191,19 +213,12 @@ impl Step {
     }
 }
 
-/// `<dest>.replaced`.
-fn aside_of(dest: &Path) -> PathBuf {
-    let mut name = OsString::from(dest);
-    name.push(ASIDE_SUFFIX);
-    PathBuf::from(name)
-}
-
 /// Set the file at `dest` aside, and say how; `None` when there is none.
 ///
 /// A copy an earlier swap left is dropped first. With nothing at `dest` that
 /// copy is the only old file there is, so it is taken for this swap's.
 fn set_aside(dest: &Path) -> io::Result<Option<Aside>> {
-    let aside = aside_of(dest);
+    let aside = set_aside_copy(dest);
     let Ok(there) = std::fs::symlink_metadata(dest) else {
         return Ok(is_there(&aside).then_some(Aside::Moved));
     };
@@ -221,14 +236,6 @@ fn set_aside(dest: &Path) -> io::Result<Option<Aside>> {
 /// Whether anything is at `path`, a link to nothing included.
 fn is_there(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok()
-}
-
-/// Delete the file at `path`; one that is not there is deleted already.
-fn remove_if_there(path: &Path) -> io::Result<()> {
-    match std::fs::remove_file(path) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
-    }
 }
 
 #[cfg(test)]

@@ -3,18 +3,19 @@
 //! The files are put in place and the model is registered, both or neither
 //! (`swap.rs`), and then an update deletes what it left behind, by the rule
 //! of [`gglib_core::services::left_behind`] and
-//! [`gglib_core::services::used_by_none`].
+//! [`gglib_core::services::InUse`].
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gglib_core::domain::LibraryModel;
 use gglib_core::download::{DownloadError, DownloadOutcome, DownloadPhase};
 use gglib_core::events::AppEvent;
 use gglib_core::ports::{CompletedDownload, RegisteredDownload};
-use gglib_core::services::{left_behind, remove_empty_folders, used_by_none};
+use gglib_core::services::{InUse, delete_file, left_behind, remove_empty_folders, same_file};
 
 use super::ending::Ending;
 use super::group_completion::{self, UpdateCounts};
+use super::paths::folder_of;
 use super::shard_group_tracker::GroupComplete;
 use super::swap::{LandedFile, Swap};
 use super::{DownloadManagerImpl, on_blocking_thread, worker};
@@ -26,8 +27,12 @@ use crate::queue::QueuedItem;
 struct Leaving {
     /// Every file the model's old records name that the new files are not.
     files: Vec<PathBuf>,
-    /// Those of them no other model uses: what is about to be deleted.
+    /// Those of them no other model uses, and that are none of the new files
+    /// on disk: what is about to be deleted.
     going: Vec<PathBuf>,
+    /// The model's file, when its owner pointed the model there and no new
+    /// file is that one.
+    elsewhere: Option<PathBuf>,
 }
 
 impl DownloadManagerImpl {
@@ -61,7 +66,8 @@ impl DownloadManagerImpl {
         let completed = complete.into_completed_download();
 
         let said = |error: DownloadError| error.to_string();
-        let leaving = self.leaving(item, &completed).await.map_err(said)?;
+        let new = completed.all_paths.clone();
+        let leaving = self.leaving(item, new.clone()).await.map_err(said)?;
         self.refuse_if_served(&files, &leaving.going)
             .await
             .map_err(said)?;
@@ -91,25 +97,47 @@ impl DownloadManagerImpl {
         }
         let model = (&registered.model).into();
         self.event_emitter.emit(AppEvent::model_updated(model));
-        let (removed, not_removed) = self.delete_left_behind(leaving.files).await;
+        let (removed, not_removed) = self.delete_left_behind(leaving.files, new).await;
         let counts = UpdateCounts {
             fetched,
             matched,
             removed,
             not_removed,
+            left_at: leaving.elsewhere,
         };
         Ok(group_completion::updated(&completed, &registered, &counts))
     }
 
-    /// What `completed`, the download of `item`, leaves behind when it is an
-    /// update: nothing for a download that adds a model.
+    /// Refuse an update that would delete a file a model being served uses,
+    /// before its first file is fetched: `item` is the file about to be, and
+    /// its download goes under `models_directory`.
+    pub(super) async fn refuse_to_leave_served(
+        &self,
+        item: &QueuedItem,
+        models_directory: &Path,
+    ) -> Result<(), DownloadError> {
+        let first = item
+            .shard_info
+            .as_ref()
+            .is_none_or(|it| it.shard_index == 0);
+        if item.upgrade.is_none() || !first {
+            return Ok(());
+        }
+        let place = |file| folder_of(file, models_directory).join(&file.path);
+        let new = item.download.files.iter().map(place).collect();
+        let leaving = self.leaving(item, new).await?;
+        self.refuse_if_served(&[], &leaving.going).await
+    }
+
+    /// What the download of `item`, whose files are `new`, leaves behind
+    /// when it is an update: nothing for a download that adds a model.
     ///
     /// The model is read as it is before anything is replaced, its records
     /// with it. One that is gone by now fails the download there.
     async fn leaving(
         &self,
         item: &QueuedItem,
-        completed: &CompletedDownload,
+        new: Vec<PathBuf>,
     ) -> Result<Leaving, DownloadError> {
         let Some(upgrade) = &item.upgrade else {
             return Ok(Leaving::default());
@@ -125,11 +153,20 @@ impl DownloadManagerImpl {
                 "The model was removed while its files were downloaded",
             ));
         };
-        let new = completed.all_paths.clone();
         on_blocking_thread(move || {
             let files = left_behind(&old, &new);
-            let going = used_by_none(files.clone(), &others);
-            Leaving { files, going }
+            let in_use = InUse::of(&new, &others);
+            let mut going = files.clone();
+            going.retain(|file| !in_use.has(file));
+            let its_file = old.model.file_path.clone();
+            let is_left = |new: &PathBuf| same_file(&its_file, new) == Some(false);
+            let is_elsewhere = old.own_folder().is_none() && its_file.is_file();
+            let elsewhere = (is_elsewhere && new.iter().all(is_left)).then_some(its_file);
+            Leaving {
+                files,
+                going,
+                elsewhere,
+            }
         })
         .await
         .ok_or_else(|| DownloadError::other("The model's old files could not be read"))
@@ -157,12 +194,19 @@ impl DownloadManagerImpl {
         Ok(())
     }
 
-    /// Delete those of `files`, what an update left behind, that no model in
-    /// the library as it is now uses, and the folders that empties.
+    /// Delete those of `files`, what an update that brought `new` left
+    /// behind, that no model in the library as it is now uses, and the
+    /// folders that empties.
     ///
-    /// Answers how many are gone, and a sentence for each that could not be
+    /// Each is compared on disk just before it is deleted: now that the new
+    /// files are in place, an old path may be one of them by another
+    /// spelling. Answers how many are gone, and a sentence for each that could not be
     /// deleted. Nothing is deleted when the library cannot be read.
-    async fn delete_left_behind(&self, files: Vec<PathBuf>) -> (usize, Vec<String>) {
+    async fn delete_left_behind(
+        &self,
+        files: Vec<PathBuf>,
+        new: Vec<PathBuf>,
+    ) -> (usize, Vec<String>) {
         if files.is_empty() {
             return (0, Vec::new());
         }
@@ -175,15 +219,22 @@ impl DownloadManagerImpl {
         };
         let models_directory = self.current_models_directory().ok();
         on_blocking_thread(move || {
+            let in_use = InUse::of(&new, &library);
             let mut removed = 0;
             let mut not_removed = Vec::new();
-            for file in used_by_none(files, &library) {
-                if let Err(error) = std::fs::remove_file(&file) {
-                    tracing::warn!(path = %file.display(), %error, "An old file was not deleted");
-                    not_removed.push(format!("{} could not be deleted: {error}", file.display()));
+            for file in files {
+                if in_use.has(&file) {
                     continue;
                 }
-                removed += 1;
+                match delete_file(&file) {
+                    Ok(was_there) => removed += usize::from(was_there),
+                    Err(error) => {
+                        tracing::warn!(path = %file.display(), %error, "An old file was not deleted");
+                        not_removed
+                            .push(format!("{} could not be deleted: {error}", file.display()));
+                        continue;
+                    }
+                }
                 if let Some(models_directory) = &models_directory {
                     remove_empty_folders(&file, models_directory);
                 }

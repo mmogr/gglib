@@ -49,14 +49,14 @@ impl DownloadManagerImpl {
     ///
     /// Its files still pending leave the queue, its group is closed in the
     /// tracker so a file landing late cannot open it again, its meter and
-    /// the models directory it started with are dropped, and its outcome
+    /// the places it started with are dropped, and its outcome
     /// joins the finished list and the run's summary. `job` is its file that
     /// was being fetched, already taken out of `active` by the caller.
     ///
     /// The caller holds the queue's write guard and passes the queue, so
     /// all of that is one change to a reader: no snapshot shows a download
     /// gone with no outcome, or ended with a file still waiting. Locks taken
-    /// under it: the tracker, the meters, the directories, then the run's
+    /// under it: the tracker, the meters, the places, then the run's
     /// summary.
     async fn end_download(
         &self,
@@ -76,7 +76,7 @@ impl DownloadManagerImpl {
             self.shard_tracker.lock().await.close(group);
         }
         self.meters().remove(id);
-        self.directories().remove(id);
+        self.places().remove(id);
         let Ending { outcome, kind } = ending;
         self.record_completion_in_run(&item, kind).await;
         // An update is tried again as an update of its model.

@@ -50,7 +50,7 @@ impl GroupComplete {
         let mut entries = self.metadata.file_entries;
         for (entry, file) in entries.iter_mut().zip(&self.files) {
             // A file kept for being as it was recorded is recorded so again.
-            if let (Landed::AsRecorded, Some(recorded)) = (&file.landed, &entry.recorded) {
+            if let (Landed::AsRecorded(_), Some(recorded)) = (&file.landed, &entry.recorded) {
                 entry.size = recorded.size;
                 entry.sha256.clone_from(&recorded.sha256);
             }
@@ -144,6 +144,9 @@ pub(super) struct UpdateCounts {
     pub removed: usize,
     /// A sentence for each old file that could not be deleted.
     pub not_removed: Vec<String>,
+    /// The file the model had in a folder of its owner's, which it left for
+    /// the models directory.
+    pub left_at: Option<PathBuf>,
 }
 
 /// How an update ended: its files counted ([`update_line`]), and what could
@@ -161,6 +164,10 @@ pub(super) fn updated(
     }
     let message = with_metadata_refusal(message, download, registered.metadata_refusal.as_deref());
     let message = with_companions(message, &[], &registered.component_refusals);
+    let message = match &counts.left_at {
+        Some(old) => format!("{message}. Its old file was left at {}", old.display()),
+        None => message,
+    };
     let message = counts
         .not_removed
         .iter()
@@ -174,8 +181,8 @@ pub(super) fn updated(
     .into()
 }
 
-/// An update's files as a person reads them: `Every file already matches
-/// Hugging Face`, or each count that is not zero, the first naming files:
+/// An update's files as a person reads them: `Nothing to download: every
+/// file is as it should be`, or each count that is not zero, the first naming files:
 /// `2 files downloaded, 1 already matched, 1 removed`.
 fn update_line(counts: &UpdateCounts) -> String {
     let files = |count: usize| if count == 1 { "file" } else { "files" };
@@ -186,7 +193,7 @@ fn update_line(counts: &UpdateCounts) -> String {
         ..
     } = *counts;
     if fetched == 0 {
-        let all = "Every file already matches Hugging Face";
+        let all = "Nothing to download: every file is as it should be";
         return match removed {
             0 => all.to_owned(),
             _ => format!("{all}; {removed} old {} removed", files(removed)),

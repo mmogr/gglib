@@ -12,16 +12,15 @@ use gglib_core::paths::{repository_dir, resolve_models_dir};
 use gglib_core::ports::ResolvedFile;
 
 use super::DownloadManagerImpl;
+use super::swap::LandedFile;
 use crate::queue::QueuedItem;
 
 impl DownloadManagerImpl {
-    /// The models directory of each download that has started. A std mutex:
+    /// Where the files of each download that has started are. A std mutex:
     /// it is taken for a moment, with no other std mutex held, and never
     /// across an await.
-    pub(super) fn directories(&self) -> MutexGuard<'_, HashMap<DownloadId, PathBuf>> {
-        self.directories
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+    pub(super) fn places(&self) -> MutexGuard<'_, HashMap<DownloadId, Places>> {
+        self.places.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The models directory a download starting now goes under: the one the
@@ -52,19 +51,42 @@ impl DownloadManagerImpl {
         &self,
         item: &QueuedItem,
     ) -> Result<DownloadDestination, DownloadError> {
-        let started_under = self.directories().get(&item.id).cloned();
-        let models_directory = if let Some(kept) = started_under {
-            kept
-        } else {
-            let current = self.current_models_directory()?;
-            self.directories().insert(item.id.clone(), current.clone());
-            current
-        };
+        let models_directory = self.models_directory_of(item)?;
         Ok(DownloadDestination {
             model_dir: folder_of(&item.file, &models_directory),
             files: Self::extract_files(item),
         })
     }
+
+    /// The models directory `item`'s download goes under: the one it started
+    /// with, or the one current as it starts, which is now.
+    pub(super) fn models_directory_of(&self, item: &QueuedItem) -> Result<PathBuf, DownloadError> {
+        let started_under = self
+            .places()
+            .get(&item.id)
+            .map(|places| places.models_directory.clone());
+        if let Some(kept) = started_under {
+            return Ok(kept);
+        }
+        let current = self.current_models_directory()?;
+        let places = Places {
+            models_directory: current.clone(),
+            beside: None,
+        };
+        self.places().insert(item.id.clone(), places);
+        Ok(current)
+    }
+}
+
+/// Where the files of a download that has started are, settled once and kept
+/// from file to file until the download ends.
+#[derive(Debug)]
+pub(super) struct Places {
+    /// The models directory it goes under.
+    pub(super) models_directory: PathBuf,
+    /// Its files kept beside the model's own file, once they were looked
+    /// for. See `beside.rs`.
+    pub(super) beside: Option<Vec<LandedFile>>,
 }
 
 /// The folder `file` goes in, its download under `models_directory`.

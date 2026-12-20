@@ -11,7 +11,9 @@ read from, which the Hub the download was resolved on gives
 (`HfClientPort::file_url`), and says where the verified bytes are: in place
 already ([`Landed::Adopted`], or [`Landed::AsRecorded`] for a component that
 is as its record has it), or staged beside the destination
-([`Landed::Staged`]). It puts nothing in place: the manager does, for all of
+([`Landed::Staged`]). One in place comes with its size and modification time
+as it was read ([`Seen`]), so the manager can tell later whether it is still
+that file. It puts nothing in place: the manager does, for all of
 a download's files together. A file at the destination is hashed first, on a
 blocking thread with a note on the row, and kept when it hashes to the plan's
 SHA-256. Otherwise the native

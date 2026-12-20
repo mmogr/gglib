@@ -88,7 +88,7 @@ async fn a_file_on_disk_of_the_plans_bytes_is_adopted() {
         .await
         .expect("nothing to fetch");
 
-    assert_eq!(landed, Landed::Adopted);
+    assert!(matches!(landed, Landed::Adopted(_)), "{landed:?}");
     assert_eq!(*seen.lock().unwrap(), [progress(640, 0, 640)]);
     assert_eq!(
         *notes.lock().unwrap(),
@@ -440,7 +440,7 @@ async fn a_file_of_the_plans_bytes_is_adopted_without_asking_the_guard() {
         .await
         .expect("the file is kept");
 
-    assert_eq!(landed, Landed::Adopted);
+    assert!(matches!(landed, Landed::Adopted(_)), "{landed:?}");
     assert!(asked.lock().unwrap().is_empty(), "the guard is never asked");
 }
 
@@ -466,7 +466,7 @@ async fn an_adopted_file_leaves_no_part_behind() {
         .await
         .expect("the file is kept");
 
-    assert_eq!(landed, Landed::Adopted);
+    assert!(matches!(landed, Landed::Adopted(_)), "{landed:?}");
     assert_eq!(left(dir.path()), ["model.gguf", mine[1], mine[0]]);
 }
 

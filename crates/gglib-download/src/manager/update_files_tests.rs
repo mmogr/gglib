@@ -4,7 +4,8 @@
 use std::path::PathBuf;
 
 use gglib_core::domain::{
-    ComponentRole, ImageFamily, ModelComponent, ModelFileRole, ModelRecords, NewModel, NewModelFile,
+    ComponentRole, ImageFamily, LibraryModel, ModelComponent, ModelFileRole, ModelRecords,
+    NewModel, NewModelFile, recorded_files,
 };
 use gglib_core::paths::canonical_model_path;
 use gglib_core::ports::huggingface::fake_hub::sha256_hex;
@@ -17,6 +18,10 @@ const FIRST: &str = "zeta-00001-of-00002.gguf";
 const SECOND: &str = "zeta-00002-of-00002.gguf";
 const PROJECTOR: &str = "mmproj-F16.gguf";
 const LABEL: &str = "zeta";
+/// The label of a repository of one file named so.
+const LABEL_OLD: &str = "Zeta-old";
+/// What an update that had nothing to do says.
+const NOTHING: &str = "Nothing to download: every file is as it should be";
 
 /// The repository as the model was downloaded from it.
 const V1: [(&str, &str); 3] = [
@@ -78,7 +83,7 @@ async fn a_model_that_is_up_to_date_and_whole_fetches_nothing() {
 
     let said = completed(machine.upgrade(1).await);
 
-    assert_eq!(said, "Every file already matches Hugging Face");
+    assert_eq!(said, NOTHING);
     assert_eq!(machine.fetched(), Vec::<String>::new());
     holds(&disk, &V1);
     assert_eq!(disk.records(1), records);
@@ -198,7 +203,7 @@ async fn a_file_another_model_uses_stays_until_none_does() {
     let second = completed(machine.upgrade(2).await);
     assert_eq!(
         second,
-        "Every file already matches Hugging Face; 1 old file removed"
+        "Nothing to download: every file is as it should be; 1 old file removed"
     );
     assert_eq!(disk.read(PROJECTOR), None);
 }
@@ -262,6 +267,149 @@ async fn a_served_file_that_would_only_be_deleted_stops_the_update() {
     );
     holds(&disk, &[("zeta.gguf", "weights whole")]);
     assert_eq!(disk.records(1), records);
+}
+
+/// The same update is refused before a byte of it is fetched.
+#[tokio::test]
+async fn an_update_that_would_delete_a_served_file_is_refused_before_it_fetches() {
+    let disk = downloaded(&[("zeta.gguf", "weights whole")], LABEL).await;
+    let machine = Machine::new(&disk, &V1[..2]).await;
+    let served = canonical_model_path(&disk.path("zeta.gguf")).unwrap();
+    machine.serving("Zeta", served);
+
+    let said = failed(machine.upgrade(1).await);
+
+    assert!(
+        said.starts_with("zeta.gguf is used by model 'Zeta'"),
+        "{said}"
+    );
+    assert_eq!(machine.fetched(), Vec::<String>::new());
+    assert_eq!(disk.files().len(), 1, "{:?}", disk.files());
+}
+
+/// The old file is one of the new ones under another name: a hard link
+/// stands for the old spelling on a disk that ignores case. It is not
+/// deleted, and being served does not stop the update.
+#[tokio::test]
+async fn an_old_file_that_is_a_new_one_is_neither_deleted_nor_asked_about() {
+    let disk = downloaded(&[("Zeta-old.gguf", "weights")], LABEL_OLD).await;
+    let old = disk.path("Zeta-old.gguf");
+    std::fs::hard_link(&old, disk.path("zeta-new.gguf")).unwrap();
+    disk.edit(1, |model| model.variant_label = Some("zeta-new".to_owned()))
+        .await;
+    let machine = Machine::new(&disk, &[("zeta-new.gguf", "weights")]).await;
+    machine.serving("Zeta", canonical_model_path(&old).unwrap());
+
+    let said = completed(machine.upgrade(1).await);
+
+    assert_eq!(said, NOTHING);
+    holds(
+        &disk,
+        &[("Zeta-old.gguf", "weights"), ("zeta-new.gguf", "weights")],
+    );
+}
+
+/// Whether this disk takes two spellings of a name for one file.
+fn ignores_case(disk: &Disk) -> bool {
+    disk.write("Case", "");
+    let ignores = disk.path("cASE").exists();
+    std::fs::remove_file(disk.path("Case")).unwrap();
+    ignores
+}
+
+/// The uploader renamed the file, or its folder, by case alone, with other
+/// bytes or the same. The model keeps its file, its records lead to it, and
+/// the next update fetches nothing. On a disk that ignores case the old
+/// spelling is the new file; on any other it is a file of its own, and goes.
+#[tokio::test]
+async fn a_rename_by_case_alone_keeps_the_model_and_its_records() {
+    for (old, new) in [
+        ("Zeta-Q8_0.gguf", "zeta-Q8_0.gguf"),
+        ("Q8_0/zeta.gguf", "q8_0/zeta.gguf"),
+    ] {
+        for bytes in ["weights old", "weights new!"] {
+            let label = old.trim_end_matches(".gguf").trim_start_matches("Q8_0/");
+            let disk = downloaded(&[(old, "weights old"), V1[2]], label).await;
+            let one_file = ignores_case(&disk);
+            let machine = Machine::new(&disk, &[(new, bytes), V1[2]]).await;
+
+            completed(machine.upgrade(1).await);
+
+            holds(&disk, &[(new, bytes), V1[2]]);
+            assert_eq!(disk.files().len(), 2, "{:?}", disk.files());
+            let held = LibraryModel {
+                model: disk.model(1),
+                records: disk.library.records(),
+            };
+            for path in recorded_files(&held.model, &held.records) {
+                assert!(path.is_file(), "{} ({one_file})", path.display());
+            }
+            assert!(held.own_folder().is_some());
+            machine.fetched();
+            assert_eq!(completed(machine.upgrade(1).await), NOTHING);
+            assert_eq!(machine.fetched(), Vec::<String>::new());
+        }
+    }
+}
+
+/// A process killed in the middle of a swap left the old copy of a file,
+/// and the repository has no such file by the next update: the file and its
+/// copy both go.
+#[tokio::test]
+async fn the_copy_of_an_old_file_goes_with_it() {
+    let disk = downloaded(&[("zeta.gguf", "weights v1")], LABEL).await;
+    disk.write("zeta.gguf", "weights v2");
+    disk.write("zeta.gguf.replaced", "weights v1");
+    let machine = Machine::new(&disk, &V1[..2]).await;
+
+    completed(machine.upgrade(1).await);
+
+    holds(&disk, &V1[..2]);
+    assert_eq!(disk.files().len(), 2, "{:?}", disk.files());
+}
+
+/// The library cannot be read once the model is registered: what uses the
+/// old file is not known, so it stays, and the message says so.
+#[tokio::test]
+async fn nothing_is_deleted_when_the_library_cannot_be_read() {
+    let disk = downloaded(&[("zeta.gguf", "weights whole")], LABEL).await;
+    let machine = Machine::new(&disk, &V1[..2]).await;
+    disk.library.refuse_reads_after_a_write(true);
+
+    let said = completed(machine.upgrade(1).await);
+
+    assert!(said.contains("Its old files were not deleted: "), "{said}");
+    holds(&disk, &[("zeta.gguf", "weights whole"), V1[0], V1[1]]);
+}
+
+/// The first shard matched, and is gone by the time the second is in: the
+/// download fails with nothing replaced and the second kept for the next.
+#[tokio::test]
+async fn a_file_that_goes_while_the_rest_is_fetched_stops_the_swap() {
+    for left in [None, Some("another")] {
+        let disk = downloaded(&V1[..2], LABEL).await;
+        let records = disk.records(1);
+        let machine = Machine::new(&disk, &[V1[0], V2[1]]).await;
+        let id = machine.manager.queue_upgrade_download(1).await.unwrap();
+        let first = machine.fetch_next().await;
+        machine.finish(first).await;
+        match left {
+            Some(bytes) => disk.write(FIRST, bytes),
+            None => std::fs::remove_file(disk.path(FIRST)).unwrap(),
+        }
+        let second = machine.fetch_next().await;
+        machine.finish(second).await;
+
+        let said = failed(machine.ended(&id).await);
+
+        let gone = format!("{FIRST} was changed or removed while the download ran");
+        assert!(said.ends_with(&gone), "{said}");
+        assert_eq!(disk.read(SECOND).as_deref(), Some(V1[1].1));
+        assert_eq!(disk.records(1), records);
+        machine.fetched();
+        completed(machine.upgrade(1).await);
+        assert_eq!(machine.fetched(), [of_repo(FIRST)]);
+    }
 }
 
 /// The models directory was changed after the model was downloaded: its
@@ -338,12 +486,96 @@ async fn nothing_is_replaced_or_deleted_beside_a_file_the_owner_chose() {
     }
 }
 
+/// `disk` with model 1 pointed at its first shard in a folder of its
+/// owner's, which holds `files`.
+async fn moved(disk: &Disk, files: &[(&str, &str)]) -> tempfile::TempDir {
+    let theirs = tempfile::tempdir().unwrap();
+    for (name, bytes) in files {
+        std::fs::write(theirs.path().join(name), bytes).unwrap();
+        let _ = std::fs::remove_file(disk.path(name));
+    }
+    let file = canonical_model_path(&theirs.path().join(FIRST)).unwrap();
+    disk.edit(1, |model| model.file_path = file).await;
+    theirs
+}
+
+/// The owner moved the weights and pointed the model at them. They are what
+/// the repository holds, so the model stays there and nothing is fetched,
+/// and the projector it left behind is still its own.
+#[tokio::test]
+async fn a_healthy_model_its_owner_moved_stays_where_it_is() {
+    let disk = downloaded(&V1, LABEL).await;
+    let theirs = moved(&disk, &V1[..2]).await;
+    let aside = format!("{FIRST}.replaced");
+    std::fs::write(theirs.path().join(&aside), "theirs").unwrap();
+    let (file, linked) = (disk.model(1).file_path, disk.model(1).projector_path);
+    let machine = Machine::new(&disk, &V1).await;
+
+    let said = completed(machine.upgrade(1).await);
+
+    assert_eq!(said, NOTHING);
+    assert_eq!(machine.fetched(), Vec::<String>::new());
+    let model = disk.model(1);
+    assert_eq!((&model.file_path, &model.projector_path), (&file, &linked));
+    let records = disk.library.records();
+    for (path, record) in recorded_files(&model, &records).iter().zip(&records) {
+        let bytes = std::fs::read(path).unwrap();
+        assert_eq!(sha256_hex(&bytes), record.sha256, "{}", path.display());
+    }
+    let copy = std::fs::read_to_string(theirs.path().join(aside)).unwrap();
+    assert_eq!(copy, "theirs", "nothing in their folder is deleted");
+}
+
+/// One shard of a moved model is missing, or not what the repository holds:
+/// the whole model goes to the models directory, and the message says where
+/// the old file is.
+#[tokio::test]
+async fn a_moved_model_that_is_not_whole_goes_to_the_models_directory() {
+    for there in [vec![V1[0]], vec![V1[0], (SECOND, "weights X")]] {
+        let disk = downloaded(&V1[..2], LABEL).await;
+        let theirs = moved(&disk, &there).await;
+        let _ = std::fs::remove_file(disk.path(SECOND));
+        let file = disk.model(1).file_path;
+        let machine = Machine::new(&disk, &V1[..2]).await;
+
+        let said = completed(machine.upgrade(1).await);
+
+        let left = format!(
+            "2 files downloaded. Its old file was left at {}",
+            file.display()
+        );
+        assert_eq!(said, left);
+        holds(&disk, &V1[..2]);
+        for (name, bytes) in there {
+            let held = std::fs::read_to_string(theirs.path().join(name)).unwrap();
+            assert_eq!(held, bytes);
+        }
+        let first = canonical_model_path(&disk.path(FIRST)).unwrap();
+        assert_eq!(disk.model(1).file_path, first);
+    }
+}
+
 // ── Room ─────────────────────────────────────────────────────────────────
 
+/// The second shard is damaged and as long as it should be, so it counts
+/// only as its turn comes: then it is what is still to come, and the first,
+/// which matched, is not.
+#[tokio::test]
+async fn the_room_is_counted_from_the_file_at_hand() {
+    let now = [V1[0], V2[1]];
+    let disk = downloaded(&now, LABEL).await;
+    disk.write(SECOND, "weights 2 bad");
+    let machine = with_free(&disk, &now, Some(12)).await;
+
+    let said = failed(machine.upgrade(1).await);
+
+    assert!(said.contains("13 B are still to be downloaded"), "{said}");
+}
+
 /// `disk` with `free` bytes free, as the manager is told it.
-async fn with_free(disk: &Disk, free: Option<u64>) -> Machine {
+async fn with_free(disk: &Disk, files: &[(&str, &str)], free: Option<u64>) -> Machine {
     let parser = Arc::new(FirstBytesParser);
-    Machine::with(disk, &[(REPO, &V2)], parser, |config| {
+    Machine::with(disk, &[(REPO, files)], parser, |config| {
         DownloadManagerConfig {
             free_bytes: Some(FreeBytes::new(move |_| free)),
             ..config
@@ -358,7 +590,7 @@ async fn with_free(disk: &Disk, free: Option<u64>) -> Machine {
 #[tokio::test]
 async fn an_update_the_disk_has_no_room_for_fetches_nothing() {
     let disk = downloaded(&V1, LABEL).await;
-    let machine = with_free(&disk, Some(25)).await;
+    let machine = with_free(&disk, &V2, Some(25)).await;
 
     let said = failed(machine.upgrade(1).await);
 
@@ -370,7 +602,7 @@ async fn an_update_the_disk_has_no_room_for_fetches_nothing() {
     holds(&disk, &V1);
 
     for enough in [Some(26), None] {
-        let machine = with_free(&disk, enough).await;
+        let machine = with_free(&disk, &V2, enough).await;
         completed(machine.upgrade(1).await);
         disk.write(FIRST, "weights");
         disk.write(SECOND, "weights");
@@ -384,7 +616,8 @@ const VAE: &str = "ae.safetensors";
 
 /// A Flux.1 model in the library: its weights, and a VAE in its own
 /// repository's folder, which holds `on_disk` and is recorded as `old vae`.
-/// Answers the VAE's path on disk.
+/// The text encoders are linked by hand to files of its owner's. Answers the
+/// VAE's path on disk.
 async fn flux(disk: &Disk, on_disk: &str) -> PathBuf {
     disk.write("flux-Q8_0.gguf", "weights old");
     let folder = disk.models.path().join("unsloth_FLUX.1-schnell");
@@ -401,10 +634,12 @@ async fn flux(disk: &Disk, on_disk: &str) -> PathBuf {
     model.hf_repo_id = Some(REPO.to_owned());
     model.variant_label = Some("flux-Q8_0".to_owned());
     model.image_family = Some(ImageFamily::Flux1);
-    model.components = vec![ModelComponent {
-        role,
-        path: vae.clone(),
-    }];
+    let link = |role, path: PathBuf| ModelComponent { role, path };
+    model.components = vec![
+        link(role, vae.clone()),
+        link(ComponentRole::ClipL, disk.path("my-clip")),
+        link(ComponentRole::T5xxl, disk.path("my-t5")),
+    ];
     let record = |index, path: &str, role, bytes: &str| NewModelFile {
         file_index: index,
         file_path: path.to_owned(),
@@ -441,8 +676,8 @@ async fn flux_machine(disk: &Disk) -> Machine {
 }
 
 /// The VAE on disk is as it was recorded, and its repository has a newer
-/// one: it is kept, and recorded as it was. The components the model has no
-/// record of are not asked about.
+/// one: it is kept, and recorded as it was. The components linked by hand are
+/// not asked about.
 #[tokio::test]
 async fn a_component_as_it_was_recorded_is_kept_though_the_hub_has_a_newer_one() {
     let disk = Disk::new();
@@ -475,4 +710,39 @@ async fn a_damaged_component_is_fetched_from_its_own_repository() {
     assert_eq!(std::fs::read_to_string(&vae).unwrap(), "a newer vae");
     assert_eq!(disk.records(1)[1].1, sha256_hex(b"a newer vae"));
     assert_eq!(disk.model(1).components[0].path, vae);
+}
+
+/// The model has no file in one role: the update brings the recipe's, as a
+/// first download does. Its VAE was relinked by hand to another file, so the
+/// one the record names is no file of the model's,
+/// and nothing is fetched for that role.
+#[tokio::test]
+async fn an_update_completes_an_image_model_and_leaves_what_was_linked_by_hand() {
+    const CLIP_REPO: &str = "comfyanonymous/flux_text_encoders";
+    const CLIP: &str = "clip_l.safetensors";
+    let disk = Disk::new();
+    let vae = flux(&disk, "bad vae").await;
+    disk.write("my-vae", "vae mine");
+    let mine = canonical_model_path(&disk.path("my-vae")).unwrap();
+    disk.edit(1, |model| {
+        model
+            .components
+            .retain(|link| link.role != ComponentRole::ClipL);
+        model.components[0].path = mine.clone();
+    })
+    .await;
+    let repos: [(&str, &[(&str, &str)]); 3] = [
+        (REPO, &[("flux-Q8_0.gguf", "weights old")]),
+        (VAE_REPO, &[(VAE, "a newer vae")]),
+        (CLIP_REPO, &[(CLIP, "clip")]),
+    ];
+    let machine = Machine::with(&disk, &repos, Arc::new(FirstBytesParser), |config| config).await;
+
+    completed(machine.upgrade(1).await);
+
+    assert_eq!(machine.fetched(), [format!("{CLIP_REPO}/{CLIP}")]);
+    let clip = disk.models.path().join("comfyanonymous_flux_text_encoders");
+    assert_eq!(std::fs::read_to_string(clip.join(CLIP)).unwrap(), "clip");
+    assert_eq!(std::fs::read_to_string(&vae).unwrap(), "bad vae");
+    assert_eq!(disk.model(1).components[0].path, mine);
 }

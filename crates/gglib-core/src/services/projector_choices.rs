@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use super::ModelVerificationService;
-use crate::domain::{Model, ModelFile, ModelFileRole, ModelFolder};
+use crate::domain::{Model, ModelFile, ModelFileRole, recorded_files};
 use crate::paths::canonical_model_path;
 use crate::ports::{GgufParserPort, RepositoryError};
 
@@ -41,8 +41,8 @@ impl ModelVerificationService {
 /// because one projector serves every build of its base model. And each of
 /// `files`, the model's own rows, recorded as its projector, is offered
 /// under its canonical path, the form a link is stored in, when its header,
-/// read with `gguf_parser`, says so too; a row's name is read in the
-/// model's [`ModelFolder`]. A file whose header cannot be read, one not on
+/// read with `gguf_parser`, says so too; a row's name a row's file is where
+/// [`recorded_files`] has it. A file whose header cannot be read, one not on
 /// disk among them, is not offered, since linking it would be refused.
 #[must_use]
 pub fn projector_choices(
@@ -51,11 +51,11 @@ pub fn projector_choices(
     library: &[Model],
     gguf_parser: &dyn GgufParserPort,
 ) -> Vec<PathBuf> {
-    let folder = ModelFolder::of(&model.file_path, files);
-    let own = files
-        .iter()
-        .filter(|file| file.role == ModelFileRole::Projector)
-        .map(|file| folder.file(&file.file_path))
+    let own = recorded_files(model, files)
+        .into_iter()
+        .zip(files)
+        .filter(|(_, file)| file.role == ModelFileRole::Projector)
+        .map(|(path, _)| path)
         .filter(|path| {
             gguf_parser
                 .parse(path)

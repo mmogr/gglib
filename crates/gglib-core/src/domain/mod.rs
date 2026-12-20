@@ -72,6 +72,7 @@ pub use model::{Model, ModelComponent, NewModel};
 pub use model_detail::{ComponentLinkDto, ModelDetailDto, ModelLookup};
 pub use model_file::{
     LibraryModel, ModelFile, ModelFileRole, ModelFolder, ModelRecords, NewModelFile, SameFile,
+    recorded_files,
 };
 
 // Re-export query types at the domain level for convenience

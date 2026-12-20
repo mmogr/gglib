@@ -46,7 +46,10 @@ async fn a_model_whose_label_changed_is_one_model_still() {
             machine.upgrade(1).await
         };
 
-        assert_eq!(completed(ended), "Every file already matches Hugging Face");
+        assert_eq!(
+            completed(ended),
+            "Nothing to download: every file is as it should be"
+        );
         assert_eq!(machine.fetched(), Vec::<String>::new());
         still_the_one(&disk, "Q8_0");
     }

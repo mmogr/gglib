@@ -19,7 +19,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use super::model_verification_health::damaged_line;
-use crate::domain::{ModelFile, ModelFileRole, ModelFolder};
+use crate::domain::{ModelFile, ModelFileRole, recorded_files};
 use crate::ports::{HfClientPort, ModelFilesRepositoryPort, ModelRepository, RepositoryError};
 
 // ============================================================================
@@ -311,8 +311,7 @@ impl ModelVerificationService {
             return Err("No model files found for verification".to_string());
         }
 
-        // The folder the download wrote the files in, where each row is read.
-        let folder = ModelFolder::of(&model.file_path, &model_files);
+        let paths = recorded_files(&model, &model_files);
         let kinds = VerifiedFileKind::of_rows(&model_files);
 
         let total_shards = model_files.len();
@@ -329,7 +328,8 @@ impl ModelVerificationService {
             let _verifying = verifying;
             let mut shard_reports = Vec::new();
 
-            for (index, (file, kind)) in model_files.iter().zip(kinds).enumerate() {
+            let files = model_files.iter().zip(&paths).zip(kinds);
+            for (index, ((file, path), kind)) in files.enumerate() {
                 let place = FilePlace {
                     index,
                     total: total_shards,
@@ -340,8 +340,7 @@ impl ModelVerificationService {
                     .send(place.progress(model_id, ShardProgress::Starting))
                     .await;
 
-                let resolved_path = folder.file(&file.file_path);
-                let health = Self::verify_shard(file, &resolved_path, model_id, place, &tx).await;
+                let health = Self::verify_shard(file, path, model_id, place, &tx).await;
 
                 shard_reports.push(ShardHealthReport {
                     index,
