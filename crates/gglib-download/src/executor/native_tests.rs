@@ -17,7 +17,7 @@ use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
 use super::*;
-use crate::executor::RawProgress;
+use crate::executor::progress::RawProgress;
 use reqwest::header::ETAG;
 
 // ============================================================================

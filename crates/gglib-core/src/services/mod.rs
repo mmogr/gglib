@@ -53,11 +53,10 @@ pub use model_update_check::{
     FileChange, FileChangeKind, UpdateCheck, UpdateCheckError, update_check, update_line,
 };
 pub use model_verification::{
-    Damage, ModelVerificationService, OverallHealth, ShardHealth, ShardHealthReport, ShardProgress,
+    ModelVerificationService, OverallHealth, ShardHealth, ShardHealthReport, ShardProgress,
     VerificationProgress, VerificationReport, VerifiedFileKind,
 };
 pub use model_verification_health::damaged_line;
-pub use model_verification_remote::{RepairStarted, missing_after_repair};
 pub use projector_choices::projector_choices;
 pub use secrets::SecretsService;
 pub use settings_cache::{DEFAULT_TTL as SETTINGS_CACHE_TTL, SettingsCache};

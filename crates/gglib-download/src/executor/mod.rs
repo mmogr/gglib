@@ -25,7 +25,7 @@ use sha2::Digest;
 use native::{NativeError, existing_len};
 
 pub(crate) use progress::{FileCounter, known_size};
-pub use progress::{FileProgress, NoticeCallback, ProgressCallback, RawCallback, RawProgress};
+pub(crate) use progress::{FileProgress, NoticeCallback, ProgressCallback};
 
 /// Shared HTTP client. `reqwest::Client` owns a connection pool, so building one
 /// per file would throw away connection reuse across a sharded model.

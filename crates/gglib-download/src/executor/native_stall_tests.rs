@@ -15,7 +15,7 @@ use tokio::io::AsyncWriteExt as _;
 
 use super::tests::{Fixture, Reply, TestServer, body_of, sha256_of};
 use super::*;
-use crate::executor::RawProgress;
+use crate::executor::progress::RawProgress;
 use crate::executor::to_download_error;
 
 /// The quiet time the tests run with.

@@ -25,8 +25,8 @@ impl ModelService {
     /// names are the role's for the family, and stored under its canonical
     /// path, so two spellings of one file are one link. Linking replaces the
     /// role's link, if it had one; the update that unlinks or replaces a link
-    /// drops the `model_files` row a download recorded for the old file, so a
-    /// repair never takes that shared file for one of the model's own.
+    /// drops the `model_files` row a download recorded for the old file, so
+    /// that shared file is never taken for one of the model's own.
     ///
     /// # Errors
     ///

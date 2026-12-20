@@ -1,8 +1,8 @@
 //! The files one download of a model fetches.
 //!
-//! [`download_group`] is asked by everything that needs that answer: the
-//! resolver that queues a download, and a repair. [`largest_projector`] is
-//! the projector half of it, for a listing whose variants' roles are read.
+//! [`download_group`] is the whole of it, for a first download.
+//! [`repository_projector`] is the projector half, which an update asks when
+//! the model has none, and [`largest_projector`] the rule it goes by, for a listing whose variants' roles are read.
 
 use super::client::HfClientPort;
 use super::error::HfPortResult;

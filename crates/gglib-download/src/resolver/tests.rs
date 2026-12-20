@@ -198,15 +198,6 @@ async fn a_repository_of_only_projectors_offers_no_model() {
     );
 }
 
-#[tokio::test]
-async fn a_quantization_the_repository_lacks_fails_to_resolve() {
-    let refused = resolver(&[("zeta.Q8_0.gguf", 1_000)])
-        .resolve(REPO, "Q4_K_M")
-        .await;
-
-    assert!(matches!(refused, Err(DownloadError::NotFound { .. })));
-}
-
 // ── An image model's companions ──────────────────────────────────────────
 
 const FLUX_REPO: &str = "leejet/FLUX.1-schnell-gguf";
@@ -483,28 +474,6 @@ async fn a_chat_models_download_has_no_family_and_no_companion() {
         .map(|(repo, path, revision, _)| (repo.clone(), path.clone(), revision.clone()))
         .collect();
     assert_eq!(asked, [first.clone(), first]);
-}
-
-/// A resolver of the repository's own files, as an upgrade and an
-/// update use, brings the projector and no image companion.
-#[tokio::test]
-async fn an_own_files_resolver_brings_the_projector_and_no_companion() {
-    let hub = Arc::new(image_hub(
-        FLUX_REPO,
-        ImageFamily::Flux1,
-        &[("flux1-schnell-q8_0.gguf", 1_000), ("mmproj-F16.gguf", 30)],
-        10,
-    ));
-    let resolver =
-        HfQuantizationResolver::new(Arc::clone(&hub) as _, Arc::new(ImageHeadParser)).own_files();
-
-    let resolution = resolver.resolve(FLUX_REPO, "Q8_0").await.unwrap();
-
-    assert_eq!(
-        paths(&resolution),
-        ["flux1-schnell-q8_0.gguf", "mmproj-F16.gguf"]
-    );
-    assert_eq!(resolution.components().count(), 0);
 }
 
 // ── The quantizations on offer ───────────────────────────────────────────

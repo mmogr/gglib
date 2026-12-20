@@ -9,7 +9,7 @@ use gglib_core::download::{DownloadError, GgufFileRole};
 use gglib_core::paths::repository_dir;
 use gglib_core::ports::huggingface::{
     Companion, DownloadGroup, LabelMismatch, companions_among, download_group, image_companions,
-    label_refusal, match_variant, no_sha256_refusal, repository_projector, variant_role,
+    match_variant, no_sha256_refusal, repository_projector, variant_role,
 };
 use gglib_core::ports::{
     GgufParserPort, HfClientPort, HfFileInfo, HfQuantInfo, Listing, QuantizationResolver,
@@ -23,8 +23,6 @@ pub(crate) struct HfQuantizationResolver {
     /// Reads the heads of the repository's files, to know its projector and
     /// an image model.
     head_reader: Arc<dyn GgufParserPort>,
-    /// Whether an image model's companions are brought.
-    companions: bool,
 }
 
 impl HfQuantizationResolver {
@@ -34,16 +32,6 @@ impl HfQuantizationResolver {
         Self {
             hf_client,
             head_reader: parser,
-            companions: true,
-        }
-    }
-
-    /// This resolver, resolving the repository's own files alone: the
-    /// weights and the projector, without an image model's companions.
-    pub(crate) fn own_files(&self) -> Self {
-        Self {
-            companions: false,
-            ..self.clone()
         }
     }
 }
@@ -161,18 +149,14 @@ impl HfQuantizationResolver {
         // An image model's family, from the head of its first weights file,
         // and the companions its recipe draws with, each from its own
         // repository. Anything else has none.
-        let image = if self.companions {
-            image_companions(
-                self.hf_client.as_ref(),
-                self.head_reader.as_ref(),
-                snapshot.model_id(),
-                &snapshot.commit,
-                &first.path,
-            )
-            .await?
-        } else {
-            None
-        };
+        let image = image_companions(
+            self.hf_client.as_ref(),
+            self.head_reader.as_ref(),
+            snapshot.model_id(),
+            &snapshot.commit,
+            &first.path,
+        )
+        .await?;
         let companions = image.map_or_else(Vec::new, |(_, companions)| companions);
         let companions = companions
             .into_iter()
@@ -323,24 +307,6 @@ fn resolution(
 
 #[async_trait]
 impl QuantizationResolver for HfQuantizationResolver {
-    /// The variant is the one `label` names as a request for a download
-    /// does ([`requested_variant`]): where several labels hold it, the one
-    /// model among them. The resolution carries its label as the
-    /// repository's variants give it, and its files as
-    /// [`HfQuantizationResolver::resolve_new`] does. The repository is asked
-    /// for once.
-    async fn resolve(&self, repo_id: &str, label: &str) -> Result<Resolution, DownloadError> {
-        let snapshot = self.snapshot(repo_id).await?;
-        let variants = snapshot.variants();
-        let labels: Vec<&str> = variants.iter().map(|v| v.label.as_str()).collect();
-        let variant = requested_variant(self, repo_id, &snapshot.commit, &variants, label)
-            .await?
-            .map_err(|mismatch| {
-                DownloadError::not_found(label_refusal(repo_id, label, &labels, &mismatch))
-            })?;
-        self.resolve_new(&snapshot, variant).await
-    }
-
     async fn list_available(&self, repo_id: &str) -> Result<Listing, DownloadError> {
         let snapshot = self.snapshot(repo_id).await?;
         Ok(Listing {
@@ -364,6 +330,23 @@ impl QuantizationResolver for HfQuantizationResolver {
             variant,
         )
         .await?)
+    }
+}
+
+#[cfg(test)]
+impl HfQuantizationResolver {
+    /// A first download of the variant `label` names.
+    pub(crate) async fn resolve(
+        &self,
+        repo_id: &str,
+        label: &str,
+    ) -> Result<Resolution, DownloadError> {
+        let snapshot = self.snapshot(repo_id).await?;
+        let variants = snapshot.variants();
+        let variant = requested_variant(self, repo_id, &snapshot.commit, &variants, label)
+            .await?
+            .map_err(|mismatch| DownloadError::not_found(format!("{mismatch:?}")))?;
+        self.resolve_new(&snapshot, variant).await
     }
 }
 

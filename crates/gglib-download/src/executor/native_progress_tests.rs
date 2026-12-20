@@ -3,9 +3,9 @@
 
 use std::sync::{Arc, Mutex};
 
-use super::RawProgress;
 use super::native::tests::{Fixture, Reply, TestServer, body_of, sha256_of};
 use super::native::{NativeDownload, STALL_AFTER, build_client, download_file};
+use super::progress::RawProgress;
 use super::ranges::RangePlan;
 
 /// Download `body` from a server answering `reply`, onto `on_disk` bytes of

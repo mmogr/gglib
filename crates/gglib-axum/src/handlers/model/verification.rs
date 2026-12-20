@@ -2,27 +2,19 @@
 
 use axum::Json;
 use axum::extract::{Path, State};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::error::HttpError;
 use crate::state::AppState;
 use gglib_core::Model;
 use gglib_core::ports::AppEventEmitter;
-use gglib_core::services::{RepairStarted, UpdateCheck, VerificationReport};
+use gglib_core::services::{UpdateCheck, VerificationReport};
 
 /// Response from verify endpoint.
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub(crate) struct VerifyResponse {
     pub report: VerificationReport,
-}
-
-/// Request body for repair endpoint.
-#[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
-pub(crate) struct RepairRequest {
-    /// Optional list of shard indices to repair. If None, repairs all corrupt shards.
-    pub shards: Option<Vec<usize>>,
 }
 
 /// The model a verification route is asked about, whose name its logs and
@@ -155,47 +147,6 @@ pub(crate) async fn check_updates(
         "Update check complete",
     );
     Ok(Json(check))
-}
-
-/// Repair model by re-downloading corrupt shards.
-///
-/// POST /api/models/{id}/repair
-///
-/// Answers once the unhealthy files are deleted and their download is queued
-/// and started: the download's ID, and the files it is to bring back. A
-/// client follows the download in the queue, as it does one it queued.
-pub(crate) async fn repair(
-    State(state): State<AppState>,
-    Path(id): Path<i64>,
-    Json(req): Json<RepairRequest>,
-) -> Result<Json<RepairStarted>, HttpError> {
-    let model = model_named(&state, id).await?;
-
-    tracing::info!(
-        target: "gglib.verification",
-        model_id = id,
-        model_name = %model.name,
-        shards = ?req.shards,
-        "Starting model repair",
-    );
-
-    // Repair model
-    let started = state
-        .core
-        .verification()
-        .repair_model(id, req.shards)
-        .await
-        .map_err(|e| HttpError::Internal(format!("Failed to repair model: {e}")))?;
-
-    tracing::info!(
-        target: "gglib.verification",
-        model_id = id,
-        download = %started.id,
-        files = started.files.len(),
-        "Repair initiated successfully",
-    );
-
-    Ok(Json(started))
 }
 
 #[cfg(test)]

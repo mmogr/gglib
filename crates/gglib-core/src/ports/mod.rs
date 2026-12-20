@@ -146,7 +146,7 @@ pub use usage_sink::UsageSink;
 ///
 /// // In gglib-bootstrap:
 /// let repos = gglib_db::CoreFactory::build_repos(pool);
-/// let core = AppCore::new(repos, hf_client, downloads, gguf_parser);
+/// let core = AppCore::new(repos, hf_client, downloads);
 /// ```
 #[derive(Clone)]
 pub struct Repos {

@@ -196,23 +196,9 @@ pub struct Listing {
 // Resolver Trait
 // ============================================================================
 
-/// Trait for resolving quantization-specific files from a model repository.
-///
-/// Implementations handle the specifics of querying APIs (`HuggingFace`, etc.)
-/// to find GGUF files matching a requested quantization.
-///
-/// # Usage
-///
-/// ```ignore
-/// let resolver: Arc<dyn QuantizationResolver> = /* ... */;
-/// let resolution = resolver.resolve("unsloth/Llama-3-GGUF", "Q4_K_M").await?;
-/// println!("Found {} files", resolution.file_count());
-/// ```
+/// What a variant is chosen from: a repository's variants, and what each is.
 #[async_trait]
 pub trait QuantizationResolver: Send + Sync {
-    /// Resolve the files of the variant `label` names, as a download group.
-    async fn resolve(&self, repo_id: &str, label: &str) -> Result<Resolution, DownloadError>;
-
     /// The repository's variants, as its listing gives them, no role read,
     /// and the commit it was at.
     async fn list_available(&self, repo_id: &str) -> Result<Listing, DownloadError>;

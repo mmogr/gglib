@@ -4,6 +4,7 @@
 
 use super::error::{HfPortError, HfPortResult};
 use super::types::{HfFileInfo, HfQuantInfo, HfRepoInfo};
+#[cfg(any(test, feature = "test-utils"))]
 use super::variant_match::match_variant;
 use super::variants::{key_and_stem, variants_of};
 
@@ -48,21 +49,6 @@ impl RepoSnapshot {
         )
     }
 
-    /// The files, in shard order, of the variant `label` names as
-    /// [`match_variant`] reads a request: by label, token or file name. For
-    /// text a person typed; the variant of a model in the library is
-    /// [`Self::stored_variant`].
-    ///
-    /// # Errors
-    ///
-    /// [`HfPortError::QuantizationNotFound`] naming this repository when
-    /// `label` names no single variant.
-    pub fn variant_files(&self, label: &str) -> HfPortResult<Vec<HfFileInfo>> {
-        let variants = self.variants();
-        let variant = match_variant(&variants, label).map_err(|_| self.no_variant(label))?;
-        Ok(self.files_of(variant))
-    }
-
     /// The variant a model's weights file is of, found by its path alone:
     /// the variant that holds `weights`, the path of the model's first
     /// weights record, or else the one variant with that path less the shard
@@ -97,8 +83,8 @@ impl RepoSnapshot {
     /// model's stored label, ASCII case ignored.
     ///
     /// A stored label is one the repository gave, so it is compared whole: no
-    /// token or file name is read from it, as [`Self::variant_files`] reads a
-    /// request.
+    /// token or file name is read from it, as
+    /// [`match_variant`](super::match_variant) reads a request.
     ///
     /// # Errors
     ///
@@ -137,6 +123,25 @@ impl RepoSnapshot {
     #[must_use]
     pub fn file(&self, path: &str) -> Option<&HfFileInfo> {
         self.files.iter().find(|file| file.path == path)
+    }
+}
+
+/// For a test that asks for files as a person would.
+#[cfg(any(test, feature = "test-utils"))]
+impl RepoSnapshot {
+    /// The files, in shard order, of the variant `label` names as
+    /// [`match_variant`] reads a request: by label, token or file name. For
+    /// text a person typed; the variant of a model in the library is
+    /// [`Self::stored_variant`].
+    ///
+    /// # Errors
+    ///
+    /// [`HfPortError::QuantizationNotFound`] naming this repository when
+    /// `label` names no single variant.
+    pub fn variant_files(&self, label: &str) -> HfPortResult<Vec<HfFileInfo>> {
+        let variants = self.variants();
+        let variant = match_variant(&variants, label).map_err(|_| self.no_variant(label))?;
+        Ok(self.files_of(variant))
     }
 }
 

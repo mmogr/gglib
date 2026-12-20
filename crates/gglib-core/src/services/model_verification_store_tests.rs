@@ -1,7 +1,6 @@
 //! Tests for a `model_files` store that fails: a read that fails stops the
-//! operation with the store's words, which a verification prints alone and a
-//! repair under their label, and a verification time that cannot be written
-//! costs the report nothing.
+//! operation with the store's words, which a verification prints alone, and a
+//! verification time that cannot be written costs the report nothing.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -80,22 +79,6 @@ async fn a_read_that_fails_another_way_stops_a_verification_under_its_label() {
         failed,
         format!("Failed to get model files: Serialization error: {WHY}")
     );
-}
-
-#[tokio::test]
-async fn an_unreadable_store_stops_a_repair_before_anything_is_deleted() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join(WEIGHTS), "damaged").unwrap();
-    let f = fixture_over(dir.path(), unreadable(), FakeHub::default());
-
-    let failed = f.service.repair_model(1, None).await.unwrap_err();
-
-    assert_eq!(
-        failed,
-        format!("Failed to get model files: Storage error: {WHY}")
-    );
-    assert!(dir.path().join(WEIGHTS).exists(), "nothing is deleted");
-    assert!(f.queued.asked().is_empty(), "nothing is queued");
 }
 
 #[tokio::test]

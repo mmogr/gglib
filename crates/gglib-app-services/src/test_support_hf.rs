@@ -7,7 +7,7 @@ use std::sync::Arc;
 use chrono::Utc;
 use gglib_core::domain::{ModelFileRole, ModelRecords, NewModel, NewModelFile};
 use gglib_core::ports::huggingface::fake_hub::{FakeHub, hub_file};
-use gglib_core::ports::{DownloadManagerPort, FirstBytesParser, HfClientPort};
+use gglib_core::ports::{DownloadManagerPort, HfClientPort};
 use gglib_core::services::AppCore;
 
 /// A Hub holding each of `repos`, each with one `Q4_K_M` variant of
@@ -41,14 +41,13 @@ pub(crate) fn upgrade_hub(sha256: &str) -> FakeHub {
     )
 }
 
-/// A library over `hub`, whose downloads queue on `downloads`, asking the
-/// Hub as `token`, holding one model downloaded from [`UPGRADE_REPO`] at
+/// A library over `hub`, whose downloads queue on `downloads`, holding one
+/// model downloaded from [`UPGRADE_REPO`] at
 /// `Q8_0` and stored at `path`, with the record of its weights at
 /// [`RECORDED`]: the core, and the model's id.
 pub(crate) async fn upgrade_library(
     hub: &Arc<FakeHub>,
     downloads: Arc<dyn DownloadManagerPort>,
-    token: Option<&str>,
     path: &Path,
 ) -> (Arc<AppCore>, i64) {
     gglib_core::paths::isolate_data_root();
@@ -56,8 +55,7 @@ pub(crate) async fn upgrade_library(
     let repos = gglib_db::CoreFactory::build_repos(pool);
     let models = Arc::clone(&repos.models);
     let hub: Arc<dyn HfClientPort> = Arc::clone(hub) as _;
-    let core = AppCore::new(repos, hub, downloads, Arc::new(FirstBytesParser));
-    let core = Arc::new(core.with_hf_token(token.map(str::to_owned)));
+    let core = Arc::new(AppCore::new(repos, hub, downloads));
     let mut model = NewModel::new("zeta".to_owned(), path.to_owned(), Some(8.0), Utc::now());
     model.hf_repo_id = Some(UPGRADE_REPO.to_owned());
     model.variant_label = Some("Q8_0".to_owned());

@@ -193,13 +193,6 @@ async fn dispatch_with(
         } => {
             verification::execute_verify(ctx, &identifier, per_shard).await?;
         }
-        ModelCommand::Repair {
-            identifier,
-            shards,
-            yes,
-        } => {
-            verification::execute_repair(ctx, &identifier, shards, yes).await?;
-        }
         ModelCommand::Download {
             model_id,
             quantization,

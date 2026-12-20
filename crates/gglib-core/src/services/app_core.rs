@@ -3,13 +3,12 @@
 //! This is the composition root for core services. Adapters (CLI, GUI, Web)
 //! receive an `AppCore` instance and use it to access all functionality.
 
-use crate::hub_limit::{HubGate, OnLimit};
-use crate::ports::{DownloadManagerPort, GgufParserPort, HfClientPort, Repos};
+use crate::ports::{DownloadManagerPort, HfClientPort, Repos};
 use std::sync::Arc;
 
 use super::{
-    AttachmentService, ChatHistoryService, ModelRegistrar, ModelService, ModelVerificationService,
-    SecretsService, SettingsService,
+    AttachmentService, ChatHistoryService, ModelService, ModelVerificationService, SecretsService,
+    SettingsService,
 };
 
 /// The core application facade.
@@ -22,7 +21,7 @@ use super::{
 ///
 /// ```ignore
 /// let repos = Repos::new(models, model_files, settings, mcp_servers, chat_history, attachments);
-/// let core = AppCore::new(repos, hf_client, downloads, gguf_parser);
+/// let core = AppCore::new(repos, hf_client, downloads);
 ///
 /// // Access services
 /// let models = core.models().list().await?;
@@ -34,40 +33,30 @@ pub struct AppCore {
     attachments: AttachmentService,
     verification: ModelVerificationService,
     secrets: SecretsService,
-    hf_token: Option<String>,
-    on_hub_limit: OnLimit,
-    hub_gate: Arc<HubGate>,
-    download_connections: usize,
+    downloads: Arc<dyn DownloadManagerPort>,
 }
 
 impl AppCore {
     /// Create a new `AppCore` with the given repositories. Its verification
-    /// service asks `hf_client` for updates, a repair queues its download on
-    /// `downloads`, and what each of a model's files is comes from its header,
-    /// read with `gguf_parser`.
+    /// service asks `hf_client` for updates, and a model's update is queued
+    /// on `downloads`.
     pub fn new(
         repos: Repos,
         hf_client: Arc<dyn HfClientPort>,
         downloads: Arc<dyn DownloadManagerPort>,
-        gguf_parser: Arc<dyn GgufParserPort>,
     ) -> Self {
         Self {
             verification: ModelVerificationService::new(
                 Arc::clone(&repos.models),
                 repos.model_files,
                 hf_client,
-                downloads,
-                gguf_parser,
             ),
             secrets: SecretsService::new(Arc::clone(&repos.settings), repos.mcp_servers),
             settings: SettingsService::new(repos.settings).with_models(Arc::clone(&repos.models)),
             models: ModelService::new(repos.models),
             chat_history: ChatHistoryService::new(repos.chat_history),
             attachments: AttachmentService::new(repos.attachments),
-            hf_token: None,
-            on_hub_limit: OnLimit::Surface,
-            hub_gate: Arc::default(),
-            download_connections: 1,
+            downloads,
         }
     }
 
@@ -101,84 +90,11 @@ impl AppCore {
         &self.secrets
     }
 
-    /// A registrar over this core's library that reads headers with
-    /// `gguf_parser`: what an upgrade records its download with.
-    #[must_use]
-    pub fn registrar(&self, gguf_parser: Arc<dyn GgufParserPort>) -> ModelRegistrar {
-        ModelRegistrar::new(
-            Arc::clone(&self.models.repo),
-            gguf_parser,
-            Arc::clone(&self.verification.model_files_repo),
-        )
-    }
-
-    /// The download queue this core's repairs queue on, which an upgrade
-    /// queues on too.
+    /// The download queue an update of a model in this core's library is
+    /// queued on.
     #[must_use]
     pub fn downloads(&self) -> Arc<dyn DownloadManagerPort> {
-        Arc::clone(&self.verification.downloads)
-    }
-
-    /// This core, holding the token its process asks the Hub with.
-    #[must_use]
-    pub fn with_hf_token(mut self, token: Option<String>) -> Self {
-        self.hf_token = token;
-        self
-    }
-
-    /// The Hub token, for a request to `HuggingFace` that this core's own
-    /// Hub client does not make: an upgrade's check and its download. `None`
-    /// asks as nobody.
-    #[must_use]
-    pub fn hf_token(&self) -> Option<String> {
-        self.hf_token.clone()
-    }
-
-    /// This core, meeting the Hub's rate limit as `on_limit` says in the
-    /// requests its own Hub client does not make.
-    #[must_use]
-    pub fn with_on_hub_limit(mut self, on_limit: OnLimit) -> Self {
-        self.on_hub_limit = on_limit;
-        self
-    }
-
-    /// What the requests [`Self::hf_token`] is for do at the Hub's rate
-    /// limit: what its process's own Hub client does.
-    #[must_use]
-    pub fn on_hub_limit(&self) -> OnLimit {
-        self.on_hub_limit.clone()
-    }
-
-    /// This core, keeping the Hub's rate limit in `gate` in the requests its
-    /// own Hub client does not make: the gate that client keeps, so a limit
-    /// one of them meets closes the allowance for the other.
-    #[must_use]
-    pub fn with_hub_gate(mut self, gate: Arc<HubGate>) -> Self {
-        self.hub_gate = gate;
-        self
-    }
-
-    /// Where the requests [`Self::hf_token`] is for keep the Hub's rate
-    /// limit: its process's one gate, or with none handed over a gate of
-    /// this core's own.
-    #[must_use]
-    pub fn hub_gate(&self) -> Arc<HubGate> {
-        Arc::clone(&self.hub_gate)
-    }
-
-    /// This core, fetching an upgrade's files over `connections` at once,
-    /// as its process's download manager fetches a download's.
-    #[must_use]
-    pub const fn with_download_connections(mut self, connections: usize) -> Self {
-        self.download_connections = connections;
-        self
-    }
-
-    /// How many connections an upgrade's download fetches a file over: one
-    /// unless its process asked for more.
-    #[must_use]
-    pub const fn download_connections(&self) -> usize {
-        self.download_connections
+        Arc::clone(&self.downloads)
     }
 }
 

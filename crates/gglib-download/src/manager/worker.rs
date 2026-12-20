@@ -151,7 +151,7 @@ pub(crate) async fn run_job(
 async fn execute_download(job: &DownloadJob, deps: &WorkerDeps) -> Result<Landed, DownloadError> {
     // Create progress callback that updates watch channel
     let progress_tx = job.progress_tx.clone();
-    let progress_callback: crate::cli_exec::ProgressCallback =
+    let progress_callback: crate::executor::ProgressCallback =
         Arc::new(move |progress: FileProgress| {
             // send_modify avoids clone and is infallible
             progress_tx.send_modify(|state| state.advance(progress));
@@ -193,7 +193,7 @@ pub(super) fn plan_for<'a>(
     job: &'a DownloadJob,
     file: &'a str,
     deps: &'a WorkerDeps,
-    progress: crate::cli_exec::ProgressCallback,
+    progress: crate::executor::ProgressCallback,
     notice: crate::executor::NoticeCallback,
 ) -> DownloadPlan<'a> {
     DownloadPlan {

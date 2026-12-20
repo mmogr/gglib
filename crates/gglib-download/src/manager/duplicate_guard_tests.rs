@@ -118,8 +118,7 @@ async fn repeat_request_while_pending_attaches_instead_of_duplicating() {
     );
 }
 
-/// A repeat request, a repair of a model already being fetched among them,
-/// attaches while the download is pending and while it is active, and
+/// A repeat request attaches while the download is pending and while it is active, and
 /// leaves the download its files carry, which the model is registered from,
 /// as the first request resolved it.
 #[tokio::test]

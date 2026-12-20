@@ -16,7 +16,7 @@ use crate::remote_flag::RemoteFlag;
 ///
 /// Covers the full lifecycle of GGUF models: adding, listing, removing,
 /// updating metadata, downloading from `HuggingFace`, verifying integrity,
-/// and repairing corrupt files.
+/// and bringing files up to date.
 // `Update` carries one optional flag per inference parameter and dwarfs the
 // other variants. That is fine here: exactly one value of this enum ever
 // exists, parsed once at startup and consumed immediately, so the size
@@ -229,18 +229,6 @@ pub enum ModelCommand {
         per_shard: bool,
     },
 
-    /// Repair a corrupt model by re-downloading failed shards
-    Repair {
-        /// Name or ID of the model to repair
-        identifier: String,
-        /// Specific file indices to repair, as verify lists them (comma-separated, e.g., "0,2,5")
-        #[arg(long)]
-        shards: Option<String>,
-        /// Answer yes to the confirmation, so nothing is asked
-        #[arg(short = 'y', long)]
-        yes: bool,
-    },
-
     /// Download a GGUF model from `HuggingFace` Hub.
     ///
     /// Routes through the shared download queue (same path as the GUI), so
@@ -286,7 +274,8 @@ pub enum ModelCommand {
         all: bool,
     },
 
-    /// Upgrade a model to the latest version
+    /// Bring a model's files to what its repository holds now: what changed
+    /// there, and what is damaged or missing here
     Upgrade {
         /// Name or ID of the model to upgrade
         identifier: String,

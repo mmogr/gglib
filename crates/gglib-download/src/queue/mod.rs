@@ -16,7 +16,7 @@ use gglib_core::ports::Resolution;
 #[cfg(test)]
 use gglib_core::ports::ResolvedFile;
 
-pub(crate) use rows::{Reading, Running, running_row};
+pub(crate) use rows::{Reading, Running};
 pub(crate) use shard_group::ShardGroupId;
 pub(crate) use types::{QueuedItem, Upgrade};
 

@@ -7,7 +7,6 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use gglib_app_services::{ModelDeps, ModelOps};
 use gglib_core::domain::{ModelFileRole, ModelRecords, NewModel, NewModelFile};
-use gglib_core::download::DownloadError;
 use gglib_core::ports::huggingface::fake_hub::{FakeHub, hub_file};
 use gglib_core::ports::{
     AskedDownloads, FirstBytesParser, ModelRepository, NoopEmitter, NoopModelRuntime,
@@ -28,9 +27,6 @@ const WEIGHTS: &str = "zeta.Q8_0.gguf";
 const HEALTHY_OID: &str = "9a129038d9a00aed0cf6a7ea059ca50a813449061ab87848cf1a13eafdf33b2c";
 /// What [`WEIGHTS`] is on the Hub now.
 const HUB_OID: &str = "newer";
-/// The id the queue gives a `Q8_0` download of [`REPO`].
-const QUEUED: &str = "owner/zeta-GGUF:Q8_0";
-
 /// A Hub holding [`REPO`], whose `Q8_0` variant is [`WEIGHTS`] under
 /// [`HUB_OID`], beside a `Q4_K_M` one.
 fn hub() -> FakeHub {
@@ -43,38 +39,30 @@ fn hub() -> FakeHub {
     )
 }
 
-/// A daemon whose library is in `dir`, with [`hub`] and `queue` behind its
+/// A daemon whose library is in `dir`, with [`hub`] behind its
 /// verification service and its model operations.
 struct Library {
     state: AppState,
     models: Arc<dyn ModelRepository>,
-    queue: Arc<AskedDownloads>,
     dir: tempfile::TempDir,
 }
 
 async fn library() -> Library {
-    library_over(hub(), AskedDownloads::default()).await
+    library_over(hub()).await
 }
 
-/// [`library`], whose repairs queue on `queue`.
-async fn library_queueing_on(queue: AskedDownloads) -> Library {
-    library_over(hub(), queue).await
-}
-
-/// [`library`] over `hub`, whose repairs queue on `queue`.
-async fn library_over(hub: FakeHub, queue: AskedDownloads) -> Library {
+/// [`library`] over `hub`.
+async fn library_over(hub: FakeHub) -> Library {
     let (dir, state) = state().await;
     let url = format!("sqlite:{}", dir.path().join("gglib.db").display());
     let pool = sqlx::SqlitePool::connect(&url).await.unwrap();
     let repos = gglib_db::CoreFactory::build_repos(pool);
     let models = Arc::clone(&repos.models);
-    let queue = Arc::new(queue);
     let mut state = Arc::into_inner(state).expect("the only holder");
     state.core = Arc::new(AppCore::new(
         repos,
         Arc::new(hub),
-        queue.clone(),
-        Arc::new(FirstBytesParser),
+        Arc::new(AskedDownloads::default()),
     ));
     state.models = Arc::new(ModelOps::new(ModelDeps {
         core: Arc::clone(&state.core),
@@ -85,7 +73,6 @@ async fn library_over(hub: FakeHub, queue: AskedDownloads) -> Library {
     Library {
         state: Arc::new(state),
         models,
-        queue,
         dir,
     }
 }
@@ -133,11 +120,6 @@ impl Library {
     async fn check_updates(&self, id: i64) -> (StatusCode, Value) {
         answer(check_updates(State(self.state.clone()), Path(id)).await).await
     }
-
-    async fn repair(&self, id: i64) -> (StatusCode, Value) {
-        let all = Json(RepairRequest { shards: None });
-        answer(repair(State(self.state.clone()), Path(id), all).await).await
-    }
 }
 
 /// The status and JSON body a handler's result goes out as.
@@ -149,7 +131,7 @@ async fn answer(result: impl IntoResponse) -> (StatusCode, Value) {
 }
 
 #[tokio::test]
-async fn an_unknown_model_is_not_found_by_verify_check_updates_and_repair() {
+async fn an_unknown_model_is_not_found_by_verify_and_check_updates() {
     let library = library().await;
     let not_found = (
         StatusCode::NOT_FOUND,
@@ -158,12 +140,10 @@ async fn an_unknown_model_is_not_found_by_verify_check_updates_and_repair() {
 
     assert_eq!(library.verify(UNKNOWN).await, not_found);
     assert_eq!(library.check_updates(UNKNOWN).await, not_found);
-    assert_eq!(library.repair(UNKNOWN).await, not_found);
-    assert!(library.queue.asked().is_empty());
 }
 
 #[tokio::test]
-async fn a_model_with_no_hugging_face_source_has_nothing_to_verify_check_or_repair() {
+async fn a_model_with_no_hugging_face_source_has_nothing_to_verify_or_check() {
     let library = library().await;
     let id = library.local_model().await;
 
@@ -177,12 +157,6 @@ async fn a_model_with_no_hugging_face_source_has_nothing_to_verify_check_or_repa
     let error = "'local' did not come from HuggingFace, so there is nothing to compare its \
                  files with";
     assert_eq!(body, json!({ "error": error, "status": 409 }));
-
-    let (status, body) = library.repair(id).await;
-    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
-    let error = "Failed to repair model: Model does not have HuggingFace repository information";
-    assert_eq!(body, json!({ "error": error, "status": 500 }));
-    assert!(library.queue.asked().is_empty());
 }
 
 #[tokio::test]
@@ -233,7 +207,7 @@ async fn check_updates_answers_the_file_the_hub_has_changed() {
 /// test prints, with the same line.
 #[tokio::test]
 async fn check_updates_serves_the_shared_fixtures_line() {
-    let library = library_over(fixture::hub(), AskedDownloads::default()).await;
+    let library = library_over(fixture::hub()).await;
     let model = fixture::model(library.dir.path());
     let id = library.store(&model, fixture::new_records()).await;
 
@@ -245,39 +219,4 @@ async fn check_updates_serves_the_shared_fixtures_line() {
         body["changes"],
         json!([{ "path": fixture::CHANGED, "change": "changed" }])
     );
-}
-
-#[tokio::test]
-async fn repair_deletes_a_corrupt_file_and_answers_the_download_it_queued() {
-    let library = library().await;
-    let id = library.downloaded_model("damaged").await;
-
-    let (status, body) = library.repair(id).await;
-
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body, json!({ "id": QUEUED, "files": [WEIGHTS] }));
-    assert!(!library.dir.path().join(WEIGHTS).exists(), "the file goes");
-    assert_eq!(
-        library.queue.asked(),
-        [(REPO.to_owned(), Some("Q8_0".to_owned()))]
-    );
-}
-
-/// The queue refuses once the file is gone. The route fails, and its error
-/// says which file is missing and the command that fetches it.
-#[tokio::test]
-async fn a_repair_whose_download_cannot_be_queued_fails_and_names_the_missing_file() {
-    let full = AskedDownloads::refusing(DownloadError::queue_full(10));
-    let library = library_queueing_on(full).await;
-    let id = library.downloaded_model("damaged").await;
-
-    let (status, body) = library.repair(id).await;
-
-    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
-    let error = "Failed to repair model: The download that fetches them again could not be \
-                 queued: Queue full: maximum 10 downloads allowed. Missing from the model's \
-                 folder: zeta.Q8_0.gguf. Run `gglib model download owner/zeta-GGUF \
-                 --quantization Q8_0` to fetch what is missing.";
-    assert_eq!(body, json!({ "error": error, "status": 500 }));
-    assert!(!library.dir.path().join(WEIGHTS).exists(), "as it says");
 }

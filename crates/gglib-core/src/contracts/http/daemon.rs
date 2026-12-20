@@ -281,15 +281,16 @@ pub const DOWNLOADS_QUEUE_PATH: &str = "/api/models/downloads/queue";
 /// Model list: the library, sorted and filtered as its query parameters ask.
 pub const MODELS_LIST_PATH: &str = "/api/models";
 
-/// Repair one model, interpolating `id` into [`MODELS_LIST_PATH`]: delete its
-/// unhealthy files and queue the download that fetches them again.
+/// Bring one model's files to what its repository holds now, interpolating
+/// `id` into [`MODELS_LIST_PATH`]. The answer is the ID of the download that
+/// does.
 #[must_use]
-pub fn model_repair_path(id: i64) -> String {
-    format!("{MODELS_LIST_PATH}/{id}/repair")
+pub fn model_upgrade_path(id: i64) -> String {
+    format!("{MODELS_LIST_PATH}/{id}/upgrade")
 }
 
-/// The verbs [`model_repair_path`] is called with.
-pub const MODEL_REPAIR_METHODS: &[&str] = &["POST"];
+/// The verbs [`model_upgrade_path`] is called with.
+pub const MODEL_UPGRADE_METHODS: &[&str] = &["POST"];
 
 /// The launch a Load of model `id` would make now, interpolating `id` into
 /// [`MODELS_LIST_PATH`].

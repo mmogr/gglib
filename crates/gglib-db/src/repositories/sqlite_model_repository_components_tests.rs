@@ -208,7 +208,7 @@ async fn the_listing_gives_each_model_its_own_components() {
     assert_eq!(of(chat.id), vec![]);
 }
 
-/// A re-registration (a repair downloads the model again) keeps the link
+/// A re-registration (a model downloaded again) keeps the link
 /// the owner chose for a role and adds the roles it had none for.
 #[tokio::test]
 async fn a_re_registration_keeps_a_held_link_and_adds_the_rest() {
