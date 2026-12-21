@@ -42,7 +42,8 @@ pub struct CompletedDownload {
     pub file_paths: Option<Vec<std::path::PathBuf>>,
     /// `HuggingFace` tags for the model.
     pub hf_tags: Vec<String>,
-    /// File entries with OIDs from `HuggingFace` (for `model_files` table),
+    /// Each file as it was resolved, with its size and SHA-256 (for the
+    /// `model_files` table),
     /// one per file of the group, the projector and companions included.
     pub hf_file_entries: Vec<ResolvedFile>,
 }

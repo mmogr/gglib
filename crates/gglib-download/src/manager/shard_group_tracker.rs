@@ -16,16 +16,17 @@ use crate::queue::ShardGroupId;
 pub(crate) struct GroupMetadata {
     /// Repository ID (e.g., "unsloth/Llama-3-GGUF").
     pub repo_id: String,
-    /// Commit SHA at time of download.
+    /// The commit of the download's own repository it was fetched at.
     pub commit_sha: String,
     /// The label of the variant downloaded; `None` when the download named
     /// none.
     pub variant_label: Option<String>,
     /// Primary filename (first shard filename).
     pub primary_filename: String,
-    /// `HuggingFace` tags for the model.
+    /// The tags of the download's own repository, as it was resolved.
     pub hf_tags: Vec<String>,
-    /// File entries with OIDs from resolution (for `model_files` table).
+    /// Every file of the group as it was resolved, with its size and
+    /// SHA-256 (for the `model_files` table).
     pub file_entries: Vec<ResolvedFile>,
 }
 

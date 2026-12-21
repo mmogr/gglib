@@ -61,7 +61,7 @@ async fn a_refused_download_waits_and_completes() {
     let url = server.resolve_url();
     let req = super::super::native::NativeDownload {
         notice: Some(notice),
-        ..request(&url, &fx.dest, Some(body.len() as u64), None)
+        ..request(&url, &fx.dest, Some(body.len() as u64), None).of(&body)
     };
 
     download_gated(&build_client(), &req, &HubGate::new())
@@ -197,7 +197,7 @@ async fn a_refusal_on_a_redirect_is_filed_under_the_allowance_asked() {
     let req = super::super::native::NativeDownload {
         notice: Some(notice),
         cancel: Some(cancel),
-        ..request(&url, &fx.dest, None, None)
+        ..request(&url, &fx.dest, None, None).of(b"any")
     };
 
     let ended = download_gated(&build_client(), &req, &gate).await;
@@ -231,7 +231,7 @@ async fn a_refusal_after_bytes_carries_on_from_them_and_counts_again() {
     let server = TestServer::start(script).await;
     let fx = Fixture::new();
     let url = server.resolve_url();
-    let req = request(&url, &fx.dest, Some(body.len() as u64), None);
+    let req = request(&url, &fx.dest, Some(body.len() as u64), None).of(&body);
 
     download_gated(&build_client(), &req, &HubGate::new())
         .await

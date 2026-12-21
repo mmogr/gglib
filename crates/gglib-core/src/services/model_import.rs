@@ -100,7 +100,9 @@ fn merge_tags(gguf_tags: Vec<String>, hf_tags: &[String]) -> Vec<String> {
 /// Fetch the model author's published sampling recipe, if one can be found.
 ///
 /// Tries each repo name [`generation_config_candidates`] yields, in order, and
-/// stops at the first that gives back a usable recipe.
+/// stops at the first that gives back a usable recipe. Repository `repo_id`
+/// itself is read at `revision`, the commit its files came from; any other
+/// candidate, a base repository no download named a commit of, at `main`.
 ///
 /// [`generation_config_candidates`]: crate::domain::generation_config_candidates
 ///
@@ -130,12 +132,18 @@ fn merge_tags(gguf_tags: Vec<String>, hf_tags: &[String]) -> Vec<String> {
 pub async fn fetch_published_sampling(
     client: &dyn crate::ports::huggingface::HfClientPort,
     repo_id: &str,
+    revision: &str,
     tags: &[String],
 ) -> Option<InferenceConfig> {
     let candidates = crate::domain::generation_config_candidates(repo_id, tags);
 
     for candidate in candidates.iter().take(MAX_GENERATION_CONFIG_LOOKUPS) {
-        let body = match client.fetch_generation_config(candidate).await {
+        let at = if candidate == repo_id {
+            revision
+        } else {
+            "main"
+        };
+        let body = match client.fetch_generation_config(candidate, at).await {
             Ok(Some(body)) => body,
             Ok(None) => {
                 debug!("{candidate} publishes no generation_config.json");

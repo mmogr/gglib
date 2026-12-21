@@ -47,7 +47,9 @@ async fn settings_save_and_reload_round_trip() {
 async fn download_queue_starts_empty() {
     let dir = TempDir::new().unwrap();
     let core = build_core(&dir).await;
-    assert_eq!(core.downloads.active_count().await.unwrap(), 0);
+    let queue = core.downloads.get_queue_snapshot().await.unwrap();
+    assert_eq!(queue.rows().count(), 0);
+    assert!(queue.finished.is_empty());
 }
 
 /// Immediately after bootstrapping there are no chat conversations.

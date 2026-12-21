@@ -1,6 +1,8 @@
 //! `fetch_files` with a hand-written fetch in place of the transfer: what
 //! each file's plan is given, and what of it reaches the download's row.
 
+use gglib_core::ports::STAND_IN_REPO;
+use gglib_core::ports::huggingface::fake_hub::{commit_of, stand_in_sha256};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -22,18 +24,16 @@ fn id() -> DownloadId {
 /// Weights of 1000 bytes and a projector of 300.
 fn weights_and_projector() -> Vec<ResolvedFile> {
     vec![
-        ResolvedFile::with_size("zeta.Q8_0.gguf", 1_000),
-        ResolvedFile::projector("mmproj-F16.gguf", 300, None),
+        ResolvedFile::stand_in("zeta.Q8_0.gguf", 1_000),
+        ResolvedFile::stand_in_projector("mmproj-F16.gguf", 300),
     ]
 }
 
 fn transfer(destination: &Path) -> Transfer<'_> {
     Transfer {
         repo_id: "owner/zeta-GGUF",
-        revision: "2222222",
         destination,
         token: Some("a-token"),
-        force: true,
         gate: &GATE,
         connections: 1,
     }
@@ -76,7 +76,7 @@ async fn what_a_file_reports_through_its_plan_is_on_the_row() {
     let fetch_one = |plan: DownloadPlan<'_>| async move {
         let progress = plan.progress.expect("a sink for the file's progress");
         let notice = plan.notice.expect("a sink for the file's notes");
-        let size = plan.expected_size.expect("the file's size");
+        let size = plan.size;
         progress(at(size / 2, size));
         notice(NOTE);
         tokio::time::sleep(Duration::from_millis(600)).await;
@@ -105,7 +105,8 @@ async fn what_a_file_reports_through_its_plan_is_on_the_row() {
 }
 
 /// Each file is fetched by a plan of its own, in order, from the one
-/// repository at the one revision into the one directory.
+/// repository into the one directory, each at its own commit and checked
+/// against its own SHA-256.
 #[tokio::test]
 async fn each_file_has_a_plan_from_the_same_transfer() {
     let files = weights_and_projector();
@@ -117,8 +118,8 @@ async fn each_file_has_a_plan_from_the_same_transfer() {
         plans.lock().unwrap().push((
             (plan.repo_id.to_string(), plan.revision.to_string()),
             plan.destination.to_path_buf(),
-            (plan.file.to_string(), plan.expected_size),
-            (plan.token.map(str::to_string), plan.force),
+            (plan.file.to_string(), plan.size, plan.sha256.to_string()),
+            plan.token.map(str::to_string),
             plan.cancel.is_some(),
         ));
         async { Ok(()) }
@@ -126,22 +127,30 @@ async fn each_file_has_a_plan_from_the_same_transfer() {
     let result = fetch_files(id(), &files, &transfer, None, fetch_one).await;
 
     assert_eq!(result, Ok(()));
-    let from = ("owner/zeta-GGUF".to_string(), "2222222".to_string());
-    let with = (Some("a-token".to_string()), true);
+    let from = ("owner/zeta-GGUF".to_string(), commit_of(STAND_IN_REPO));
+    let with = Some("a-token".to_string());
     assert_eq!(
         *plans.lock().unwrap(),
         [
             (
                 from.clone(),
                 destination.clone(),
-                ("zeta.Q8_0.gguf".to_string(), Some(1_000)),
+                (
+                    "zeta.Q8_0.gguf".to_string(),
+                    1_000,
+                    stand_in_sha256("zeta.Q8_0.gguf"),
+                ),
                 with.clone(),
                 false,
             ),
             (
                 from,
                 destination.clone(),
-                ("mmproj-F16.gguf".to_string(), Some(300)),
+                (
+                    "mmproj-F16.gguf".to_string(),
+                    300,
+                    stand_in_sha256("mmproj-F16.gguf"),
+                ),
                 with,
                 false,
             ),

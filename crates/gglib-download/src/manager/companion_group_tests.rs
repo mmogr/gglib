@@ -9,6 +9,7 @@ use std::time::Instant;
 use gglib_core::domain::{ComponentRole, ImageFamily};
 use gglib_core::download::{CompletionKey, FilePlace};
 use gglib_core::ports::NoopEmitter;
+use gglib_core::ports::huggingface::fake_hub::{FakeHub, sha256_hex};
 
 use super::group_registration_tests::RecordingRegistrar;
 use super::test_support::{Started, start_next};
@@ -34,6 +35,22 @@ const COMPANION_ON_DISK: &[u8; 10] = b"safetensor";
 /// size the Hub lists for [`WEIGHTS`] and [`FINETUNE_WEIGHTS`].
 const WEIGHTS_ON_DISK: &[u8; 8] = b"GGUFflux";
 
+/// `hub`, every file in it of the bytes this file's tests put on disk for
+/// it ([`WEIGHTS_ON_DISK`], [`COMPANION_ON_DISK`]), and each served from an
+/// address nothing answers: a file on disk that is not those bytes fails
+/// its fetch here rather than asking the Hub.
+fn as_on_disk(mut hub: FakeHub) -> FakeHub {
+    for file in hub.repos.iter_mut().flat_map(|repo| repo.files.iter_mut()) {
+        let bytes: &[u8] = if file.path.ends_with(".safetensors") {
+            COMPANION_ON_DISK
+        } else {
+            WEIGHTS_ON_DISK
+        };
+        file.sha256 = Some(sha256_hex(bytes));
+    }
+    hub.served_under("http://127.0.0.1:9")
+}
+
 /// A manager over two Flux.1 repositories, [`FLUX_REPO`] and
 /// [`FINETUNE_REPO`], each holding `weights`, whose downloads go under
 /// `models` (or wherever the directory resolves, with none).
@@ -46,7 +63,12 @@ fn manager(
         models_directory: models.map(Path::to_path_buf),
         ..DownloadManagerConfig::default()
     };
-    let hub = image_hub(FLUX_REPO, ImageFamily::Flux1, weights, COMPANION_SIZE);
+    let hub = as_on_disk(image_hub(
+        FLUX_REPO,
+        ImageFamily::Flux1,
+        weights,
+        COMPANION_SIZE,
+    ));
     let held = hub.repos[0].files.clone();
     let manager = DownloadManagerImpl::new(
         registrar.clone(),
@@ -192,7 +214,7 @@ async fn a_download_chosen_with_none_asked_reads_each_head_once() {
         .unwrap();
 
     let asked = hub.heads_asked.lock().unwrap().clone();
-    let mut paths: Vec<&str> = asked.iter().map(|(_, path, _)| path.as_str()).collect();
+    let mut paths: Vec<&str> = asked.iter().map(|(_, path, _, _)| path.as_str()).collect();
     let reads = paths.len();
     paths.sort_unstable();
     paths.dedup();
@@ -310,7 +332,7 @@ async fn each_files_job_is_fetched_from_its_own_repository() {
             let (progress, _) = watch::channel(ProgressUpdate::default());
             let job =
                 DownloadManagerImpl::job_for(item, destination, CancellationToken::new(), progress);
-            (job.id, job.repo)
+            (job.id, job.file.repo)
         })
         .collect();
 
@@ -333,25 +355,6 @@ async fn each_files_job_is_fetched_from_its_own_repository() {
 fn put(path: &Path, bytes: &[u8]) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, bytes).unwrap();
-}
-
-/// A file already on disk is kept when it is the size the Hub lists: a
-/// `.gguf` file only when it starts as a GGUF file does, and any other, a
-/// companion's safetensors file, by its size alone.
-#[test]
-fn a_cached_file_is_held_to_the_gguf_magic_only_when_named_gguf() {
-    let dir = tempfile::tempdir().unwrap();
-    let safetensors = dir.path().join("ae.safetensors");
-    let gguf = dir.path().join("flux.gguf");
-    put(&safetensors, COMPANION_ON_DISK);
-    put(&gguf, COMPANION_ON_DISK);
-
-    assert_eq!(
-        validate_cached_file(&safetensors, Some(COMPANION_SIZE)),
-        Ok(())
-    );
-    assert!(validate_cached_file(&safetensors, Some(COMPANION_SIZE + 1)).is_err());
-    assert!(validate_cached_file(&gguf, Some(COMPANION_SIZE)).is_err());
 }
 
 /// Fetch `started`'s file as the run loop does and finalize it, and answer
@@ -386,9 +389,9 @@ async fn fetch_and_finish(manager: &DownloadManagerImpl, started: Started) -> u6
 
 /// Two models of the family, from different repositories, name the same
 /// companions. The first model's download left them on disk; the second's
-/// plans them at the same place, takes each as it is with no byte off the
-/// network and without deleting it for not being a GGUF file, and both
-/// models are handed the one file in each role.
+/// plans them at the same place, takes each as it is, its bytes being the
+/// ones the Hub lists, with no byte off the network, and both models are
+/// handed the one file in each role.
 #[tokio::test]
 async fn a_companion_two_models_name_is_fetched_once_and_linked_to_both() {
     gglib_core::paths::isolate_data_root();
@@ -471,12 +474,12 @@ async fn the_companions_linked_and_refused_are_announced_at_the_end() {
     let announced = Arc::new(super::test_support::Recorded::default());
     let manager = DownloadManagerImpl::new(
         registrar.clone(),
-        Arc::new(image_hub(
+        Arc::new(as_on_disk(image_hub(
             FLUX_REPO,
             ImageFamily::Flux1,
             &[(WEIGHTS, 8)],
             COMPANION_SIZE,
-        )),
+        ))),
         announced.clone(),
         DownloadManagerConfig {
             models_directory: Some(root.to_path_buf()),

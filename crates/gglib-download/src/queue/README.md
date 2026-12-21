@@ -16,7 +16,8 @@ No I/O is performed here; the orchestrator (`DownloadManager`) handles I/O.
 # Downloads and files
 
 - The queue holds one item per file; every file of a download carries the
-  download's id
+  download's id, its own resolved file (the repository and commit it is
+  fetched at, its size and SHA-256) and the download's resolution
 - Rows, positions and capacity count downloads, never files (`rows.rs`)
 - The running download is the one being fetched, or the one between two of
   its files. Its pending files stay at the head of the queue: they are not a

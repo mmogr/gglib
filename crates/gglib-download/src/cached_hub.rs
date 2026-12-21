@@ -30,7 +30,8 @@ struct Read {
 pub(crate) struct CachedHub {
     inner: Arc<dyn HfClientPort>,
     snapshots: Mutex<HashMap<String, RepoSnapshot>>,
-    heads: Mutex<HashMap<(String, String), Read>>,
+    /// What has been read of each file, by repository, path and revision.
+    heads: Mutex<HashMap<(String, String, String), Read>>,
 }
 
 impl CachedHub {
@@ -68,10 +69,17 @@ impl HfClientPort for CachedHub {
         Ok(fetched)
     }
 
-    /// The first `max_bytes` of the file, from what is held when it covers
-    /// them, else read on from where the last read of the file ended.
-    async fn read_head(&self, model_id: &str, path: &str, max_bytes: u64) -> HfPortResult<Vec<u8>> {
-        let key = (model_id.to_owned(), path.to_owned());
+    /// The first `max_bytes` of the file at `revision`, from what is held
+    /// when it covers them, else read on from where the last read of the
+    /// file at that revision ended.
+    async fn read_head(
+        &self,
+        model_id: &str,
+        path: &str,
+        revision: &str,
+        max_bytes: u64,
+    ) -> HfPortResult<Vec<u8>> {
+        let key = (model_id.to_owned(), path.to_owned(), revision.to_owned());
         let mut read = self
             .heads
             .lock()
@@ -83,9 +91,13 @@ impl HfClientPort for CachedHub {
             let start = read.bytes.len() as u64;
             let asked = max_bytes - start;
             let more = if start == 0 {
-                self.inner.read_head(model_id, path, max_bytes).await?
+                self.inner
+                    .read_head(model_id, path, revision, max_bytes)
+                    .await?
             } else {
-                self.inner.read_range(model_id, path, start, asked).await?
+                self.inner
+                    .read_range(model_id, path, revision, start, asked)
+                    .await?
             };
             read.whole = (more.len() as u64) < asked;
             read.bytes.extend_from_slice(&more);
@@ -101,8 +113,12 @@ impl HfClientPort for CachedHub {
         self.inner.file_url(model_id, path, revision)
     }
 
-    async fn fetch_generation_config(&self, model_id: &str) -> HfPortResult<Option<String>> {
-        self.inner.fetch_generation_config(model_id).await
+    async fn fetch_generation_config(
+        &self,
+        model_id: &str,
+        revision: &str,
+    ) -> HfPortResult<Option<String>> {
+        self.inner.fetch_generation_config(model_id, revision).await
     }
 }
 

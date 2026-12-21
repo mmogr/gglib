@@ -3,7 +3,7 @@
  * either a bar with how far it has got and how long is left, or the word for
  * what it is doing. Every word is the row's own `text`, made once in
  * `gglib_core::download::row` and printed by the CLI too (TX-13): the
- * percentage, the time left, "Queued", "Finalizing…". The bar's width is
+ * percentage, the time left, "Queued", "Registering…". The bar's width is
  * the row's `percent`; with no total known there is no bar to fill.
  *
  * While a note stands in for progress (a reconnect, a part being checked),

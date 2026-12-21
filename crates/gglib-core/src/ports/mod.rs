@@ -39,6 +39,7 @@ pub(crate) mod remote_gateway;
 pub(crate) mod residency_observer;
 pub(crate) mod retry_observer;
 pub(crate) mod runs;
+pub(crate) mod served_files;
 pub(crate) mod server_health;
 #[cfg(any(test, feature = "test-utils"))]
 mod settings_fixture;
@@ -70,7 +71,9 @@ pub use tool_executor_filter::{
 pub use attachment_store::{AttachmentError, AttachmentStore};
 pub use benchmark::BenchmarkRepositoryPort;
 pub use chat_history::{ChatHistoryError, ChatHistoryRepository};
-pub use download::{QuantizationResolver, Resolution, ResolvedFile};
+#[cfg(any(test, feature = "test-utils"))]
+pub use download::STAND_IN_REPO;
+pub use download::{Listing, QuantizationResolver, Resolution, ResolvedFile};
 pub use download_manager::{
     DESKTOP_DOWNLOAD_CONNECTIONS, DownloadManagerConfig, DownloadManagerPort,
 };
@@ -119,6 +122,7 @@ pub use retry_observer::RetryObserver;
 pub use runs::{
     Created, RunEvent, RunEvents, RunScope, RunsError, RunsPort, THINKING_EVENT, thinking_data,
 };
+pub use served_files::{ServedFilesPort, ServedModel, served_refusal};
 pub use server_health::ServerHealthStatus;
 #[cfg(any(test, feature = "test-utils"))]
 pub use settings_fixture::InMemorySettings;

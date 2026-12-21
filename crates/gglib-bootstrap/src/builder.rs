@@ -226,7 +226,7 @@ fn wire(
         ModelRegistrar::new(
             repos.models.clone(),
             gguf_parser.clone(),
-            Some(Arc::clone(&repos.model_files)),
+            Arc::clone(&repos.model_files),
         )
         .with_hf_client(hf_client.clone()),
     );

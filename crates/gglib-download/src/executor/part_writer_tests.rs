@@ -21,11 +21,11 @@ async fn bytes_handed_over_in_order_land_on_disk_and_hash_to_the_file() {
         patterned(8 * 1024, 4),
     ];
 
-    let part = PartWriter::open(&path, false, Some(Sha256::new())).unwrap();
+    let part = PartWriter::open(&path, false, Sha256::new()).unwrap();
     for chunk in &chunks {
         part.write(Bytes::copy_from_slice(chunk)).await.unwrap();
     }
-    let hasher = part.finish().await.unwrap().expect("a hasher was given");
+    let hasher = part.finish().await.unwrap();
 
     let file = chunks.concat();
     assert_eq!(std::fs::read(&path).unwrap(), file);
@@ -42,9 +42,9 @@ async fn an_append_with_a_seeded_hasher_gives_the_whole_files_digest() {
     let mut seeded = Sha256::new();
     seeded.update(on_disk);
 
-    let part = PartWriter::open(&path, true, Some(seeded)).unwrap();
+    let part = PartWriter::open(&path, true, seeded).unwrap();
     part.write(Bytes::copy_from_slice(rest)).await.unwrap();
-    let hasher = part.finish().await.unwrap().expect("a hasher was given");
+    let hasher = part.finish().await.unwrap();
 
     assert_eq!(std::fs::read(&path).unwrap(), file);
     assert_eq!(hasher.finalize(), Sha256::digest(&file));
@@ -60,14 +60,14 @@ async fn finishing_part_way_leaves_exactly_the_bytes_handed_over() {
 
     // The transfer stops here, as a lost connection or a cancel stops it,
     // with the rest of the file never handed over.
-    let part = PartWriter::open(&path, false, None).unwrap();
+    let part = PartWriter::open(&path, false, Sha256::new()).unwrap();
     for chunk in &handed {
         part.write(Bytes::copy_from_slice(chunk)).await.unwrap();
     }
     let hasher = part.finish().await.unwrap();
 
-    assert!(hasher.is_none(), "no hasher was given");
     assert_eq!(std::fs::read(&path).unwrap(), handed.concat());
+    assert_eq!(hasher.finalize(), Sha256::digest(handed.concat()));
 }
 
 #[test]
@@ -100,7 +100,7 @@ async fn a_write_queues_a_large_hand_over_in_pieces_of_at_most_a_mib() {
     let (tx, mut rx) = mpsc::channel(SINK_QUEUE_CHUNKS);
     let part = PartWriter {
         tx,
-        sink: tokio::spawn(async { Ok(None) }),
+        sink: tokio::spawn(async { Ok(Sha256::new()) }),
     };
     let whole = Bytes::from(patterned(3 * PIECE_BYTES + 5, 0));
 
@@ -126,7 +126,7 @@ async fn a_write_error_on_the_thread_surfaces_from_finish_as_io() {
     // Opened for reading only: every write to it fails, on every OS.
     let read_only = std::fs::File::open(&path).unwrap();
 
-    let part = PartWriter::start(read_only, Some(Sha256::new()));
+    let part = PartWriter::start(read_only, Sha256::new());
     part.write(Bytes::from_static(b"a few bytes"))
         .await
         .expect("the thread is still taking bytes");
@@ -147,7 +147,7 @@ async fn a_write_after_the_thread_died_is_refused_and_finish_says_why() {
 
     // The thread fails once its 4 MiB buffer fills, and the queue holds 32
     // pieces, so it is dead well before 100 MiB are handed over.
-    let part = PartWriter::start(read_only, None);
+    let part = PartWriter::start(read_only, Sha256::new());
     let piece = Bytes::from(vec![0u8; PIECE_BYTES]);
     let mut refused = false;
     for _ in 0..100 {

@@ -58,20 +58,19 @@ CREATE UNIQUE INDEX idx_models_model_key ON models(model_key);
 
 CREATE INDEX idx_models_name ON models(name);
 
--- The files a downloaded model is verified and update-checked against.
+-- The files a downloaded model is made of, each as the Hub listed it when
+-- it was downloaded: its role (weights, projector, or a component's role),
+-- its size and its SHA-256. A model's own file is named by its path in the
+-- repository, an image model's companion by its full path.
 CREATE TABLE model_files (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    model_id INTEGER NOT NULL,
-    file_path TEXT NOT NULL,
+    model_id   INTEGER NOT NULL REFERENCES models(id) ON DELETE CASCADE,
     file_index INTEGER NOT NULL,
-    expected_size INTEGER NOT NULL,
-    hf_oid TEXT,
-    last_verified_at TEXT,
-    FOREIGN KEY (model_id) REFERENCES models(id) ON DELETE CASCADE,
-    UNIQUE (model_id, file_path)
+    file_path  TEXT NOT NULL,
+    role       TEXT NOT NULL,
+    size       INTEGER NOT NULL,
+    sha256     TEXT NOT NULL CHECK (length(sha256) = 64),
+    PRIMARY KEY (model_id, file_path)
 );
-
-CREATE INDEX idx_model_files_model_id ON model_files(model_id);
 
 -- The files an image model draws with beside its weights, one row per role.
 -- The index on `path` answers which models link a file.

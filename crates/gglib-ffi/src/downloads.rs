@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gglib_core::download::DownloadId;
-use gglib_core::ports::{DownloadManagerPort, HfClientPort};
+use gglib_core::ports::DownloadManagerPort;
 
 use crate::download_feed::DownloadFeed;
 use crate::download_watch::DownloadWatch;
@@ -25,25 +25,17 @@ use crate::errors::GglibError;
 
 /// Queue quantization `quantization` of `repo`, and watch it.
 ///
-/// The repository's snapshot is asked for first, so a repository or
-/// quantization that does not exist, or that wants a token, is refused with
-/// the Hub's own error before anything is queued. A download already
-/// waiting or running is watched rather than queued twice.
+/// The download manager asks the Hub for the repository once: a repository
+/// that does not exist, or a quantization it has no variant labelled, is
+/// refused as not found, and one that wants a token as such, before
+/// anything is queued. A download already waiting or running is watched
+/// rather than queued twice.
 pub(crate) async fn start(
-    hub: &dyn HfClientPort,
     downloads: Arc<dyn DownloadManagerPort>,
     feed: Arc<DownloadFeed>,
     repo: String,
     quantization: String,
 ) -> Result<DownloadWatch, GglibError> {
-    if hub
-        .snapshot(&repo)
-        .await?
-        .variant_files(&quantization)?
-        .is_empty()
-    {
-        return Err(GglibError::NotFound);
-    }
     let since = feed.count();
     let id = Arc::clone(&downloads)
         .queue_smart(repo, Some(quantization), None)

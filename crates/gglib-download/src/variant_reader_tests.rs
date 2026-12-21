@@ -58,7 +58,10 @@ fn reads(hub: &FakeHub) -> Vec<(String, u64)> {
     let asked = hub.heads_asked.lock().unwrap();
     asked
         .iter()
-        .map(|(_, path, len)| (path.clone(), *len))
+        .map(|(_, path, revision, len)| {
+            assert_eq!(revision, AT, "every head is read at the listing's commit");
+            (path.clone(), *len)
+        })
         .collect()
 }
 
@@ -140,11 +143,15 @@ const CHAT: File = File {
     sidecar: false,
 };
 
+/// The commit the repository's variants were listed at.
+const AT: &str = "89abcdef0123456789abcdef0123456789abcdef";
+
 fn variants<'a>(hub: &'a FakeHub, parser: &'a Parser<'a>, paths: &[&str]) -> HubVariants<'a> {
     HubVariants::new(
         hub,
         parser,
         "owner/repo",
+        AT,
         paths.iter().map(|path| (*path).to_owned()).collect(),
     )
 }

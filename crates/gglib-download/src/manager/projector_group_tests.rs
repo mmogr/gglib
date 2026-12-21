@@ -106,22 +106,21 @@ async fn the_projector_is_queued_in_the_models_group_and_is_not_a_shard() {
     assert_eq!(last.filename, "mmproj-F16.gguf");
 }
 
-/// The group's files are kept for registration, the projector last.
+/// Every file of the group carries the whole download for registration,
+/// the projector last.
 #[tokio::test]
 async fn queueing_keeps_the_groups_files_for_registration() {
     let manager = manager();
-    let id = manager
+    manager
         .queue_download_smart(REPO, Some("Q8_0".to_string()), None)
         .await
         .unwrap();
 
-    let kept = manager
-        .file_entries_map
-        .lock()
-        .await
-        .get(&id.to_string())
-        .cloned();
-    let files = kept.expect("the group's files are kept");
+    let queue = manager.queue.read().await;
+    let downloads: Vec<_> = queue.pending_items().map(|item| &item.download).collect();
+    assert!(downloads.iter().all(|d| Arc::ptr_eq(d, downloads[0])));
+    let files = downloads[0].files.clone();
+    drop(queue);
     let roles: Vec<_> = files.iter().map(|f| f.role).collect();
     assert_eq!(files.len(), 4);
     assert_eq!(files[3].path, "mmproj-F16.gguf");

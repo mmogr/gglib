@@ -21,7 +21,7 @@ use crate::solo::{RowCallback, fetch_solo};
 /// download's row while its files are fetched. `parser` reads the heads of
 /// the repository's files, to know its projector.
 ///
-/// Used internally by [`update_model`] for the force-redownload path.
+/// Used internally by [`update_model`], which fetches a model's files again.
 /// Interactive CLI downloads now route through
 /// [`DownloadManagerPort::queue_smart`](gglib_core::ports::DownloadManagerPort::queue_smart)
 /// instead of calling this function directly.
@@ -53,7 +53,7 @@ pub(super) async fn download(
 
     // Resolve files using the HuggingFace resolver
     gglib_core::telemetry::console_println(&format!("Looking for the {quant} variant..."));
-    // A forced fetch again of the model's own files, its projector with
+    // A fetch again of the model's own files, its projector with
     // them: its companions, if it draws with any, are in their own folders
     // and linked already.
     let resolver = HfQuantizationResolver::new(Arc::clone(&hub), parser).own_files();
@@ -91,16 +91,14 @@ pub(super) async fn download(
     let id = DownloadId::new(request.model_id.as_str(), Some(resolution.label.as_str()));
     let transfer = Transfer {
         repo_id: &request.model_id,
-        revision: &commit_sha,
         destination: &model_dir,
         token: request.token.as_deref(),
-        force: request.force,
         gate: &request.gate,
         connections: request.connections,
     };
     fetch_files(id, &resolution.files, &transfer, rows.as_ref(), |plan| {
         let url = hub.file_url(plan.repo_id, plan.file, plan.revision);
-        async move { download_file(&plan, &url).await }
+        async move { download_file(&plan, &url).await.map(|_| ()) }
     })
     .await?;
 
@@ -127,14 +125,10 @@ pub(super) async fn download(
 struct Transfer<'a> {
     /// `owner/name` on `HuggingFace`.
     repo_id: &'a str,
-    /// The commit the files are read at.
-    revision: &'a str,
     /// Directory the files land in.
     destination: &'a Path,
     /// Bearer token for private repositories.
     token: Option<&'a str>,
-    /// Re-fetch a file that is already on disk.
-    force: bool,
     /// Where the transfers keep the Hub's rate limit.
     gate: &'a HubGate,
     /// How many connections a large file is fetched over at once.
@@ -163,17 +157,18 @@ where
         let file = &files[index];
         fetch_one(DownloadPlan {
             repo_id: transfer.repo_id,
-            revision: transfer.revision,
+            revision: &file.commit,
             destination: transfer.destination,
             file: &file.path,
             token: transfer.token,
-            force: transfer.force,
             progress: Some(progress),
             notice: shown.then_some(notice),
-            expected_size: file.size,
+            size: file.size,
+            sha256: &file.sha256,
             cancel: None,
             gate: transfer.gate,
             connections: transfer.connections,
+            replace_guard: None,
         })
     };
     fetch_solo(id, files, rows, PROGRESS_TICK, fetch).await
@@ -233,12 +228,10 @@ pub async fn update_model(
     parser: Arc<dyn GgufParserPort>,
     rows: Option<RowCallback>,
 ) -> Result<CliDownloadResult> {
-    // Reuse the download logic with force=true
     let download_request = CliDownloadRequest {
         model_id: request.repo_id,
         quantization: Some(request.quantization),
         models_dir: request.models_dir,
-        force: true,
         token: request.token,
         on_limit: request.on_limit,
         gate: request.gate,

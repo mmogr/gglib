@@ -33,7 +33,7 @@ fn heads_of(hub: &FakeHub, path: &str) -> usize {
         .lock()
         .unwrap()
         .iter()
-        .filter(|(_, asked, _)| asked == path)
+        .filter(|(_, asked, _, _)| asked == path)
         .count()
 }
 

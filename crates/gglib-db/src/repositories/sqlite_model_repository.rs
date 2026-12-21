@@ -16,7 +16,9 @@ use super::row_mappers::{
 
 /// Compute a canonical model key for deduplication.
 ///
-/// For `HuggingFace` models: `hf:<repo_id>@<commit_sha>#<base_filename>`
+/// For `HuggingFace` models: `hf:<repo_id>#<base_filename>`, with no
+/// commit, so downloading the same model again after its repository gained
+/// a commit finds its row rather than adding one.
 /// For local models: `local:<file_path_hash>`
 ///
 /// The filename is normalized to remove shard suffixes, ensuring all shards
@@ -42,10 +44,10 @@ use super::row_mappers::{
 /// also makes it impossible for the key and the column to be derived from two
 /// different resolutions of the same path.
 fn compute_model_key(model: &NewModel, canonical_path: &str) -> String {
-    match (&model.hf_repo_id, &model.hf_commit_sha, &model.hf_filename) {
-        (Some(repo), Some(sha), Some(filename)) => {
+    match (&model.hf_repo_id, &model.hf_filename) {
+        (Some(repo), Some(filename)) => {
             let base = base_shard_filename(filename);
-            format!("hf:{repo}@{sha}#{base}")
+            format!("hf:{repo}#{base}")
         }
         _ => local_model_key_for(canonical_path),
     }
@@ -131,6 +133,8 @@ const UPSERT_MODEL: &str = concat!(
         -- download whose header the reader refused, changes nothing.
         metadata = json_patch(COALESCE(models.metadata, '{}'), excluded.metadata),
         tags = excluded.tags,
+        -- The commit a download of the same file again was fetched at.
+        hf_commit_sha = excluded.hf_commit_sha,
         -- Re-guessed, but for the tool bit (the two binds after the
         -- values) when the row holds llama-server's own answer,
         -- `template_caps.supports_tool_calls` (ADR 0007): the bit is that
@@ -512,6 +516,32 @@ mod tests {
     }
 
     // ── Tests ─────────────────────────────────────────────────────────────────
+
+    /// A model downloaded again after its repository gained a commit is the
+    /// same model: its key names no commit, so the second download finds
+    /// its row, adds none, and the row records the newer commit.
+    #[tokio::test]
+    async fn a_second_download_after_a_commit_keeps_one_row_at_the_newer_commit() {
+        let repo = repo().await;
+        let downloaded = |commit: &str| {
+            let mut model = make_model("Zeta");
+            model.hf_repo_id = Some("owner/zeta-GGUF".to_owned());
+            model.hf_filename = Some("zeta.Q8_0.gguf".to_owned());
+            model.hf_commit_sha = Some(commit.to_owned());
+            model
+        };
+
+        let first = repo.insert(&downloaded(&"1".repeat(40))).await.unwrap();
+        let again = repo.insert(&downloaded(&"2".repeat(40))).await.unwrap();
+
+        assert_eq!(again.id, first.id);
+        let rows = repo.list().await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(
+            rows[0].hf_commit_sha.as_deref(),
+            Some("2".repeat(40).as_str())
+        );
+    }
 
     #[tokio::test]
     async fn insert_and_list() {

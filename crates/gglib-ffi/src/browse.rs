@@ -165,7 +165,8 @@ fn hit(repo: HfRepoInfo) -> SearchHit {
 }
 
 /// Each variant `repo` publishes, by label, judged at `budget` from the
-/// first [`FIT_HEAD_BYTES`] of its first file, which also says what it is.
+/// first [`FIT_HEAD_BYTES`] of its first file, which also says what it is,
+/// read at the commit the repository's listing was at.
 ///
 /// A head the Hub refuses fails the call with the Hub's error. A head that
 /// is not a GGUF header leaves its quantization unknown.
@@ -175,9 +176,19 @@ pub(crate) async fn quantizations(
     repo: &str,
     budget: Option<u64>,
 ) -> Result<Vec<QuantOffer>, GglibError> {
-    let quants = hub.snapshot(repo).await?.variants();
-    stream::iter(quants)
-        .map(|quant| offer(Arc::clone(&hub), Arc::clone(&parser), repo, quant, budget))
+    let snapshot = hub.snapshot(repo).await?;
+    let commit = snapshot.commit.as_str();
+    stream::iter(snapshot.variants())
+        .map(|quant| {
+            offer(
+                Arc::clone(&hub),
+                Arc::clone(&parser),
+                repo,
+                commit,
+                quant,
+                budget,
+            )
+        })
         .buffered(HEADS_AT_ONCE)
         .try_collect()
         .await
@@ -187,12 +198,13 @@ async fn offer(
     hub: Arc<dyn HfClientPort>,
     parser: Arc<dyn GgufParserPort>,
     repo: &str,
+    commit: &str,
     quant: HfQuantInfo,
     budget: Option<u64>,
 ) -> Result<QuantOffer, GglibError> {
     let weights = Some(quant.total_size);
     let head = if let Some(first) = quant.file_paths.first() {
-        let head = hub.read_head(repo, first, FIT_HEAD_BYTES).await?;
+        let head = hub.read_head(repo, first, commit, FIT_HEAD_BYTES).await?;
         let file_name = first.rsplit('/').next().unwrap_or(first);
         parser.parse_head(&head, file_name).ok()
     } else {

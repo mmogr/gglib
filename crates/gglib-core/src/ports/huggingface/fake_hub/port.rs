@@ -6,7 +6,7 @@ use async_trait::async_trait;
 
 use super::FakeHub;
 use crate::hub_limit::HubBucket;
-use crate::ports::huggingface::client::{HUB_ROOT, HfClientPort, hub_file_url};
+use crate::ports::huggingface::client::HfClientPort;
 use crate::ports::huggingface::error::{HfPortError, HfPortResult};
 use crate::ports::huggingface::snapshot::RepoSnapshot;
 use crate::ports::huggingface::types::{HfSearchOptions, HfSearchResult};
@@ -92,13 +92,21 @@ impl HfClientPort for FakeHub {
         Ok(snapshot)
     }
 
-    /// The head held for `path`, cut at `max_bytes`. With
+    /// The head held for `path`, at any revision, cut at `max_bytes`. With
     /// [`FakeHub::heads_limited`] every read is refused for the rate limit.
-    async fn read_head(&self, model_id: &str, path: &str, max_bytes: u64) -> HfPortResult<Vec<u8>> {
-        self.heads_asked
-            .lock()
-            .unwrap()
-            .push((model_id.to_owned(), path.to_owned(), max_bytes));
+    async fn read_head(
+        &self,
+        model_id: &str,
+        path: &str,
+        revision: &str,
+        max_bytes: u64,
+    ) -> HfPortResult<Vec<u8>> {
+        self.heads_asked.lock().unwrap().push((
+            model_id.to_owned(),
+            path.to_owned(),
+            revision.to_owned(),
+            max_bytes,
+        ));
         self.held_head(model_id, path, 0, max_bytes)
     }
 
@@ -108,21 +116,35 @@ impl HfClientPort for FakeHub {
         &self,
         model_id: &str,
         path: &str,
+        revision: &str,
         start: u64,
         max_bytes: u64,
     ) -> HfPortResult<Vec<u8>> {
         self.ranges_asked.lock().unwrap().push((
             model_id.to_owned(),
             path.to_owned(),
+            revision.to_owned(),
             start,
             max_bytes,
         ));
         self.held_head(model_id, path, start, max_bytes)
     }
 
+    /// None: the request is counted, and the repository publishes no
+    /// `generation_config.json`.
+    async fn fetch_generation_config(
+        &self,
+        model_id: &str,
+        revision: &str,
+    ) -> HfPortResult<Option<String>> {
+        self.generation_configs_asked
+            .lock()
+            .unwrap()
+            .push((model_id.to_owned(), revision.to_owned()));
+        Ok(None)
+    }
+
     fn file_url(&self, model_id: &str, path: &str, revision: &str) -> String {
-        self.served_at
-            .clone()
-            .unwrap_or_else(|| hub_file_url(HUB_ROOT, model_id, path, revision))
+        self.address_of(model_id, path, revision)
     }
 }

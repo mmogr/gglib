@@ -61,7 +61,7 @@ impl ShardHealth {
     /// One of each health, in display order; the corrupt one's hashes are
     /// empty.
     #[must_use]
-    pub const fn all() -> [Self; 4] {
+    pub const fn all() -> [Self; 3] {
         [
             Self::Healthy,
             Self::Corrupt {
@@ -69,7 +69,6 @@ impl ShardHealth {
                 actual: String::new(),
             },
             Self::Missing,
-            Self::NoOid,
         ]
     }
 
@@ -80,7 +79,6 @@ impl ShardHealth {
             Self::Healthy => "Healthy",
             Self::Corrupt { .. } => "Corrupt",
             Self::Missing => "Missing",
-            Self::NoOid => "No OID available",
         }
     }
 }

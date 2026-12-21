@@ -7,10 +7,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 
 use super::tests::{WEIGHTS, fixture_over, row, sha256};
-use crate::domain::{ModelFile, NewModelFile};
+use crate::domain::{ModelFile, NewModelFile, SameFile};
 use crate::ports::huggingface::fake_hub::FakeHub;
 use crate::ports::{ModelFilesRepositoryPort, RepositoryError};
 use crate::services::OverallHealth;
@@ -36,18 +35,16 @@ fn unreadable() -> Arc<Failing> {
 
 #[async_trait]
 impl ModelFilesRepositoryPort for Failing {
-    async fn insert(&self, _file: &NewModelFile) -> Result<(), RepositoryError> {
+    async fn record(
+        &self,
+        _model_id: i64,
+        _files: &[NewModelFile],
+        _same_file_elsewhere: &[SameFile],
+    ) -> Result<(), RepositoryError> {
         Err(self.gone())
     }
     async fn get_by_model_id(&self, _model_id: i64) -> Result<Vec<ModelFile>, RepositoryError> {
         self.0.clone().ok_or_else(|| self.gone())
-    }
-    async fn update_verification_time(
-        &self,
-        _id: i64,
-        _at: DateTime<Utc>,
-    ) -> Result<(), RepositoryError> {
-        Err(self.gone())
     }
 }
 

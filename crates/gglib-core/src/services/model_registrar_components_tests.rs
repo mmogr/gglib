@@ -6,12 +6,15 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 
 use super::*;
 use crate::domain::image_family_goldens::Golden;
-use crate::domain::{ComponentRole, ImageFamily, Model, ModelComponent, ModelFile, NewModel};
+use crate::domain::{
+    ComponentRole, ImageFamily, Model, ModelComponent, ModelFile, ModelFileRole, NewModel, SameFile,
+};
 use crate::paths::canonical_model_path;
+use crate::ports::huggingface::fake_hub::stand_in_sha256;
 use crate::ports::{
     GgufCapabilities, GgufMetadata, GgufParseError, HeadMetadata, ResolvedFile, TensorTable,
 };
@@ -87,27 +90,33 @@ impl ModelRepository for OneSlotRepo {
     }
 }
 
-/// Records each row inserted, as `(file_path, file_index, hf_oid)`.
+/// Records each row written, as `(file_path, file_index, sha256)`, and its
+/// role apart, in the same order.
 #[derive(Default)]
-struct RecordedRows(Mutex<Vec<(String, i32, Option<String>)>>);
+struct RecordedRows(
+    Mutex<Vec<(String, i32, Option<String>)>>,
+    Mutex<Vec<ModelFileRole>>,
+);
 
 #[async_trait]
 impl ModelFilesRepositoryPort for RecordedRows {
-    async fn insert(&self, file: &NewModelFile) -> Result<(), RepositoryError> {
-        self.0
-            .lock()
-            .unwrap()
-            .push((file.file_path.clone(), file.file_index, file.hf_oid.clone()));
+    async fn record(
+        &self,
+        _model_id: i64,
+        files: &[NewModelFile],
+        _same_file_elsewhere: &[SameFile],
+    ) -> Result<(), RepositoryError> {
+        for file in files {
+            self.0.lock().unwrap().push((
+                file.file_path.clone(),
+                file.file_index,
+                Some(file.sha256.clone()),
+            ));
+            self.1.lock().unwrap().push(file.role);
+        }
         Ok(())
     }
     async fn get_by_model_id(&self, _model_id: i64) -> Result<Vec<ModelFile>, RepositoryError> {
-        unimplemented!("a registration only stores rows")
-    }
-    async fn update_verification_time(
-        &self,
-        _id: i64,
-        _at: DateTime<Utc>,
-    ) -> Result<(), RepositoryError> {
         unimplemented!("a registration only stores rows")
     }
 }
@@ -149,9 +158,8 @@ fn flux_download(models: &Path, vae: Golden) -> CompletedDownload {
             ),
         ),
     ];
-    let entry = |role, repo: &str, path: &str| {
-        ResolvedFile::companion(role, repo, path, 10, Some(format!("oid-{path}")))
-    };
+    let entry =
+        |role, repo: &str, path: &str| ResolvedFile::stand_in_companion(role, repo, path, 10);
     CompletedDownload {
         all_paths: std::iter::once(weights.clone())
             .chain(components.iter().map(|(_, path)| path.clone()))
@@ -166,7 +174,7 @@ fn flux_download(models: &Path, vae: Golden) -> CompletedDownload {
         file_paths: None,
         hf_tags: vec![],
         hf_file_entries: vec![
-            ResolvedFile::with_size_and_oid("flux1-schnell-q8_0.gguf", 7, Some("w".to_owned())),
+            ResolvedFile::stand_in("flux1-schnell-q8_0.gguf", 7),
             entry(
                 ComponentRole::Vae,
                 "unsloth/FLUX.1-schnell",
@@ -190,18 +198,23 @@ struct Registered {
     answer: RegisteredDownload,
     stored: Model,
     rows: Vec<(String, i32, Option<String>)>,
+    roles: Vec<ModelFileRole>,
 }
 
 async fn register_into(repo: Arc<OneSlotRepo>, download: &CompletedDownload) -> Registered {
     let rows = Arc::new(RecordedRows::default());
-    let registrar = ModelRegistrar::new(repo.clone(), Arc::new(FluxParser), Some(rows.clone()));
+    let registrar = ModelRegistrar::new(repo.clone(), Arc::new(FluxParser), rows.clone());
     let answer = registrar.register_model(download).await.unwrap();
     let stored = repo.0.lock().unwrap().clone().expect("a model is stored");
-    let rows = rows.0.lock().unwrap().clone();
+    let (roles, rows) = (
+        rows.1.lock().unwrap().clone(),
+        rows.0.lock().unwrap().clone(),
+    );
     Registered {
         answer,
         stored,
         rows,
+        roles,
     }
 }
 
@@ -234,7 +247,7 @@ async fn a_downloads_companions_are_linked_and_recorded_by_their_absolute_paths(
     let mut rows = vec![(
         "flux1-schnell-q8_0.gguf".to_owned(),
         0,
-        Some("w".to_owned()),
+        Some(stand_in_sha256("flux1-schnell-q8_0.gguf")),
     )];
     for (index, (link, name)) in expected
         .iter()
@@ -250,10 +263,18 @@ async fn a_downloads_companions_are_linked_and_recorded_by_their_absolute_paths(
         rows.push((
             path,
             i32::try_from(index + 1).unwrap(),
-            Some(format!("oid-{name}")),
+            Some(stand_in_sha256(name)),
         ));
     }
     assert_eq!(registered.rows, rows);
+    let roles: Vec<_> = std::iter::once(ModelFileRole::Weights)
+        .chain(
+            expected
+                .iter()
+                .map(|link| ModelFileRole::Component(link.role)),
+        )
+        .collect();
+    assert_eq!(registered.roles, roles);
 }
 
 /// A file in the VAE's place that is not a Flux.1 VAE is refused for that

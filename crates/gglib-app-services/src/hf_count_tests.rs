@@ -15,6 +15,8 @@ use gglib_core::ports::{
 use super::*;
 
 const REPO: &str = "HauhauCS/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-MTP-GGUF";
+/// The commit the repository's listing was at, which a head is read at.
+const AT: &str = "89abcdef0123456789abcdef0123456789abcdef";
 const Q8: &str = "Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-Q8_K_P.gguf";
 
 /// Reads a head as the count its bytes spell, in billions, of a model's
@@ -98,8 +100,15 @@ fn hub_with_head(path: &str, head: &[u8]) -> FakeHub {
 async fn a_count_the_hub_read_from_a_draft_gives_way_to_the_names() {
     let hub = hub_with_head(Q8, b"27");
 
-    let counted =
-        checked_parameters(&hub, &CountParser, REPO, Some(1.863_907_84), &hauhaucs()).await;
+    let counted = checked_parameters(
+        &hub,
+        &CountParser,
+        REPO,
+        AT,
+        Some(1.863_907_84),
+        &hauhaucs(),
+    )
+    .await;
 
     assert_eq!(counted.ok(), Some(Some(27.0)));
     assert!(hub.heads_asked.lock().unwrap().is_empty());
@@ -112,12 +121,12 @@ async fn names_that_state_nothing_give_way_to_the_models_header() {
     let hub = hub_with_head(UNNAMED_Q8, b"27");
 
     let counted =
-        checked_parameters(&hub, &CountParser, REPO, Some(1.863_907_84), &unnamed()).await;
+        checked_parameters(&hub, &CountParser, REPO, AT, Some(1.863_907_84), &unnamed()).await;
 
     assert_eq!(counted.ok(), Some(Some(27.0)));
     let asked = hub.heads_asked.lock().unwrap().clone();
     assert_eq!(asked.len(), 1);
-    assert_eq!(asked[0].1, UNNAMED_Q8);
+    assert_eq!((asked[0].1.as_str(), asked[0].2.as_str()), (UNNAMED_Q8, AT));
 }
 
 /// A count the files can hold, which the names do not contradict, is the
@@ -126,7 +135,7 @@ async fn names_that_state_nothing_give_way_to_the_models_header() {
 async fn a_count_the_files_can_hold_is_the_hubs() {
     let hub = hub_with_head(Q8, b"27");
 
-    let counted = checked_parameters(&hub, &CountParser, REPO, Some(27.3), &hauhaucs()).await;
+    let counted = checked_parameters(&hub, &CountParser, REPO, AT, Some(27.3), &hauhaucs()).await;
 
     assert_eq!(counted.ok(), Some(Some(27.3)));
     assert!(hub.heads_asked.lock().unwrap().is_empty());
@@ -143,7 +152,7 @@ async fn a_rejected_count_with_no_models_header_is_none() {
 
     for hub in [draft, misread, unread] {
         let counted =
-            checked_parameters(&hub, &CountParser, REPO, Some(1.863_907_84), &unnamed()).await;
+            checked_parameters(&hub, &CountParser, REPO, AT, Some(1.863_907_84), &unnamed()).await;
         assert_eq!(counted.ok(), Some(None));
     }
 }
@@ -157,6 +166,7 @@ async fn a_repository_of_no_weights_keeps_the_hubs_count() {
         &FakeHub::default(),
         &CountParser,
         REPO,
+        AT,
         Some(1.0),
         &projector,
     )
@@ -174,7 +184,7 @@ async fn a_rate_limited_head_is_a_rate_limit_and_not_no_count() {
     };
 
     let counted =
-        checked_parameters(&hub, &CountParser, REPO, Some(1.863_907_84), &unnamed()).await;
+        checked_parameters(&hub, &CountParser, REPO, AT, Some(1.863_907_84), &unnamed()).await;
 
     assert!(
         matches!(

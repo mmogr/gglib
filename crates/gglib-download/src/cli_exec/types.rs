@@ -19,8 +19,6 @@ pub struct CliDownloadRequest {
     pub quantization: Option<String>,
     /// Directory where models are stored.
     pub models_dir: PathBuf,
-    /// Force re-download even if file exists.
-    pub force: bool,
     /// `HuggingFace` API token (for private repos).
     pub token: Option<String>,
     /// What the download's Hub reads do at the Hub's rate limit.
@@ -40,7 +38,6 @@ impl CliDownloadRequest {
             model_id: model_id.into(),
             quantization: None,
             models_dir,
-            force: false,
             token: None,
             on_limit: OnLimit::Surface,
             gate: Arc::default(),
@@ -52,13 +49,6 @@ impl CliDownloadRequest {
     #[must_use]
     pub fn with_quantization(mut self, quant: impl Into<String>) -> Self {
         self.quantization = Some(quant.into());
-        self
-    }
-
-    /// Set whether to force re-download.
-    #[must_use]
-    pub const fn with_force(mut self, force: bool) -> Self {
-        self.force = force;
         self
     }
 
@@ -85,7 +75,7 @@ pub struct CliDownloadResult {
     /// Git commit SHA of the downloaded version.
     pub commit_sha: String,
     /// What each of `downloaded_paths` is, in the same order: the weights,
-    /// then the projector, each with its size and OID.
+    /// then the projector, each with its size and SHA-256.
     pub files: Vec<ResolvedFile>,
 }
 

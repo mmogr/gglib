@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use chrono::Utc;
-use gglib_core::domain::{FileType, NewModel, NewModelFile};
+use gglib_core::domain::{FileType, ModelFileRole, NewModel, NewModelFile};
 use tempfile::TempDir;
 
 use super::*;
@@ -67,11 +67,19 @@ fn insert(library: &Library, model: &NewModel) -> i64 {
 /// A row for each of `files`, as a download records them: by their path in
 /// the repository's folder.
 fn record(library: &Library, id: i64, files: &[&str]) {
-    for (index, path) in files.iter().enumerate() {
-        let index = i32::try_from(index).unwrap();
-        let row = NewModelFile::new(id, (*path).to_owned(), index, 0, None);
-        wait(library.model_files.insert(&row)).expect("the row is stored");
-    }
+    let rows: Vec<NewModelFile> = files
+        .iter()
+        .enumerate()
+        .map(|(index, path)| NewModelFile {
+            model_id: id,
+            file_index: i32::try_from(index).unwrap(),
+            file_path: (*path).to_owned(),
+            role: ModelFileRole::Weights,
+            size: 0,
+            sha256: "0".repeat(64),
+        })
+        .collect();
+    wait(library.model_files.record(id, &rows, &[])).expect("the rows are stored");
 }
 
 fn models_dir(root: &TempDir) -> PathBuf {

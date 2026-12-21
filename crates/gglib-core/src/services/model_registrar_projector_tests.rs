@@ -4,13 +4,13 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 
 use super::*;
-use crate::domain::{Model, ModelFile, NewModel};
+use crate::domain::{Model, ModelFile, ModelFileRole, NewModel, SameFile};
 use crate::paths::canonical_model_path;
 use crate::ports::FirstBytesParser;
 use crate::ports::ResolvedFile;
+use crate::ports::huggingface::fake_hub::{FakeHub, stand_in_sha256};
 
 /// Stores what is inserted, under id 1, and finds it by the path it holds,
 /// as the `SQLite` repository does by the resolved one. A link the stored
@@ -51,27 +51,33 @@ impl ModelRepository for OneSlotRepo {
     }
 }
 
-/// Records each row inserted, as `(file_path, file_index, hf_oid)`.
+/// Records each row written, as `(file_path, file_index, sha256)`, and its
+/// role apart, in the same order.
 #[derive(Default)]
-struct RecordedRows(Mutex<Vec<(String, i32, Option<String>)>>);
+struct RecordedRows(
+    Mutex<Vec<(String, i32, Option<String>)>>,
+    Mutex<Vec<ModelFileRole>>,
+);
 
 #[async_trait]
 impl ModelFilesRepositoryPort for RecordedRows {
-    async fn insert(&self, file: &NewModelFile) -> Result<(), RepositoryError> {
-        self.0
-            .lock()
-            .unwrap()
-            .push((file.file_path.clone(), file.file_index, file.hf_oid.clone()));
+    async fn record(
+        &self,
+        _model_id: i64,
+        files: &[NewModelFile],
+        _same_file_elsewhere: &[SameFile],
+    ) -> Result<(), RepositoryError> {
+        for file in files {
+            self.0.lock().unwrap().push((
+                file.file_path.clone(),
+                file.file_index,
+                Some(file.sha256.clone()),
+            ));
+            self.1.lock().unwrap().push(file.role);
+        }
         Ok(())
     }
     async fn get_by_model_id(&self, _model_id: i64) -> Result<Vec<ModelFile>, RepositoryError> {
-        unimplemented!("a registration only stores rows")
-    }
-    async fn update_verification_time(
-        &self,
-        _id: i64,
-        _at: DateTime<Utc>,
-    ) -> Result<(), RepositoryError> {
         unimplemented!("a registration only stores rows")
     }
 }
@@ -95,8 +101,8 @@ pub(super) fn downloaded(dir: &Path, projector: &str) -> CompletedDownload {
         file_paths: None,
         hf_tags: vec![],
         hf_file_entries: vec![
-            ResolvedFile::with_size_and_oid("zeta.Q8_0.gguf", 7, Some("w-oid".to_owned())),
-            ResolvedFile::projector("mmproj-F16.gguf", 9, Some("p-oid".to_owned())),
+            ResolvedFile::stand_in("zeta.Q8_0.gguf", 7),
+            ResolvedFile::stand_in_projector("mmproj-F16.gguf", 9),
         ],
     }
 }
@@ -105,6 +111,7 @@ pub(super) struct Registered {
     pub(super) answer: RegisteredDownload,
     pub(super) stored: Model,
     rows: Vec<(String, i32, Option<String>)>,
+    roles: Vec<ModelFileRole>,
 }
 
 pub(super) async fn register(download: &CompletedDownload) -> Registered {
@@ -113,22 +120,33 @@ pub(super) async fn register(download: &CompletedDownload) -> Registered {
 
 async fn register_into(repo: Arc<OneSlotRepo>, download: &CompletedDownload) -> Registered {
     let rows = Arc::new(RecordedRows::default());
-    let registrar =
-        ModelRegistrar::new(repo.clone(), Arc::new(FirstBytesParser), Some(rows.clone()));
+    let registrar = ModelRegistrar::new(repo.clone(), Arc::new(FirstBytesParser), rows.clone());
     let answer = registrar.register_model(download).await.unwrap();
     let stored = repo.0.lock().unwrap().clone().expect("a model is stored");
-    let rows = rows.0.lock().unwrap().clone();
+    let (roles, rows) = (
+        rows.1.lock().unwrap().clone(),
+        rows.0.lock().unwrap().clone(),
+    );
     Registered {
         answer,
         stored,
         rows,
+        roles,
     }
 }
 
 fn both_rows() -> Vec<(String, i32, Option<String>)> {
     vec![
-        ("zeta.Q8_0.gguf".to_owned(), 0, Some("w-oid".to_owned())),
-        ("mmproj-F16.gguf".to_owned(), 1, Some("p-oid".to_owned())),
+        (
+            "zeta.Q8_0.gguf".to_owned(),
+            0,
+            Some(stand_in_sha256("zeta.Q8_0.gguf")),
+        ),
+        (
+            "mmproj-F16.gguf".to_owned(),
+            1,
+            Some(stand_in_sha256("mmproj-F16.gguf")),
+        ),
     ]
 }
 
@@ -150,6 +168,34 @@ async fn the_downloaded_projector_is_linked_and_the_weights_stay_primary() {
     assert!(registered.stored.image_input());
 }
 
+/// The author's sampling recipe is looked for in the download's own
+/// repository at the commit its files came from; a base repository no
+/// download named a commit of is read at `main`.
+#[tokio::test]
+async fn the_generation_config_is_read_at_the_downloads_commit() {
+    let dir = tempfile::tempdir().unwrap();
+    let download = downloaded(dir.path(), "projector");
+    let hub = Arc::new(FakeHub::default());
+    let registrar = ModelRegistrar::new(
+        Arc::new(OneSlotRepo::default()),
+        Arc::new(FirstBytesParser),
+        Arc::new(RecordedRows::default()),
+    )
+    .with_hf_client(Arc::clone(&hub) as _);
+
+    registrar.register_model(&download).await.unwrap();
+
+    let asked = hub.generation_configs_asked.lock().unwrap().clone();
+    assert_eq!(
+        asked.first(),
+        Some(&("owner/zeta-GGUF".to_owned(), "abc123".to_owned()))
+    );
+    assert!(
+        asked[1..].iter().all(|(_, revision)| revision == "main"),
+        "{asked:?}"
+    );
+}
+
 #[tokio::test]
 async fn every_file_of_the_group_gets_a_row_and_the_projector_is_last() {
     let dir = tempfile::tempdir().unwrap();
@@ -157,6 +203,10 @@ async fn every_file_of_the_group_gets_a_row_and_the_projector_is_last() {
     let registered = register(&downloaded(dir.path(), "projector")).await;
 
     assert_eq!(registered.rows, both_rows());
+    assert_eq!(
+        registered.roles,
+        [ModelFileRole::Weights, ModelFileRole::Projector]
+    );
 }
 
 /// The file named as a projector holds weights: the model is in the library,
@@ -247,38 +297,38 @@ struct RefusedRows;
 
 #[async_trait]
 impl ModelFilesRepositoryPort for RefusedRows {
-    async fn insert(&self, _file: &NewModelFile) -> Result<(), RepositoryError> {
+    async fn record(
+        &self,
+        _model_id: i64,
+        _files: &[NewModelFile],
+        _same_file_elsewhere: &[SameFile],
+    ) -> Result<(), RepositoryError> {
         Err(RepositoryError::Storage("the table is gone".to_owned()))
     }
     async fn get_by_model_id(&self, _model_id: i64) -> Result<Vec<ModelFile>, RepositoryError> {
         unimplemented!("a registration only stores rows")
     }
-    async fn update_verification_time(
-        &self,
-        _id: i64,
-        _at: DateTime<Utc>,
-    ) -> Result<(), RepositoryError> {
-        unimplemented!("a registration only stores rows")
-    }
 }
 
-/// The rows are what verification reads later. A store that refuses them
-/// does not lose the download: the model is in the library all the same.
+/// A registration whose file records cannot be written fails: the
+/// download's records are part of the model, and nothing is passed over.
+/// The model's row, stored before them, stays.
 #[tokio::test]
-async fn a_model_whose_file_rows_are_refused_is_still_registered() {
+async fn a_registration_whose_file_rows_are_refused_fails() {
     let dir = tempfile::tempdir().unwrap();
     let repo = Arc::new(OneSlotRepo::default());
     let registrar = ModelRegistrar::new(
         repo.clone(),
         Arc::new(FirstBytesParser),
-        Some(Arc::new(RefusedRows)),
+        Arc::new(RefusedRows),
     );
 
-    let answer = registrar
+    let refused = registrar
         .register_model(&downloaded(dir.path(), "projector"))
-        .await
-        .expect("a refused row is not a failed registration");
+        .await;
 
-    assert_eq!(answer.model.id, 1);
-    assert!(repo.0.lock().unwrap().is_some(), "the model is stored");
+    assert!(
+        matches!(&refused, Err(RepositoryError::Storage(why)) if why == "the table is gone"),
+        "{refused:?}"
+    );
 }

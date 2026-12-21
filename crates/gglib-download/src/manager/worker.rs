@@ -11,7 +11,6 @@
 //! - Cancellation is handled via `tokio::select!` around IO operations
 //! - Registration is deferred to the manager after shard group completion
 
-use std::fmt::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -19,10 +18,11 @@ use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
 use gglib_core::download::{DownloadError, DownloadId};
-use gglib_core::ports::{DownloadManagerConfig, HfClientPort};
+use gglib_core::ports::{
+    DownloadManagerConfig, HfClientPort, ResolvedFile, ServedFilesPort, served_refusal,
+};
 
-use crate::executor::{DownloadPlan, FileProgress, download_file};
-use crate::queue::Upgrade;
+use crate::executor::{DownloadPlan, FileProgress, ReplaceGuard, download_file};
 
 use super::paths::DownloadDestination;
 
@@ -38,6 +38,9 @@ pub(crate) struct WorkerDeps {
     /// The Hub the download was resolved on, which says where each of its
     /// files is fetched from ([`HfClientPort::file_url`]).
     pub hub: Arc<dyn HfClientPort>,
+    /// What says whether a model being served uses a file, when the manager
+    /// has been handed it: a file one uses is not replaced.
+    pub served: Option<Arc<dyn ServedFilesPort>>,
 }
 
 /// A download job to be executed by the worker.
@@ -47,24 +50,16 @@ pub(crate) struct WorkerDeps {
 pub(crate) struct DownloadJob {
     /// The download ID.
     pub id: DownloadId,
-    /// The repository the file is fetched from: the download's own, or an
-    /// image model's companion's.
-    pub repo: String,
+    /// The file fetched: the repository it is fetched from, the download's
+    /// own or an image model's companion's, the commit it is fetched at,
+    /// and its size, which sizes the bar before the first byte arrives.
+    pub file: ResolvedFile,
     /// Planned destination (model directory + files).
     pub destination: DownloadDestination,
-    /// Git revision/tag/commit (e.g., "main", "v1.0", SHA).
-    pub revision: Option<String>,
     /// Cancellation token for this job.
     pub cancel: CancellationToken,
     /// Progress sender for this job.
     pub progress_tx: watch::Sender<ProgressUpdate>,
-    /// The file's size from HF metadata, if known. It sizes the bar before
-    /// the first byte arrives.
-    pub expected_size: Option<u64>,
-    /// The upgrade the file's download is: the file is fetched again at its
-    /// commit, over the copy on disk. `None` fetches `main`, and keeps a
-    /// file already there.
-    pub upgrade: Option<Upgrade>,
 }
 
 /// Progress update sent through the watch channel.
@@ -106,37 +101,11 @@ pub(crate) struct CompletedJob {
     pub all_paths: Vec<PathBuf>,
     /// Repository ID for model registration.
     pub repo_id: String,
-    /// Commit SHA for model registration.
-    pub commit_sha: String,
     /// The label of the variant downloaded, for model registration: what
     /// the download's ID names; `None` when it names none.
     pub variant_label: Option<String>,
     /// List of file names downloaded.
     pub files: Vec<String>,
-}
-
-/// Percent-encode a revision string to safely use in `model_key`.
-///
-/// Encodes characters that could cause ambiguity in the key format:
-/// - `/` → `%2F` (branch names like `feature/branch`)
-/// - `#` → `%23` (could conflict with filename delimiter)
-/// - `@` → `%40` (could conflict with revision delimiter)
-///
-/// Uses proper UTF-8 byte encoding for all non-ASCII characters.
-fn percent_encode_revision(revision: &str) -> String {
-    let mut out = String::new();
-    for b in revision.as_bytes() {
-        match *b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(*b as char);
-            }
-            b'/' => out.push_str("%2F"),
-            b'#' => out.push_str("%23"),
-            b'@' => out.push_str("%40"),
-            b => write!(&mut out, "%{b:02X}").unwrap(),
-        }
-    }
-    out
 }
 
 /// Run a download job to completion.
@@ -171,9 +140,6 @@ pub(crate) async fn run_job(
 }
 
 /// What the manager registers `job`'s file with, once it is on disk.
-///
-/// The revision recorded is an upgrade's commit as it is, and otherwise the
-/// one the job names, or `main`, with a `rev:` mark.
 pub(super) fn completed(job: &DownloadJob) -> Result<CompletedJob, DownloadError> {
     let primary_path = job
         .destination
@@ -183,18 +149,12 @@ pub(super) fn completed(job: &DownloadJob) -> Result<CompletedJob, DownloadError
 
     // Extract metadata from download ID
     let repo_id = job.id.model_id().to_string();
-    let commit_sha = match (&job.upgrade, &job.revision) {
-        (Some(upgrade), _) => upgrade.commit.clone(),
-        (None, Some(r)) => format!("rev:{}", percent_encode_revision(r)),
-        (None, None) => "rev:main".to_string(),
-    };
     let variant_label = job.id.quantization().map(str::to_owned);
 
     Ok(CompletedJob {
         primary_path,
         all_paths,
         repo_id,
-        commit_sha,
         variant_label,
         files: job.destination.files.clone(),
     })
@@ -232,13 +192,14 @@ async fn execute_download(job: &DownloadJob, deps: &WorkerDeps) -> Result<(), Do
     // against it here would drop the transfer mid-flush and announce the
     // cancellation while the `.part` is still short: the next attempt then
     // resumes from a length the late flush goes on to extend.
-    download_file(&plan, &url).await
+    download_file(&plan, &url).await.map(|_| ())
 }
 
 /// The plan that fetches `file` of `job`: from the repository the file
 /// comes from, which is the download's own or an image model's companion's,
-/// on `main`, into the job's destination. An upgrade's file is fetched at
-/// its commit, and fetched again though it is on disk. The Hub's rate limit
+/// at the commit it was resolved at, into the job's destination, checked
+/// against its SHA-256. A file of other bytes there is replaced only while
+/// no model being served uses it ([`replace_guard`]). The Hub's rate limit
 /// is kept in the manager's gate, the one its Hub client keeps.
 pub(super) fn plan_for<'a>(
     job: &'a DownloadJob,
@@ -248,22 +209,38 @@ pub(super) fn plan_for<'a>(
     notice: crate::executor::NoticeCallback,
 ) -> DownloadPlan<'a> {
     DownloadPlan {
-        repo_id: &job.repo,
-        revision: job
-            .upgrade
-            .as_ref()
-            .map_or("main", |upgrade| upgrade.commit.as_str()),
+        repo_id: &job.file.repo,
+        revision: &job.file.commit,
         destination: &job.destination.model_dir,
         file,
         token: deps.config.hf_token.as_deref(),
-        force: job.upgrade.is_some(),
         progress: Some(progress),
         notice: Some(notice),
-        expected_size: job.expected_size,
+        size: job.file.size,
+        sha256: &job.file.sha256,
         cancel: Some(job.cancel.clone()),
         gate: &deps.config.hub_gate,
         connections: deps.config.download_connections,
+        replace_guard: deps.served.clone().map(replace_guard),
     }
+}
+
+/// The guard a replacement asks `served`: a file a model being served uses
+/// is refused, in the words [`served_refusal`] gives.
+fn replace_guard(served: Arc<dyn ServedFilesPort>) -> ReplaceGuard {
+    Arc::new(move |path: PathBuf| {
+        let served = Arc::clone(&served);
+        Box::pin(async move {
+            let Some(model) = served.served_model_using(&path).await else {
+                return Ok(());
+            };
+            let file = path.file_name().map_or_else(
+                || path.display().to_string(),
+                |n| n.to_string_lossy().into_owned(),
+            );
+            Err(served_refusal(&file, &model))
+        })
+    })
 }
 
 #[cfg(test)]

@@ -7,9 +7,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use super::ModelVerificationService;
-use super::model_row_roles::header_role;
-use crate::domain::{Model, ModelFile, ModelFolder};
-use crate::download::GgufFileRole;
+use crate::domain::{Model, ModelFile, ModelFileRole, ModelFolder};
 use crate::paths::canonical_model_path;
 use crate::ports::{GgufParserPort, RepositoryError};
 
@@ -41,11 +39,11 @@ impl ModelVerificationService {
 ///
 /// Two sources. Every projector a model in `library` is linked to is offered,
 /// because one projector serves every build of its base model. And each of
-/// `files`, the model's own rows, whose header `gguf_parser` reads as a
-/// projector's is offered under its canonical path, the form a link is
-/// stored in; a row's name is read in the model's [`ModelFolder`]. A file
-/// whose header cannot be read, one not on disk among them, is not offered,
-/// since linking it would be refused. The weights themselves are never read.
+/// `files`, the model's own rows, recorded as its projector, is offered
+/// under its canonical path, the form a link is stored in, when its header,
+/// read with `gguf_parser`, says so too; a row's name is read in the
+/// model's [`ModelFolder`]. A file whose header cannot be read, one not on
+/// disk among them, is not offered, since linking it would be refused.
 #[must_use]
 pub fn projector_choices(
     model: &Model,
@@ -56,9 +54,13 @@ pub fn projector_choices(
     let folder = ModelFolder::of(&model.file_path, files);
     let own = files
         .iter()
+        .filter(|file| file.role == ModelFileRole::Projector)
         .map(|file| folder.file(&file.file_path))
-        .filter(|path| *path != model.file_path)
-        .filter(|path| header_role(path, gguf_parser).is_some_and(GgufFileRole::is_projector))
+        .filter(|path| {
+            gguf_parser
+                .parse(path)
+                .is_ok_and(|header| header.role.is_projector())
+        })
         .filter_map(|path| canonical_model_path(&path).ok());
     let in_use = library
         .iter()

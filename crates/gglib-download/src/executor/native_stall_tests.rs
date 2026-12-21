@@ -52,7 +52,8 @@ fn quiet_request<'a>(
     NativeDownload {
         url,
         dest: &fx.dest,
-        commit: None,
+        sha256: String::new(),
+        replace_guard: None,
         token: None,
         expected_size: Some(size as u64),
         progress: Some(Arc::new(move |raw| {
@@ -95,7 +96,7 @@ async fn a_quiet_connection_is_dropped_and_the_download_carries_on() {
     let seen = Arc::new(Seen::default());
     let url = server.url();
 
-    run(&quiet_request(&url, &fx, body.len(), &seen))
+    run(&quiet_request(&url, &fx, body.len(), &seen).of(&body))
         .await
         .expect("the download carries on over a new connection and completes");
 
@@ -141,7 +142,7 @@ async fn a_server_that_stays_quiet_ends_in_the_stall_sentence() {
     let seen = Arc::new(Seen::default());
     let url = server.url();
 
-    let err = run(&quiet_request(&url, &fx, body.len(), &seen))
+    let err = run(&quiet_request(&url, &fx, body.len(), &seen).of(&body))
         .await
         .expect_err("a server that never sends the rest cannot complete the file");
 
@@ -156,7 +157,7 @@ async fn a_server_that_stays_quiet_ends_in_the_stall_sentence() {
          from the 1000 B already downloaded"
     );
     assert_eq!(
-        std::fs::metadata(fx.part()).map(|m| m.len()).ok(),
+        std::fs::metadata(fx.part_of(&body)).map(|m| m.len()).ok(),
         Some(sent as u64),
         "the part is kept, so trying again carries on from it"
     );
@@ -177,7 +178,7 @@ async fn bytes_that_only_make_up_a_restart_are_no_progress() {
     let seen = Arc::new(Seen::default());
     let url = server.url();
 
-    run(&quiet_request(&url, &fx, body.len(), &seen))
+    run(&quiet_request(&url, &fx, body.len(), &seen).of(&body))
         .await
         .expect_err("the part never gets further, so the download gives up");
 
@@ -206,7 +207,7 @@ async fn stalls_that_each_bring_bytes_do_not_use_up_the_reconnects() {
     let seen = Arc::new(Seen::default());
     let url = server.url();
 
-    run(&quiet_request(&url, &fx, body.len(), &seen))
+    run(&quiet_request(&url, &fx, body.len(), &seen).of(&body))
         .await
         .expect("stalls with progress between them do not end the download");
 
@@ -237,7 +238,7 @@ async fn a_cancel_on_a_quiet_connection_ends_the_transfer_at_once() {
     let request = NativeDownload {
         cancel: Some(cancel.clone()),
         stall_after: STALL_AFTER,
-        ..quiet_request(&url, &fx, body.len(), &seen)
+        ..quiet_request(&url, &fx, body.len(), &seen).of(&body)
     };
 
     let client = build_client();
@@ -271,7 +272,10 @@ async fn a_cancel_on_a_quiet_connection_ends_the_transfer_at_once() {
         "the cancel is answered at once, took {:?}",
         cancelled_at.elapsed()
     );
-    assert_eq!(std::fs::metadata(fx.part()).unwrap().len(), sent as u64);
+    assert_eq!(
+        std::fs::metadata(fx.part_of(&body)).unwrap().len(),
+        sent as u64
+    );
 }
 
 // ============================================================================
@@ -350,7 +354,7 @@ async fn a_download_reconnects_once_the_network_comes_back() {
     let fx = Fixture::new();
     let seen = Arc::new(Seen::default());
 
-    run(&quiet_request(&url, &fx, body.len(), &seen))
+    run(&quiet_request(&url, &fx, body.len(), &seen).of(&body))
         .await
         .expect("the download carries on once the server is back");
 
@@ -383,7 +387,7 @@ async fn a_network_that_never_comes_back_ends_in_the_stall_sentence() {
     let seen = Arc::new(Seen::default());
 
     let started = Instant::now();
-    let err = run(&quiet_request(&url, &fx, body.len(), &seen))
+    let err = run(&quiet_request(&url, &fx, body.len(), &seen).of(&body))
         .await
         .expect_err("a server that cannot be reached cannot complete the file");
 
@@ -405,7 +409,7 @@ async fn a_network_that_never_comes_back_ends_in_the_stall_sentence() {
             "no data for 1s, reconnecting (3 of 3)…",
         ]
     );
-    assert_eq!(std::fs::metadata(fx.part()).unwrap().len(), 3000);
+    assert_eq!(std::fs::metadata(fx.part_of(&body)).unwrap().len(), 3000);
 }
 
 /// The connection breaks mid-body (an error, not silence): the download
@@ -435,7 +439,7 @@ async fn a_connection_that_breaks_mid_body_is_reconnected_at_once() {
     let url = server.url();
     let request = NativeDownload {
         stall_after: HUNG * 4,
-        ..quiet_request(&url, &fx, body.len(), &seen)
+        ..quiet_request(&url, &fx, body.len(), &seen).of(&body)
     };
 
     tokio::time::timeout(HUNG, download_file(&build_client(), &request))
@@ -496,15 +500,15 @@ async fn a_first_connection_that_cannot_be_made_spends_no_reconnects() {
 async fn resume_against(reply: Reply, expected_size: usize) -> (NativeError, u64) {
     let body = body_of(8192);
     let fx = Fixture::new();
-    std::fs::write(fx.part(), &body[..1000]).unwrap();
+    std::fs::write(fx.part_of(&body), &body[..1000]).unwrap();
     let server = TestServer::start(vec![reply]).await;
     let seen = Arc::new(Seen::default());
     let url = server.url();
 
-    let err = run(&quiet_request(&url, &fx, expected_size, &seen))
+    let err = run(&quiet_request(&url, &fx, expected_size, &seen).of(&body))
         .await
         .expect_err("an answer that cannot be placed in the file is refused");
-    (err, std::fs::metadata(fx.part()).unwrap().len())
+    (err, std::fs::metadata(fx.part_of(&body)).unwrap().len())
 }
 
 /// A 206 that starts at another byte than the one asked for is refused,
@@ -556,11 +560,12 @@ async fn a_partial_answer_for_a_file_of_another_size_is_refused() {
 // ============================================================================
 
 /// The first connection goes quiet part-way; the next one's redirect
-/// carries another digest: the file changed on the server. The part holds
-/// the start of the old file, so it is not carried on from: the download
-/// starts over, says so, and ends with the new file whole.
+/// carries another digest: the Hub now serves other bytes than the
+/// download's own SHA-256. The download is refused there, nothing of the
+/// other file taken and nothing spliced, and the part of its own bytes is
+/// kept.
 #[tokio::test]
-async fn a_file_that_changed_between_connections_is_started_over_not_spliced() {
+async fn a_file_that_changed_between_connections_is_refused_not_spliced() {
     let old = body_of(8192);
     let new: Vec<u8> = old.iter().map(|b| b ^ 0x5a).collect();
     let server = TestServer::start(vec![
@@ -578,35 +583,24 @@ async fn a_file_that_changed_between_connections_is_started_over_not_spliced() {
             body: new.clone(),
             decoy_etag: "0".repeat(64),
         },
-        Reply::RedirectWithLinkedEtag {
-            linked_etag: sha256_of(&new),
-        },
-        Reply::CdnFile {
-            body: new.clone(),
-            decoy_etag: "0".repeat(64),
-        },
     ])
     .await;
     let fx = Fixture::new();
     let seen = Arc::new(Seen::default());
     let url = server.url();
 
-    run(&quiet_request(&url, &fx, new.len(), &seen))
-        .await
-        .expect("the new file is fetched whole");
+    let refused = run(&quiet_request(&url, &fx, old.len(), &seen).of(&old)).await;
 
-    assert_eq!(std::fs::read(&fx.dest).unwrap(), new);
-    assert_eq!(
-        server.ranges().last().unwrap(),
-        &None,
-        "the last connection asks for the whole file"
-    );
     assert!(
-        seen.notices()
-            .iter()
-            .any(|n| n == "the file changed on the server; starting it over…"),
-        "{:?}",
-        seen.notices()
+        matches!(&refused, Err(NativeError::OtherBytes { given, .. }) if *given == sha256_of(&new)),
+        "{refused:?}"
+    );
+    assert!(!fx.dest.exists(), "nothing spliced is published");
+    assert_eq!(std::fs::read(fx.part_of(&old)).unwrap(), old[..3000]);
+    assert_eq!(
+        server.request_count(),
+        3,
+        "nothing asked of the CDN after it"
     );
 }
 
@@ -679,17 +673,17 @@ fn runtime_must_turn_while_the_part_is_read(path: &Path) -> Arc<AtomicBool> {
 async fn a_resume_reads_the_part_off_the_async_thread() {
     let body = body_of(64 * 1024);
     let fx = Fixture::new();
-    std::fs::write(fx.part(), &body[..40_000]).unwrap();
+    std::fs::write(fx.part_of(&body), &body[..40_000]).unwrap();
     let server = TestServer::start(vec![Reply::File {
         body: body.clone(),
         etag: Some(sha256_of(&body)),
     }])
     .await;
-    let held = runtime_must_turn_while_the_part_is_read(&fx.part());
+    let held = runtime_must_turn_while_the_part_is_read(&fx.part_of(&body));
     let seen = Arc::new(Seen::default());
     let url = server.url();
 
-    run(&quiet_request(&url, &fx, body.len(), &seen))
+    run(&quiet_request(&url, &fx, body.len(), &seen).of(&body))
         .await
         .expect("the resume completes");
 
@@ -710,17 +704,17 @@ async fn a_resume_reads_the_part_off_the_async_thread() {
 async fn a_whole_part_is_read_off_the_async_thread() {
     let body = body_of(64 * 1024);
     let fx = Fixture::new();
-    std::fs::write(fx.part(), &body).unwrap();
+    std::fs::write(fx.part_of(&body), &body).unwrap();
     let server = TestServer::start(vec![Reply::File {
         body: body.clone(),
         etag: Some(sha256_of(&body)),
     }])
     .await;
-    let held = runtime_must_turn_while_the_part_is_read(&fx.part());
+    let held = runtime_must_turn_while_the_part_is_read(&fx.part_of(&body));
     let seen = Arc::new(Seen::default());
     let url = server.url();
 
-    run(&quiet_request(&url, &fx, body.len(), &seen))
+    run(&quiet_request(&url, &fx, body.len(), &seen).of(&body))
         .await
         .expect("a whole part is published");
 
@@ -739,7 +733,7 @@ async fn a_whole_part_is_read_off_the_async_thread() {
 async fn a_resume_reads_the_part_before_it_connects() {
     let body = body_of(24 << 20);
     let fx = Fixture::new();
-    std::fs::write(fx.part(), &body[..1000]).unwrap();
+    std::fs::write(fx.part_of(&body), &body[..1000]).unwrap();
     let server = TestServer::start(vec![Reply::DropsIfUnread {
         body: body.clone(),
         within: Duration::from_secs(1),
@@ -747,7 +741,7 @@ async fn a_resume_reads_the_part_before_it_connects() {
     .await;
     // A part that takes three seconds to read, as a large one on a slow disk.
     let first = AtomicBool::new(true);
-    set_probe(&fx.part(), move || {
+    set_probe(&fx.part_of(&body), move || {
         if first.swap(false, Ordering::SeqCst) {
             std::thread::sleep(Duration::from_secs(3));
         }
@@ -755,7 +749,7 @@ async fn a_resume_reads_the_part_before_it_connects() {
     let seen = Arc::new(Seen::default());
     let url = server.url();
 
-    run(&quiet_request(&url, &fx, body.len(), &seen))
+    run(&quiet_request(&url, &fx, body.len(), &seen).of(&body))
         .await
         .expect("the server's answer is read as it comes, and the resume completes");
 
@@ -791,11 +785,13 @@ async fn a_reconnect_on_the_hub_carries_the_hash_on_and_the_file_verifies() {
     let fx = Fixture::new();
     let read_again = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&read_again);
-    set_probe(&fx.part(), move || flag.store(true, Ordering::SeqCst));
+    set_probe(&fx.part_of(&body), move || {
+        flag.store(true, Ordering::SeqCst);
+    });
     let seen = Arc::new(Seen::default());
     let url = server.url();
 
-    run(&quiet_request(&url, &fx, body.len(), &seen))
+    run(&quiet_request(&url, &fx, body.len(), &seen).of(&body))
         .await
         .expect("the file verifies against the digest the redirect carried");
 

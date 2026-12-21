@@ -3,14 +3,15 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
+use gglib_core::domain::ComponentRole;
 use gglib_core::download::{DownloadError, GgufFileRole};
 use gglib_core::ports::huggingface::{
     LabelMismatch, download_group, image_companions, label_refusal, match_variant,
     no_sha256_refusal, variant_role,
 };
 use gglib_core::ports::{
-    GgufParserPort, HfClientPort, HfQuantInfo, QuantizationResolver, RepoSnapshot, Resolution,
-    ResolvedFile,
+    GgufParserPort, HfClientPort, HfFileInfo, HfPortError, HfQuantInfo, Listing,
+    QuantizationResolver, RepoSnapshot, Resolution, ResolvedFile,
 };
 
 /// Resolver that uses the `HuggingFace` client port.
@@ -45,8 +46,8 @@ impl HfQuantizationResolver {
     }
 }
 
-/// The variant of `variants` (listed for `repo_id`) that `request` names
-/// for a download.
+/// The variant of `variants` (listed for `repo_id` at `revision`) that
+/// `request` names for a download.
 ///
 /// That is the one [`match_variant`] reads it as naming. Where several
 /// labels hold the request, the role of each of those variants is read
@@ -66,6 +67,7 @@ impl HfQuantizationResolver {
 pub(crate) async fn requested_variant<'a>(
     resolver: &dyn QuantizationResolver,
     repo_id: &str,
+    revision: &str,
     variants: &'a [HfQuantInfo],
     request: &str,
 ) -> Result<Result<&'a HfQuantInfo, LabelMismatch>, DownloadError> {
@@ -75,7 +77,11 @@ pub(crate) async fn requested_variant<'a>(
     };
     let mut models = Vec::new();
     for variant in variants.iter().filter(|v| labels.contains(&v.label)) {
-        if resolver.role_of(repo_id, variant).await?.is_weights() {
+        if resolver
+            .role_of(repo_id, revision, variant)
+            .await?
+            .is_weights()
+        {
             models.push(variant);
         }
     }
@@ -85,18 +91,54 @@ pub(crate) async fn requested_variant<'a>(
     })
 }
 
+/// `file` of `repo` at `commit`, as a download fetches it, in `role` or
+/// as an image model's companion in `component`.
+///
+/// # Errors
+///
 /// The sentence a file chosen for a download is refused with when the Hub
 /// gives no SHA-256 for it: its bytes could not be checked.
-fn no_digest(path: &str, repo: &str) -> DownloadError {
-    DownloadError::resolution_failed(no_sha256_refusal(path, repo))
+fn resolved(
+    file: HfFileInfo,
+    role: GgufFileRole,
+    component: Option<ComponentRole>,
+    repo: &str,
+    commit: &str,
+) -> Result<ResolvedFile, DownloadError> {
+    let Some(sha256) = file.sha256 else {
+        return Err(DownloadError::resolution_failed(no_sha256_refusal(
+            &file.path, repo,
+        )));
+    };
+    Ok(ResolvedFile {
+        path: file.path,
+        role,
+        component,
+        size: file.size,
+        sha256,
+        repo: repo.to_owned(),
+        commit: commit.to_owned(),
+    })
 }
 
 impl HfQuantizationResolver {
     /// What `repo_id` holds, asked of the Hub once.
+    ///
+    /// # Errors
+    ///
+    /// A repository the Hub does not have is [`DownloadError::NotFound`],
+    /// and one it shows only with a token a network error of status 401,
+    /// as a refused transfer is: every surface reads each as it reads that.
     async fn snapshot(&self, repo_id: &str) -> Result<RepoSnapshot, DownloadError> {
         self.hf_client.snapshot(repo_id).await.map_err(|e| {
-            DownloadError::from_hub(e, |e| {
-                DownloadError::resolution_failed(format!("Failed to list variants: {e}"))
+            DownloadError::from_hub(e, |e| match e {
+                HfPortError::ModelNotFound { .. } => DownloadError::not_found(format!(
+                    "{repo_id} is not a repository on Hugging Face"
+                )),
+                HfPortError::AuthRequired { .. } => {
+                    DownloadError::network_with_status(e.to_string(), 401)
+                }
+                e => DownloadError::resolution_failed(format!("Failed to list variants: {e}")),
             })
         })
     }
@@ -117,7 +159,7 @@ impl QuantizationResolver for HfQuantizationResolver {
         let snapshot = self.snapshot(repo_id).await?;
         let variants = snapshot.variants();
         let labels: Vec<&str> = variants.iter().map(|v| v.label.as_str()).collect();
-        let label = requested_variant(self, repo_id, &variants, label)
+        let label = requested_variant(self, repo_id, &snapshot.commit, &variants, label)
             .await?
             .map_err(|mismatch| {
                 DownloadError::resolution_failed(label_refusal(repo_id, label, &labels, &mismatch))
@@ -159,6 +201,7 @@ impl QuantizationResolver for HfQuantizationResolver {
                 self.hf_client.as_ref(),
                 self.head_reader.as_ref(),
                 repo_id,
+                &snapshot.commit,
                 &group.weights[0].path,
             )
             .await
@@ -172,59 +215,60 @@ impl QuantizationResolver for HfQuantizationResolver {
         } else {
             None
         };
-        let (image_family, companions) = image
-            .map_or((None, Vec::new()), |(family, companions)| {
-                (Some(family), companions)
-            });
-
-        if let Some(file) = group.files().find(|file| file.sha256.is_none()) {
-            return Err(no_digest(&file.path, repo_id));
-        }
-        if let Some(companion) = companions.iter().find(|c| c.file.sha256.is_none()) {
-            return Err(no_digest(&companion.file.path, &companion.repo));
-        }
+        let companions = image.map_or_else(Vec::new, |(_, companions)| companions);
 
         // Weights first, so the group's first file is always a weights file;
-        // then the projector, then the companions.
+        // then the projector, then the companions. Each is at the commit of
+        // the repository it is fetched from.
+        let own = |file: HfFileInfo, role| resolved(file, role, None, repo_id, &snapshot.commit);
         let weights = group
             .weights
             .into_iter()
-            .map(|file| ResolvedFile::with_size_and_oid(file.path, file.size, file.sha256));
+            .map(|file| own(file, GgufFileRole::Weights));
         let projector = group
             .projector
-            .map(|file| ResolvedFile::projector(file.path, file.size, file.sha256));
+            .map(|file| own(file, GgufFileRole::Projector));
         let companions = companions.into_iter().map(|companion| {
-            ResolvedFile::companion(
-                companion.role,
-                companion.repo,
-                companion.file.path,
-                companion.file.size,
-                companion.file.sha256,
+            resolved(
+                companion.file,
+                GgufFileRole::Weights,
+                Some(companion.role),
+                &companion.repo,
+                &companion.commit,
             )
         });
 
         Ok(Resolution {
             label: label.to_owned(),
-            files: weights.chain(projector).chain(companions).collect(),
+            files: weights
+                .chain(projector)
+                .chain(companions)
+                .collect::<Result<_, _>>()?,
             is_sharded,
-            image_family,
+            tags: snapshot.info.tags.clone(),
         })
     }
 
-    async fn list_available(&self, repo_id: &str) -> Result<Vec<HfQuantInfo>, DownloadError> {
-        Ok(self.snapshot(repo_id).await?.variants())
+    async fn list_available(&self, repo_id: &str) -> Result<Listing, DownloadError> {
+        let snapshot = self.snapshot(repo_id).await?;
+        Ok(Listing {
+            variants: snapshot.variants(),
+            commit: snapshot.commit,
+        })
     }
 
     /// Read from the head of the variant's first file.
     async fn role_of(
         &self,
         repo_id: &str,
+        revision: &str,
         variant: &HfQuantInfo,
     ) -> Result<GgufFileRole, DownloadError> {
         variant_role(
             self.hf_client.as_ref(),
             self.head_reader.as_ref(),
             repo_id,
+            revision,
             variant,
         )
         .await

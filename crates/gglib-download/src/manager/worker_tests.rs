@@ -2,10 +2,16 @@
 
 use std::time::Duration;
 
-use gglib_core::ports::huggingface::fake_hub::FakeHub;
+use gglib_core::ports::huggingface::fake_hub::{FakeHub, commit_of};
 
 use super::*;
 use crate::executor::native::tests::{Reply, TestServer, body_of, sha256_of};
+
+/// The file a job fetches from `repo`, at that repository's commit, of
+/// `size` bytes when it is known.
+fn job_file(repo: &str, size: Option<u64>) -> ResolvedFile {
+    ResolvedFile::stand_in("model.gguf", size.unwrap_or(0)).in_repo(repo)
+}
 
 const fn at(bytes: u64, wire: u64) -> FileProgress {
     FileProgress {
@@ -33,28 +39,27 @@ fn a_notice_clears_on_the_next_advance() {
     assert_eq!(update.notice, None, "and so are bytes on disk");
 }
 
-/// A companion's file is fetched from its own repository, into its job's
-/// destination, though its download is another repository's.
+/// A companion's file is fetched from its own repository, at that
+/// repository's commit, into its job's destination, though its download is
+/// another repository's.
 #[test]
 fn a_jobs_file_is_fetched_from_the_repository_it_comes_from() {
     let (progress_tx, _) = watch::channel(ProgressUpdate::default());
     let job = DownloadJob {
         id: DownloadId::new("leejet/FLUX.1-schnell-gguf", Some("Q8_0")),
-        repo: "unsloth/FLUX.1-schnell".to_string(),
         destination: DownloadDestination::plan(
             std::path::Path::new("/models"),
             "unsloth/FLUX.1-schnell",
             vec!["ae.safetensors".to_string()],
         ),
-        revision: None,
         cancel: CancellationToken::new(),
         progress_tx,
-        expected_size: Some(10),
-        upgrade: None,
+        file: job_file("unsloth/FLUX.1-schnell", Some(10)),
     };
     let deps = WorkerDeps {
         config: DownloadManagerConfig::default(),
         hub: Arc::new(FakeHub::default()),
+        served: None,
     };
 
     let plan = plan_for(
@@ -71,7 +76,7 @@ fn a_jobs_file_is_fetched_from_the_repository_it_comes_from() {
         std::path::Path::new("/models/unsloth_FLUX.1-schnell")
     );
     assert_eq!(plan.file, "ae.safetensors");
-    assert_eq!(plan.revision, "main");
+    assert_eq!(plan.revision, commit_of("unsloth/FLUX.1-schnell"));
 }
 
 /// A job's file is fetched over the connections the manager was built
@@ -81,17 +86,14 @@ fn a_jobs_file_is_fetched_over_the_managers_connections() {
     let (progress_tx, _) = watch::channel(ProgressUpdate::default());
     let job = DownloadJob {
         id: DownloadId::new("owner/repo", Some("Q8_0")),
-        repo: "owner/repo".to_string(),
         destination: DownloadDestination::plan(
             std::path::Path::new("/models"),
             "owner/repo",
             vec!["model.gguf".to_string()],
         ),
-        revision: None,
         cancel: CancellationToken::new(),
         progress_tx,
-        expected_size: Some(10),
-        upgrade: None,
+        file: job_file("owner/repo", Some(10)),
     };
     let deps = WorkerDeps {
         config: DownloadManagerConfig {
@@ -99,6 +101,7 @@ fn a_jobs_file_is_fetched_over_the_managers_connections() {
             ..DownloadManagerConfig::default()
         },
         hub: Arc::new(FakeHub::default()),
+        served: None,
     };
 
     let plan = plan_for(
@@ -110,46 +113,6 @@ fn a_jobs_file_is_fetched_over_the_managers_connections() {
     );
 
     assert_eq!(plan.connections, 7);
-}
-
-#[test]
-fn test_percent_encode_revision() {
-    // Normal alphanumeric revisions pass through
-    assert_eq!(percent_encode_revision("main"), "main");
-    assert_eq!(percent_encode_revision("v1.0.2"), "v1.0.2");
-    assert_eq!(percent_encode_revision("abc123-def"), "abc123-def");
-
-    // Branch names with slashes
-    assert_eq!(
-        percent_encode_revision("feature/branch"),
-        "feature%2Fbranch"
-    );
-    assert_eq!(percent_encode_revision("hotfix/v1.2"), "hotfix%2Fv1.2");
-
-    // Special characters that could cause ambiguity
-    assert_eq!(percent_encode_revision("tag#123"), "tag%23123");
-    assert_eq!(percent_encode_revision("user@commit"), "user%40commit");
-
-    // Complex case
-    assert_eq!(
-        percent_encode_revision("feature/test@v1#fix"),
-        "feature%2Ftest%40v1%23fix"
-    );
-
-    // Unicode (UTF-8 encoding)
-    let encoded = percent_encode_revision("café/模型#x@y");
-    assert!(encoded.contains("%C3%A9"), "Should contain UTF-8 encoded é");
-    assert!(encoded.contains("%2F"), "Should encode /");
-    assert!(encoded.contains("%23"), "Should encode #");
-    assert!(encoded.contains("%40"), "Should encode @");
-    // Verify it encodes the CJK character (模 = E6 A8 A1 in UTF-8)
-    assert!(
-        encoded.contains("%E6%A8%A1"),
-        "Should contain UTF-8 encoded 模"
-    );
-
-    // Full verification
-    assert_eq!(percent_encode_revision("café"), "caf%C3%A9");
 }
 
 /// A cancel is answered once the bytes that arrived are in the `.part`
@@ -168,21 +131,19 @@ async fn a_cancel_is_answered_once_the_part_holds_what_arrived() {
     let (progress_tx, mut progress_rx) = watch::channel(ProgressUpdate::default());
     let job = DownloadJob {
         id: DownloadId::new("tester/stalled-GGUF", Some("Q4_0")),
-        repo: "tester/stalled-GGUF".to_string(),
         destination: DownloadDestination::plan(
             models.path(),
             "tester/stalled-GGUF",
             vec!["stalled.gguf".to_string()],
         ),
-        revision: None,
         cancel: CancellationToken::new(),
         progress_tx,
-        expected_size: None,
-        upgrade: None,
+        file: job_file("tester/stalled-GGUF", None),
     };
     let deps = WorkerDeps {
         config: DownloadManagerConfig::default(),
         hub: Arc::new(FakeHub::default().served_at(&server.url())),
+        served: None,
     };
 
     let fetch = execute_download(&job, &deps);
@@ -205,7 +166,10 @@ async fn a_cancel_is_answered_once_the_part_holds_what_arrived() {
         matches!(result, Err(DownloadError::Cancelled)),
         "got {result:?}"
     );
-    let part = job.destination.model_dir.join("stalled.gguf.part");
+    let part = job
+        .destination
+        .model_dir
+        .join(format!("stalled.gguf.{}.part", &job.file.sha256[..16]));
     let kept = std::fs::metadata(&part).map_or(0, |m| m.len());
     assert_eq!(
         kept, sent as u64,
@@ -232,24 +196,28 @@ async fn a_job_run_again_carries_on_from_the_part() {
     let (progress_tx, _progress_rx) = watch::channel(ProgressUpdate::default());
     let job = DownloadJob {
         id: DownloadId::new("tester/again-GGUF", Some("Q4_0")),
-        repo: "tester/again-GGUF".to_string(),
         destination: DownloadDestination::plan(
             models.path(),
             "tester/again-GGUF",
             vec!["again.gguf".to_string()],
         ),
-        revision: None,
         cancel: CancellationToken::new(),
         progress_tx,
-        expected_size: Some(body.len() as u64),
-        upgrade: None,
+        file: ResolvedFile {
+            sha256: sha256_of(&body),
+            ..job_file("tester/again-GGUF", Some(body.len() as u64))
+        },
     };
     job.destination.ensure_dir().unwrap();
-    let part = job.destination.model_dir.join("again.gguf.part");
+    let part = job
+        .destination
+        .model_dir
+        .join(format!("again.gguf.{}.part", &job.file.sha256[..16]));
     std::fs::write(&part, &body[..kept]).unwrap();
     let deps = WorkerDeps {
         config: DownloadManagerConfig::default(),
         hub: Arc::new(FakeHub::default().served_at(&server.url())),
+        served: None,
     };
 
     tokio::time::timeout(Duration::from_secs(10), execute_download(&job, &deps))
@@ -262,66 +230,6 @@ async fn a_job_run_again_carries_on_from_the_part() {
         std::fs::read(job.destination.model_dir.join("again.gguf")).unwrap(),
         body
     );
-}
-
-/// An upgrade's file is fetched again over the copy on disk, pinned to its
-/// commit. An upgrade tried again at the same commit carries on from the
-/// part that commit's earlier run left; a part of any other revision goes,
-/// and the old copy stays until the new one replaces it.
-#[tokio::test]
-async fn an_upgrade_run_again_carries_on_from_its_own_commits_part() {
-    gglib_core::paths::isolate_data_root();
-    let body = body_of(8192);
-    let kept = 3000;
-    let commit = "2222222222222222222222222222222222222222";
-    let server = TestServer::start(vec![Reply::File {
-        body: body.clone(),
-        etag: Some(sha256_of(&body)),
-    }])
-    .await;
-    let models = tempfile::tempdir().unwrap();
-
-    let (progress_tx, _progress_rx) = watch::channel(ProgressUpdate::default());
-    let job = DownloadJob {
-        id: DownloadId::new("tester/upgrade-GGUF", Some("Q4_0")),
-        repo: "tester/upgrade-GGUF".to_string(),
-        destination: DownloadDestination::plan(
-            models.path(),
-            "tester/upgrade-GGUF",
-            vec!["up.gguf".to_string()],
-        ),
-        revision: None,
-        cancel: CancellationToken::new(),
-        progress_tx,
-        expected_size: Some(body.len() as u64),
-        upgrade: Some(crate::queue::Upgrade {
-            model_id: 7,
-            commit: commit.to_string(),
-        }),
-    };
-    job.destination.ensure_dir().unwrap();
-    let dir = job.destination.model_dir.clone();
-    std::fs::write(dir.join("up.gguf"), b"the old revision").unwrap();
-    std::fs::write(dir.join(format!("up.gguf.{commit}.part")), &body[..kept]).unwrap();
-    std::fs::write(dir.join("up.gguf.part"), b"another revision's start").unwrap();
-    std::fs::write(dir.join("up.gguf.1111.part"), b"an older upgrade's start").unwrap();
-    let deps = WorkerDeps {
-        config: DownloadManagerConfig::default(),
-        hub: Arc::new(FakeHub::default().served_at(&server.url())),
-    };
-
-    tokio::time::timeout(Duration::from_secs(10), execute_download(&job, &deps))
-        .await
-        .expect("the fetch ends")
-        .expect("the fetch completes");
-
-    assert_eq!(server.ranges(), [Some(format!("bytes={kept}-"))]);
-    assert_eq!(std::fs::read(dir.join("up.gguf")).unwrap(), body);
-    let left: Vec<_> = std::fs::read_dir(&dir)
-        .unwrap()
-        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .collect();
-    assert_eq!(left, ["up.gguf"], "no part of any revision is left");
 }
 
 /// A download the Hub refused for its rate limit shows the wait on its row,
@@ -343,21 +251,22 @@ async fn a_rate_limit_wait_is_shown_on_the_row_until_bytes_arrive() {
     let (progress_tx, mut progress_rx) = watch::channel(ProgressUpdate::default());
     let job = DownloadJob {
         id: DownloadId::new("tester/limited-GGUF", Some("Q4_0")),
-        repo: "tester/limited-GGUF".to_string(),
         destination: DownloadDestination::plan(
             models.path(),
             "tester/limited-GGUF",
             vec!["limited.gguf".to_string()],
         ),
-        revision: None,
         cancel: CancellationToken::new(),
         progress_tx,
-        expected_size: Some(body.len() as u64),
-        upgrade: None,
+        file: ResolvedFile {
+            sha256: sha256_of(&body),
+            ..job_file("tester/limited-GGUF", Some(body.len() as u64))
+        },
     };
     let deps = WorkerDeps {
         config: DownloadManagerConfig::default(),
         hub: Arc::new(FakeHub::default().served_at(&server.resolve_url())),
+        served: None,
     };
     let waiting = gglib_core::hub_limit::waiting_sentence(Duration::from_secs(1));
     let shown = async {
@@ -408,17 +317,17 @@ async fn a_job_waits_on_the_managers_gate_before_asking() {
     let (progress_tx, mut progress_rx) = watch::channel(ProgressUpdate::default());
     let job = DownloadJob {
         id: DownloadId::new("tester/gated-GGUF", Some("Q4_0")),
-        repo: "tester/gated-GGUF".to_string(),
         destination: DownloadDestination::plan(
             models.path(),
             "tester/gated-GGUF",
             vec!["gated.gguf".to_string()],
         ),
-        revision: None,
         cancel: CancellationToken::new(),
         progress_tx,
-        expected_size: Some(body.len() as u64),
-        upgrade: None,
+        file: ResolvedFile {
+            sha256: sha256_of(&body),
+            ..job_file("tester/gated-GGUF", Some(body.len() as u64))
+        },
     };
     let deps = WorkerDeps {
         config: DownloadManagerConfig {
@@ -426,6 +335,7 @@ async fn a_job_waits_on_the_managers_gate_before_asking() {
             ..DownloadManagerConfig::default()
         },
         hub: Arc::new(FakeHub::default().served_at(&server.resolve_url())),
+        served: None,
     };
     let cancel_once_shown = async {
         progress_rx

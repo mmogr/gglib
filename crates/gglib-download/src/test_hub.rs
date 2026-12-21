@@ -5,7 +5,9 @@ use std::path::Path;
 
 use gglib_core::domain::{ImageFamily, TensorInfo, TensorTable, WeightsFormat};
 use gglib_core::download::GgufFileRole;
-use gglib_core::ports::huggingface::fake_hub::{FakeHub, PROJECTOR_HEAD, RoleParser, hub_file};
+use gglib_core::ports::huggingface::fake_hub::{
+    FakeHub, PROJECTOR_HEAD, RoleParser, hub_file, stand_in_sha256,
+};
 use gglib_core::ports::{
     GgufCapabilities, GgufMetadata, GgufParseError, GgufParserPort, HeadMetadata,
 };
@@ -15,7 +17,7 @@ use gglib_core::ports::{
 pub(crate) const DRAFT_HEAD: &[u8] = b"draft";
 
 /// A Hub holding repository `repo` of `files`, each a path and a size,
-/// with `oid-<path>` as its digest.
+/// with [`stand_in_sha256`] as its digest.
 ///
 /// A file named with `mmproj` has a projector's head, [`PROJECTOR_HEAD`],
 /// and one named with `dflash` a draft's, [`DRAFT_HEAD`]: a test names
@@ -24,7 +26,7 @@ pub(crate) const DRAFT_HEAD: &[u8] = b"draft";
 pub(crate) fn repo_hub(repo: &str, files: &[(&str, u64)]) -> FakeHub {
     let held = files
         .iter()
-        .map(|(path, size)| hub_file(path, *size, &format!("oid-{path}")))
+        .map(|(path, size)| hub_file(path, *size, &stand_in_sha256(path)))
         .collect();
     files
         .iter()
@@ -57,7 +59,7 @@ pub(crate) fn image_hub(
             hub.with_head(path, named)
         });
     family.recipe().components.iter().fold(hub, |hub, spec| {
-        let file = hub_file(spec.path, companion_size, &format!("oid-{}", spec.path));
+        let file = hub_file(spec.path, companion_size, &stand_in_sha256(spec.path));
         hub.with_repo(spec.repo, vec![file])
     })
 }

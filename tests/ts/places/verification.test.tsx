@@ -248,7 +248,7 @@ describe('verify and update results, in Details › Source', () => {
     const run = pendingVerify();
     renderInspector();
     const user = await pick('Verify files');
-    run.answer(report([shard(0, { type: 'missing' }), shard(1, { type: 'no_oid' })], 'unhealthy', [0]));
+    run.answer(report([shard(0, { type: 'missing' }), shard(1, { type: 'healthy' })], 'unhealthy', [0]));
     expect(await screen.findByText('1 file damaged', VERDICT)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Re-download it' }));
     const ask = await screen.findByRole('dialog', { name: 'Re-download unhealthy files?' });
@@ -435,27 +435,24 @@ describe('verify and update results, in Details › Source', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Failed to start verification: No model files found for verification');
   });
 
-  it('says unverifiable when no file has a hash, as the daemon does', async () => {
+  it('says unverifiable when no file was checked, as the daemon does', async () => {
     const run = pendingVerify();
     renderInspector();
-    const user = await pick('Verify files');
-    run.answer(report([shard(0, { type: 'no_oid' }), shard(1, { type: 'no_oid' })], 'unverifiable'));
+    await pick('Verify files');
+    run.answer(report([], 'unverifiable'));
 
     // Said with the attention mark, never the good news's ✓.
     expect((await screen.findByText('Unverifiable', VERDICT)).closest('[data-kind]')).toHaveAttribute('data-kind', 'attention');
     expect(screen.queryByText('Healthy', VERDICT)).not.toBeInTheDocument();
     expect(screen.queryByRole('img', { name: 'Healthy' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Re-download/ })).not.toBeInTheDocument();
-    await user.click(screen.getByText('2 files'));
-    const rows = within(screen.getByRole('list', { name: 'Files checked' })).getAllByRole('listitem');
-    expect(rows[0]).toHaveTextContent(/No OID available$/);
   });
 
-  it('marks the files-checked time healthy when the daemon says healthy, a file with no hash beside one that matched', async () => {
+  it('marks the files-checked time healthy when the daemon says healthy, each file matched', async () => {
     const run = pendingVerify();
     renderInspector();
     const user = await pick('Verify files');
-    run.answer(report([shard(0, { type: 'healthy' }), shard(1, { type: 'no_oid' })], 'healthy'));
+    run.answer(report([shard(0, { type: 'healthy' }), shard(1, { type: 'healthy' })], 'healthy'));
     // Good news, with its ✓ and no attention mark.
     expect((await screen.findByText('Healthy', VERDICT)).closest('[data-kind]')).toBeNull();
     expect(screen.getByRole('img', { name: 'Healthy' })).toBeInTheDocument();
@@ -463,7 +460,7 @@ describe('verify and update results, in Details › Source', () => {
     const rows = within(screen.getByRole('list', { name: 'Files checked' })).getAllByRole('listitem');
     expect(rows.map((r) => r.textContent)).toEqual([
       'Shard 1/3gemma-00001-of-00003.ggufHealthy',
-      'Shard 2/3gemma-00002-of-00003.ggufNo OID available',
+      'Shard 2/3gemma-00002-of-00003.ggufHealthy',
     ]);
   });
 

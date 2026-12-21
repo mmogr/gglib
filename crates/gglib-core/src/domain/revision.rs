@@ -1,11 +1,11 @@
 //! The revision a model's files came from, as the library stores it and
 //! as a person reads it.
 //!
-//! A download records a commit sha when it knows one (an upgrade's), and
-//! otherwise the ref it asked the Hub for under a `rev:` mark, `main` when
-//! none was named (`gglib-download`'s worker). Both sit in one column, so
-//! a reader that shortened every value to a sha's first characters showed
-//! `rev:mai`. This type tells them apart once, for the CLI and the GUI.
+//! A download records the commit its files were fetched at. A `rev:` value,
+//! a ref under a mark, is read only as an older build wrote one; nothing
+//! writes it now. Both forms would sit in one column, so a reader that
+//! shortened every value to a sha's first characters showed `rev:mai`. This
+//! type tells them apart once, for the CLI and the GUI.
 
 use serde::{Deserialize, Serialize};
 

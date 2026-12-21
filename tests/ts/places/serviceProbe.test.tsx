@@ -256,14 +256,15 @@ describe("the window while the desktop app's launch of gglib is in flight", () =
     // What the app's wait says of a daemon refused an older library.
     const refused =
       'the gglib daemon stopped as it started, and said: Error: this gglib library was made by an older ' +
-      'gglib (schema generation 11; this gglib makes 12), and it is not converted. Nothing has been ' +
+      'gglib (schema generation 12; this gglib makes 13), and it is not converted. Nothing has been ' +
       'changed. To keep using it, run the gglib that made it. To start a new library with this gglib: ' +
       'quit the gglib desktop app, run `gglib daemon stop`, then move /Users/someone/Library/Application ' +
       'Support/gglib/data/gglib.db aside, and /Users/someone/Library/Application Support/gglib/data/' +
       'gglib.db-wal and /Users/someone/Library/Application Support/gglib/data/gglib.db-shm with it if ' +
       'they are beside it. gglib then makes a new library, without the old one\'s chats, settings, tool ' +
       'servers, paired devices, or benchmark, compare and tune history. The model files are not ' +
-      'touched: add your models to the new library again.';
+      'touched: download each model again, and gglib checks the files already on disk and keeps ' +
+      'those that match.';
     const settle = launchInFlight(refused);
     daemon.up = false;
     await renderGate();

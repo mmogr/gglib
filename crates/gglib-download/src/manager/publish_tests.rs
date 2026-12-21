@@ -196,11 +196,7 @@ async fn registering_publishes_a_snapshot() {
     phases.dedup();
     assert_eq!(
         phases,
-        [
-            DownloadPhase::Downloading,
-            DownloadPhase::Finalizing,
-            DownloadPhase::Registering,
-        ]
+        [DownloadPhase::Downloading, DownloadPhase::Registering,]
     );
     let registering = snapshots
         .iter()

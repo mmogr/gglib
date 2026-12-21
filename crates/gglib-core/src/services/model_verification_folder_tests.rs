@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex};
 use chrono::Utc;
 
 use super::tests::{REPO, Rows, row, sha256};
+use crate::domain::{ComponentRole, ModelFileRole};
 use crate::domain::{Model, ModelFile, NewModel};
-use crate::download::GgufFileRole;
 use crate::ports::huggingface::fake_hub::{FakeHub, hub_file};
 use crate::ports::{AskedDownloads, FirstBytesParser};
 use crate::services::model_projector::tests::OneModelRepo;
@@ -129,21 +129,17 @@ async fn a_repair_deletes_the_corrupt_shard_from_the_subdirectory() {
 
 #[test]
 fn a_projector_and_a_companion_are_no_shards_and_shards_count_from_one() {
-    // A companion is a row with an absolute path, on whichever OS runs this.
+    // A companion's record holds its full path, on whichever OS runs this.
     let elsewhere = std::env::temp_dir().join("other").join("vae.gguf");
+    let mut companion = row(2, elsewhere.to_str().unwrap(), "c");
+    companion.role = ModelFileRole::Component(ComponentRole::Vae);
     let rows = [
         row(0, "zeta.Q8_0.gguf", "w"),
         row(1, "mmproj-F16.gguf", "p"),
-        row(2, elsewhere.to_str().unwrap(), "c"),
+        companion,
     ];
 
-    let roles = [
-        Some(GgufFileRole::Weights),
-        Some(GgufFileRole::Projector),
-        None,
-    ];
-
-    let kinds = VerifiedFileKind::of_rows(&rows, &roles);
+    let kinds = VerifiedFileKind::of_rows(&rows);
 
     assert_eq!(
         kinds,

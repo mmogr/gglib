@@ -32,19 +32,7 @@ fn every_file_matching_is_healthy() {
 }
 
 #[test]
-fn files_matching_beside_files_with_no_hash_are_healthy() {
-    assert_eq!(
-        verdict(&[ShardHealth::NoOid, ShardHealth::Healthy, ShardHealth::NoOid]),
-        (OverallHealth::Healthy, "Healthy")
-    );
-}
-
-#[test]
-fn no_file_with_a_hash_is_unverifiable() {
-    assert_eq!(
-        verdict(&[ShardHealth::NoOid, ShardHealth::NoOid]),
-        (OverallHealth::Unverifiable, "Unverifiable")
-    );
+fn no_file_is_unverifiable() {
     assert_eq!(verdict(&[]), (OverallHealth::Unverifiable, "Unverifiable"));
 }
 
@@ -53,8 +41,8 @@ fn a_corrupt_or_missing_file_is_unhealthy_whatever_else_there_is() {
     for files in [
         vec![ShardHealth::Healthy, corrupt()],
         vec![ShardHealth::Missing, ShardHealth::Healthy],
-        vec![ShardHealth::NoOid, ShardHealth::Missing],
-        vec![corrupt(), ShardHealth::NoOid],
+        vec![ShardHealth::Healthy, ShardHealth::Missing],
+        vec![corrupt(), ShardHealth::Healthy],
     ] {
         assert_eq!(
             verdict(&files),
@@ -67,7 +55,7 @@ fn a_corrupt_or_missing_file_is_unhealthy_whatever_else_there_is() {
 #[test]
 fn each_file_health_reads_as_its_word() {
     let words: Vec<_> = ShardHealth::all().iter().map(ShardHealth::word).collect();
-    assert_eq!(words, ["Healthy", "Corrupt", "Missing", "No OID available"]);
+    assert_eq!(words, ["Healthy", "Corrupt", "Missing"]);
     assert_eq!(corrupt().word(), "Corrupt");
 }
 
@@ -88,14 +76,14 @@ fn shard(index: usize, health: ShardHealth) -> ShardHealthReport {
     }
 }
 
-/// The damage is the corrupt and missing files, by index, and never a file
-/// with no hash: the same files a repair fetches again.
+/// The damage is the corrupt and missing files, by index: the same files a
+/// repair fetches again.
 #[test]
 fn the_damage_is_the_corrupt_and_missing_files() {
     let shards = [
         shard(0, ShardHealth::Healthy),
         shard(1, corrupt()),
-        shard(2, ShardHealth::NoOid),
+        shard(2, ShardHealth::Healthy),
         shard(3, ShardHealth::Missing),
     ];
     assert_eq!(
@@ -105,18 +93,7 @@ fn the_damage_is_the_corrupt_and_missing_files() {
             line: "2 files damaged".to_owned(),
         })
     );
-    assert_eq!(
-        Damage::of(&[shard(0, ShardHealth::NoOid), shard(1, ShardHealth::Healthy)]),
-        None
-    );
-}
-
-/// A row for `name` with no hash recorded.
-fn unhashed(index: i32, name: &str) -> ModelFile {
-    ModelFile {
-        hf_oid: None,
-        ..row(index, name, "")
-    }
+    assert_eq!(Damage::of(&[shard(0, ShardHealth::Healthy)]), None);
 }
 
 async fn report(dir: &std::path::Path, rows: Vec<ModelFile>) -> VerificationReport {
@@ -124,38 +101,6 @@ async fn report(dir: &std::path::Path, rows: Vec<ModelFile>) -> VerificationRepo
     let (mut progress, verifying) = f.service.verify_model_integrity(1).await.unwrap();
     while progress.recv().await.is_some() {}
     verifying.await.unwrap().unwrap()
-}
-
-async fn verify(dir: &std::path::Path, rows: Vec<ModelFile>) -> OverallHealth {
-    report(dir, rows).await.overall_health
-}
-
-/// One file with no hash, one whose hash is a Git SHA-1 and so none to
-/// compare with: nothing is compared, and the check says so.
-#[tokio::test]
-async fn a_model_whose_files_have_no_hash_verifies_as_unverifiable() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join(WEIGHTS), "weights").unwrap();
-    std::fs::write(dir.path().join("zeta-extra.gguf"), "extra").unwrap();
-    let rows = vec![
-        unhashed(0, WEIGHTS),
-        row(1, "zeta-extra.gguf", &"c".repeat(40)),
-    ];
-
-    assert_eq!(verify(dir.path(), rows).await, OverallHealth::Unverifiable);
-}
-
-#[tokio::test]
-async fn a_model_with_one_file_matching_and_one_with_no_hash_verifies_as_healthy() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join(WEIGHTS), "weights").unwrap();
-    std::fs::write(dir.path().join("zeta-extra.gguf"), "extra").unwrap();
-    let rows = vec![
-        row(0, WEIGHTS, &sha256("weights")),
-        unhashed(1, "zeta-extra.gguf"),
-    ];
-
-    assert_eq!(verify(dir.path(), rows).await, OverallHealth::Healthy);
 }
 
 /// A file not on disk beside one that matched: the report names the missing

@@ -1,7 +1,7 @@
 //! Model verification handlers.
 //!
-//! Handlers for verifying model integrity, checking for updates via OID comparison,
-//! and repairing corrupt models.
+//! Handlers for verifying model integrity, checking for updates by comparing
+//! each file's recorded SHA-256 with the Hub's, and repairing corrupt models.
 
 use anyhow::{Context as _, Result};
 use std::fmt::Write as _;
@@ -18,8 +18,8 @@ use crate::utils::input::{self, Unasked};
 
 /// Execute the verify command.
 ///
-/// Verifies model integrity by computing SHA256 hashes and comparing against
-/// stored OIDs from `HuggingFace`.
+/// Verifies model integrity by computing each file's SHA-256 and comparing it
+/// with the one its record holds, as the Hub listed it.
 ///
 /// `per_shard` prints a line per file as it is hashed. Each file is named by
 /// what it is: `Shard i/n`, counted over the weights alone, `Projector`, or
@@ -156,13 +156,11 @@ pub(super) fn summary_row(shard: &ShardHealthReport) -> String {
     )
 }
 
-/// The mark a file's health is printed with: ✓ matched, ✗ damaged, ⚠ not
-/// compared.
-fn file_mark(health: &ShardHealth) -> &'static str {
+/// The mark a file's health is printed with: ✓ matched, ✗ damaged.
+const fn file_mark(health: &ShardHealth) -> &'static str {
     match health {
         ShardHealth::Healthy => "✓",
         ShardHealth::Corrupt { .. } | ShardHealth::Missing => "✗",
-        ShardHealth::NoOid => "⚠",
     }
 }
 

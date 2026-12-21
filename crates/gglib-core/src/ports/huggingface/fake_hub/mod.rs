@@ -8,9 +8,18 @@ use std::sync::Mutex;
 pub use role_parser::{PROJECTOR_HEAD, RoleParser};
 
 use super::error::HfPortError;
+use std::fmt::Write as _;
+
+use sha2::{Digest, Sha256};
+
+use super::client::hub_file_url;
 use super::snapshot::RepoSnapshot;
 use super::types::{HfFileInfo, HfRepoInfo, HfSearchOptions};
 use crate::domain::ImageFamily;
+
+/// A read on from past a file's start: repository, path, revision, first
+/// byte and length.
+pub type RangeAsked = (String, String, String, u64, u64);
 
 /// Repositories held as snapshots by their id, with the heads of their
 /// files. See the module docs.
@@ -24,8 +33,12 @@ pub struct FakeHub {
     /// The hits every search answers, as one page.
     pub found: Vec<HfRepoInfo>,
     /// The one address a download fetches every file from, when set; else
-    /// each file's own address on the Hub.
+    /// each file's own address at its revision under [`Self::served_under`].
     pub served_at: Option<String>,
+    /// The root each file's address is under, at its revision, as
+    /// [`hub_file_url`] writes it; [`NOWHERE`] when `None`, so a test never
+    /// fetches from Hugging Face itself.
+    pub served_under: Option<String>,
     /// Every search, and every request for what a repository holds, is
     /// refused for the Hub's rate limit, its API allowance spent for two
     /// minutes.
@@ -44,12 +57,15 @@ pub struct FakeHub {
     pub searches: Mutex<Vec<HfSearchOptions>>,
     /// The repository each request for what one holds named, oldest first.
     pub snapshots_asked: Mutex<Vec<String>>,
-    /// Each head read asked of it, as repository, path and length, oldest
-    /// first.
-    pub heads_asked: Mutex<Vec<(String, String, u64)>>,
+    /// Each head read asked of it, as repository, path, revision and
+    /// length, oldest first.
+    pub heads_asked: Mutex<Vec<(String, String, String, u64)>>,
     /// Each read on from past a file's start asked of it, as repository,
-    /// path, first byte and length, oldest first.
-    pub ranges_asked: Mutex<Vec<(String, String, u64, u64)>>,
+    /// path, revision, first byte and length, oldest first.
+    pub ranges_asked: Mutex<Vec<RangeAsked>>,
+    /// Each `generation_config.json` asked of it, as repository and
+    /// revision, oldest first. It holds none.
+    pub generation_configs_asked: Mutex<Vec<(String, String)>>,
 }
 
 /// A file of a repository with `sha256` as its digest.
@@ -73,10 +89,41 @@ pub fn undigested_file(path: &str, size: u64) -> HfFileInfo {
     }
 }
 
-/// The commit [`FakeHub`] holds repository `id` at.
+/// The root a [`FakeHub`] serves files under unless a test names one: a
+/// loopback address nothing listens on, where a fetch is refused at once.
+pub const NOWHERE: &str = "http://127.0.0.1:9";
+
+/// The SHA-256 of `bytes`, as the 64 lowercase hex characters the Hub
+/// gives for a file of those bytes.
+#[must_use]
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .fold(String::with_capacity(64), |mut hex, byte| {
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        })
+}
+
+/// A file of a repository holding `bytes`, with their size and SHA-256:
+/// the file a test serves those bytes for.
+#[must_use]
+pub fn served_file(path: &str, bytes: &[u8]) -> HfFileInfo {
+    hub_file(path, bytes.len() as u64, &sha256_hex(bytes))
+}
+
+/// The SHA-256 [`FakeHub`] gives a file whose bytes no test serves: that
+/// of its path, so each file has a digest of its own, shaped as the Hub's.
+#[must_use]
+pub fn stand_in_sha256(path: &str) -> String {
+    sha256_hex(path.as_bytes())
+}
+
+/// The commit [`FakeHub`] holds repository `id` at: 40 hex characters, as a
+/// git commit is, of its own for each repository.
 #[must_use]
 pub fn commit_of(id: &str) -> String {
-    format!("commit-of-{id}")
+    sha256_hex(format!("commit of {id}").as_bytes())[..40].to_owned()
 }
 
 /// The summary [`FakeHub`] holds for repository `id`: its id, name and
@@ -132,11 +179,12 @@ impl FakeHub {
     }
 
     /// This Hub with every companion of `family`'s recipe in its own
-    /// repository, at the recipe's size, with `oid-<path>` as its digest.
+    /// repository, at the recipe's size, with [`stand_in_sha256`] as its
+    /// digest.
     #[must_use]
     pub fn with_companions(self, family: ImageFamily) -> Self {
         family.recipe().components.iter().fold(self, |hub, spec| {
-            let file = hub_file(spec.path, spec.size, &format!("oid-{}", spec.path));
+            let file = hub_file(spec.path, spec.size, &stand_in_sha256(spec.path));
             hub.with_repo(spec.repo, vec![file])
         })
     }
@@ -162,6 +210,24 @@ impl FakeHub {
     pub fn served_at(mut self, address: &str) -> Self {
         self.served_at = Some(address.to_owned());
         self
+    }
+
+    /// This Hub with each file's download fetched from its address at its
+    /// revision under `root`, as [`hub_file_url`] writes it.
+    #[must_use]
+    pub fn served_under(mut self, root: &str) -> Self {
+        self.served_under = Some(root.to_owned());
+        self
+    }
+
+    /// The address a download of the file at `path` in repository
+    /// `model_id` reads its bytes from, at `revision`.
+    #[must_use]
+    pub fn address_of(&self, model_id: &str, path: &str, revision: &str) -> String {
+        self.served_at.clone().unwrap_or_else(|| {
+            let root = self.served_under.as_deref().unwrap_or(NOWHERE);
+            hub_file_url(root, model_id, path, revision)
+        })
     }
 
     /// This Hub with every head read refused for the rate limit.

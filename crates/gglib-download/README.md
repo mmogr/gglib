@@ -74,9 +74,9 @@ This crate is in the **Infrastructure Layer** — it orchestrates downloads usin
 - **One Row per Download** — The queue is served as one `QueueSnapshot`, on
   the REST route and the event stream alike: the running download, the waiting
   ones, and how the latest ended. A download is one row however many files it
-  has, with its bytes over all of them, its phase (`Finalizing` and
-  `Registering` between the last byte hitting disk and the model row being
-  written), and its text ready to print. A snapshot is sent when the queue
+  has, with its bytes over all of them, its phase (`Registering` between the
+  last byte hitting disk and the model row being written), and its text
+  ready to print. A snapshot is sent when the queue
   changes and four times a second while a file is fetched, each with the next
   `revision`.
 - **Speed and ETA** — Computed once, by the download's meter, using
@@ -106,11 +106,26 @@ This crate is in the **Infrastructure Layer** — it orchestrates downloads usin
   A weights file the GGUF reader refuses is registered all the same, without that
   metadata, and the download's completion message names the file and gives the
   reader's reason
-- **Resume Support** — A native transfer cut off part-way leaves its `.part`
-  file, and the next download of that file asks only for the bytes that are
-  missing. An upgrade's part is its commit's own (`<file>.<commit>.part`), so
-  the same upgrade tried again carries on from it and no other revision's
-  bytes are taken for its start. A connection that sends nothing for 30 s is
+- **One Revision** — A download is the snapshot it was resolved from: every
+  file carries its repository, that repository's commit, its size and its
+  SHA-256, and is fetched at that commit, so a repository that gains a
+  commit between two shards still gives both at the first. An image model's
+  companion is at its own repository's commit. The model is registered at
+  the download's own commit, with the tags from the same answer: what a
+  repository holds is asked once for a download.
+- **Files Already on Disk** — A file at a download's destination is hashed in
+  the worker, with `checking the … already on disk…` on its row. One that
+  hashes to the listed SHA-256 is kept, and nothing is asked of the Hub for
+  it. One of other bytes is fetched to a part beside it and renamed over it
+  once verified: it is never absent meanwhile, so the disk needs room for
+  both. A file a model being served uses is not replaced: the manager asks
+  before the fetch and again before the rename (`ServedFilesPort`), and a
+  refusal at the rename keeps the verified part for the next try.
+- **Resume Support** — A native transfer cut off part-way leaves its part,
+  `<file>.<first 16 hex digits of its SHA-256>.part`, and the next download
+  of the same bytes asks only for what is missing, at any commit; every
+  other part of that file is removed as a fetch starts, so a part of other
+  bytes is never carried on from. A connection that sends nothing for 30 s is
   dropped and the transfer carries on over a new one, saying so on the row
   (`no data for 30s, reconnecting (1 of 3)…`); a connection that breaks or
   cannot be opened once bytes have arrived is reconnected the same way
@@ -139,8 +154,10 @@ This crate is in the **Infrastructure Layer** — it orchestrates downloads usin
   passes. A companion is never counted as a shard, and a repair never deletes
   one.
 - **Native Downloads** — Every file is fetched with Rust `reqwest`: a resumable
-  ranged GET verified against the object's SHA-256, written to `<dest>.part`
-  and renamed into place only once it checks out. Needs nothing installed. The
+  ranged GET whose bytes are hashed and checked against the SHA-256 the
+  download was resolved with, written to the part and renamed into place
+  only once it checks out. An `X-Linked-Etag` naming other bytes refuses the
+  transfer before a byte is taken. Needs nothing installed. The
   daemon and the CLI fetch a large file as 16 ranges at once, handed to the
   writer in order (`executor/ranges.rs`); the phone fetches over one
   connection. Each file has one count (`executor/progress.rs`): bytes on disk

@@ -1,11 +1,14 @@
 //! A stand-in Hugging Face Hub and the CDN it sends a large file's bytes
 //! from, on two loopback ports, so the two are different origins.
 //!
-//! The Hub answers `resolve/` for one file, `model.gguf`, as the real one
-//! did on 2026-12-10: a `302` to a freshly signed CDN address, with the
-//! file's digest and size in `X-Linked-Etag` and `X-Linked-Size`. In
-//! small-file mode it answers a `307` to a path on itself instead, with a
-//! 40-hex etag that is not a SHA-256, and serves that path itself.
+//! The Hub answers `resolve/` for one file, `model.gguf`, at two
+//! revisions, [`COMMIT`] and `main`, as the real one did on 2026-12-10: a
+//! `302` to a freshly signed CDN address, with the file's digest and size
+//! in `X-Linked-Etag` and `X-Linked-Size`. In small-file mode it answers a
+//! `307` to a path on itself instead, with a 40-hex etag that is not a
+//! SHA-256, and serves that path itself. `main` holds the commit's bytes
+//! unless [`Options::main`] gives it others, as a repository that gained a
+//! commit since does; any other revision is not found.
 //!
 //! The CDN's path and `ETag` carry a stand-in Xet hash: 64 hex characters
 //! that are not the file's SHA-256, so a client that takes its digest from
@@ -42,6 +45,8 @@ pub(crate) use faults::{Fault, Rule};
 
 /// The file's name in the repository.
 const NAME: &str = "model.gguf";
+/// The commit the pair holds the file at.
+pub(crate) const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
 /// Where small-file mode's `307` points, on the Hub, before the etag.
 const CACHE: &str = "/api/resolve-cache/models/owner/repo/";
 
@@ -68,6 +73,9 @@ pub(crate) struct Options {
     /// The CDN's faults. For each request the first rule that matches and
     /// has turns left is applied.
     pub(crate) faults: Vec<Rule>,
+    /// The bytes `main` holds, when they are not [`COMMIT`]'s: the
+    /// repository gained a commit that changed the file.
+    pub(crate) main: Option<Vec<u8>>,
 }
 
 /// How the Hub refuses a lookup.
@@ -132,7 +140,8 @@ impl Shared {
 }
 
 struct Shared {
-    /// The file, then the file it changes to.
+    /// The file, then the file it changes to, then the file `main` holds
+    /// when it is another.
     files: Vec<File>,
     options: Options,
     rules: Mutex<Vec<Rule>>,
@@ -161,6 +170,7 @@ impl HubPair {
         let (cdn, cdn_origin) = bind().await;
         let mut files = vec![File::new(body)];
         files.extend(options.change.clone().map(|(_, body)| File::new(body)));
+        files.extend(options.main.clone().map(File::new));
         let shared = Arc::new(Shared {
             files,
             rules: Mutex::new(options.faults.clone()),
@@ -183,9 +193,15 @@ impl HubPair {
         }
     }
 
-    /// The file's address on the Hub: `<hub>/owner/repo/resolve/main/model.gguf`.
+    /// The file's address on the Hub at [`COMMIT`]:
+    /// `<hub>/owner/repo/resolve/<commit>/model.gguf`.
     pub(crate) fn resolve_url(&self) -> String {
-        format!("{}{}", self.hub_origin, resolve_path())
+        self.resolve_url_at(COMMIT)
+    }
+
+    /// The file's address on the Hub at `revision`.
+    pub(crate) fn resolve_url_at(&self, revision: &str) -> String {
+        format!("{}{}", self.hub_origin, resolve_path(revision))
     }
 
     /// `http://127.0.0.1:<port>` of the Hub.
@@ -198,9 +214,16 @@ impl HubPair {
         &self.shared.cdn_origin
     }
 
-    /// The SHA-256 of the file the pair started with, as hex.
+    /// The SHA-256 of the file the pair started with, as hex: the file at
+    /// [`COMMIT`].
     pub(crate) fn sha256(&self) -> &str {
         &self.shared.files[0].sha256
+    }
+
+    /// The SHA-256 of the file `main` holds, as hex.
+    pub(crate) fn main_sha256(&self) -> &str {
+        let main = self.shared.options.main.is_some();
+        &self.shared.files[if main { self.shared.files.len() - 1 } else { 0 }].sha256
     }
 
     /// Lapse every CDN address given so far: each is refused with `403`
@@ -254,8 +277,17 @@ impl Drop for HubPair {
     }
 }
 
-fn resolve_path() -> String {
-    format!("/owner/repo/resolve/main/{NAME}")
+fn resolve_path(revision: &str) -> String {
+    format!("/owner/repo/resolve/{revision}/{NAME}")
+}
+
+/// The revision a `resolve/` request for the file names, when it names
+/// one the pair holds the file at.
+fn revision_asked(path: &str) -> Option<&str> {
+    let revision = path
+        .strip_prefix("/owner/repo/resolve/")?
+        .strip_suffix(&format!("/{NAME}"))?;
+    [COMMIT, "main"].into_iter().find(|held| *held == revision)
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -318,7 +350,7 @@ async fn hub(shared: &Shared, request: &Request, stream: &mut TcpStream) -> io::
         .iter()
         .map(|value| ("RateLimit", value.clone()))
         .collect();
-    if request.path == resolve_path() {
+    if let Some(revision) = revision_asked(&request.path) {
         let n = shared.lookups.fetch_add(1, Ordering::SeqCst);
         match &options.refuse {
             Some((refused, Refusal::Limited { t })) if refused.contains(&n) => {
@@ -337,7 +369,10 @@ async fn hub(shared: &Shared, request: &Request, stream: &mut TcpStream) -> io::
             _ => {}
         }
         let changed = options.change.as_ref().is_some_and(|(from, _)| n >= *from);
-        let file = &shared.files[usize::from(changed)];
+        let file = match &options.main {
+            Some(_) if revision == "main" => shared.files.last().expect("main's file"),
+            _ => &shared.files[usize::from(changed)],
+        };
         let mut headers = limit;
         if options.small_file {
             let blob = &file.blob;

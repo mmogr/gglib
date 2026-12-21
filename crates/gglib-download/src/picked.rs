@@ -35,13 +35,16 @@ pub async fn download_pick(
 ) -> Result<Option<String>, DownloadError> {
     let hub: Arc<dyn HfClientPort> = Arc::new(CachedHub::new(client));
     let resolver = HfQuantizationResolver::new(Arc::clone(&hub), Arc::clone(&parser));
-    let available = resolver.list_available(repo_id).await?;
+    let listing = resolver.list_available(repo_id).await?;
     let source = HubSource {
         client: hub,
         parser,
     };
-    Ok(pick_among(&source, repo_id, &available, budget_bytes)
-        .await?
-        .ok()
-        .map(|pick| available[pick.index].label.clone()))
+    let available = &listing.variants;
+    Ok(
+        pick_among(&source, repo_id, &listing.commit, available, budget_bytes)
+            .await?
+            .ok()
+            .map(|pick| available[pick.index].label.clone()),
+    )
 }

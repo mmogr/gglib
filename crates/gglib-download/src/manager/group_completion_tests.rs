@@ -2,6 +2,9 @@
 
 use std::path::PathBuf;
 
+use gglib_core::ports::huggingface::fake_hub::commit_of;
+use gglib_core::ports::{ResolvedFile, STAND_IN_REPO};
+
 use super::*;
 use crate::manager::shard_group_tracker::ShardGroupTracker;
 use crate::queue::ShardGroupId;
@@ -15,9 +18,18 @@ fn job(file: &str) -> CompletedJob {
         primary_path: dir().join(file),
         all_paths: vec![dir().join(file)],
         repo_id: "owner/zeta-GGUF".to_string(),
-        commit_sha: "rev:main".to_string(),
         variant_label: Some("Q8_0".to_owned()),
         files: vec![file.to_string()],
+    }
+}
+
+/// The download `files` were resolved as, its repository tagged `tags`.
+fn resolution(files: Vec<ResolvedFile>, tags: &[&str]) -> Resolution {
+    Resolution {
+        label: "Q8_0".to_owned(),
+        files,
+        is_sharded: false,
+        tags: tags.iter().map(ToString::to_string).collect(),
     }
 }
 
@@ -26,8 +38,9 @@ fn job(file: &str) -> CompletedJob {
 fn group(shards: &[&str], with_projector: bool) -> Vec<ResolvedFile> {
     let weights = shards
         .iter()
-        .map(|name| ResolvedFile::with_size(*name, 1_000));
-    let projector = with_projector.then(|| ResolvedFile::projector("mmproj-F16.gguf", 300, None));
+        .map(|name| ResolvedFile::stand_in(*name, 1_000));
+    let projector =
+        with_projector.then(|| ResolvedFile::stand_in_projector("mmproj-F16.gguf", 300));
     weights.chain(projector).collect()
 }
 
@@ -37,7 +50,7 @@ fn complete(shards: &[&str], with_projector: bool) -> GroupComplete {
     let first = job(shards[0]);
     GroupComplete {
         ordered_paths: entries.iter().map(|file| dir().join(&file.path)).collect(),
-        metadata: GroupMetadata::of(&first, entries),
+        metadata: GroupMetadata::of(&first, &resolution(entries, &[])),
     }
 }
 
@@ -51,7 +64,7 @@ const THREE: [&str; 3] = [
 
 #[test]
 fn one_weights_file_and_a_projector_are_an_unsharded_model() {
-    let download = complete(&["zeta.Q8_0.gguf"], true).into_completed_download(vec![]);
+    let download = complete(&["zeta.Q8_0.gguf"], true).into_completed_download();
 
     assert_eq!(download.primary_path, dir().join("zeta.Q8_0.gguf"));
     assert_eq!(download.projector_path, Some(dir().join("mmproj-F16.gguf")));
@@ -64,7 +77,7 @@ fn one_weights_file_and_a_projector_are_an_unsharded_model() {
 
 #[test]
 fn three_shards_and_a_projector_are_three_shards() {
-    let download = complete(&THREE, true).into_completed_download(vec![]);
+    let download = complete(&THREE, true).into_completed_download();
 
     assert_eq!(download.primary_path, dir().join(THREE[0]));
     assert_eq!(download.projector_path, Some(dir().join("mmproj-F16.gguf")));
@@ -77,7 +90,7 @@ fn three_shards_and_a_projector_are_three_shards() {
 
 #[test]
 fn a_group_without_a_projector_has_none() {
-    let download = complete(&["zeta.Q8_0.gguf"], false).into_completed_download(vec![]);
+    let download = complete(&["zeta.Q8_0.gguf"], false).into_completed_download();
 
     assert_eq!(download.projector_path, None);
     assert_eq!(download.primary_path, dir().join("zeta.Q8_0.gguf"));
@@ -86,12 +99,16 @@ fn a_group_without_a_projector_has_none() {
 
 #[test]
 fn the_tags_and_identity_are_carried_over() {
-    let download =
-        complete(&["zeta.Q8_0.gguf"], true).into_completed_download(vec!["vision".to_string()]);
+    let entries = group(&["zeta.Q8_0.gguf"], true);
+    let download = GroupComplete {
+        ordered_paths: entries.iter().map(|file| dir().join(&file.path)).collect(),
+        metadata: GroupMetadata::of(&job("zeta.Q8_0.gguf"), &resolution(entries, &["vision"])),
+    }
+    .into_completed_download();
 
     assert_eq!(download.hf_tags, ["vision"]);
     assert_eq!(download.repo_id, "owner/zeta-GGUF");
-    assert_eq!(download.commit_sha, "rev:main");
+    assert_eq!(download.commit_sha, commit_of(STAND_IN_REPO));
     assert_eq!(download.variant_label.as_deref(), Some("Q8_0"));
 }
 
@@ -107,21 +124,19 @@ fn a_companion_is_handed_over_apart_and_is_not_a_shard() {
         .join("comfyanonymous_flux_text_encoders")
         .join("t5xxl_fp16.safetensors");
     let entries = vec![
-        ResolvedFile::with_size("zeta.Q8_0.gguf", 1_000),
-        ResolvedFile::projector("mmproj-F16.gguf", 300, None),
-        ResolvedFile::companion(
+        ResolvedFile::stand_in("zeta.Q8_0.gguf", 1_000),
+        ResolvedFile::stand_in_projector("mmproj-F16.gguf", 300),
+        ResolvedFile::stand_in_companion(
             ComponentRole::Vae,
             "unsloth/FLUX.1-schnell",
             "ae.safetensors",
             10,
-            None,
         ),
-        ResolvedFile::companion(
+        ResolvedFile::stand_in_companion(
             ComponentRole::T5xxl,
             "comfyanonymous/flux_text_encoders",
             "t5xxl_fp16.safetensors",
             10,
-            None,
         ),
     ];
     let complete = GroupComplete {
@@ -131,10 +146,10 @@ fn a_companion_is_handed_over_apart_and_is_not_a_shard() {
             vae.clone(),
             t5.clone(),
         ],
-        metadata: GroupMetadata::of(&job("zeta.Q8_0.gguf"), entries),
+        metadata: GroupMetadata::of(&job("zeta.Q8_0.gguf"), &resolution(entries, &[])),
     };
 
-    let download = complete.into_completed_download(vec![]);
+    let download = complete.into_completed_download();
 
     assert_eq!(download.primary_path, dir().join("zeta.Q8_0.gguf"));
     assert!(!download.is_sharded, "a companion is not a shard");
@@ -177,7 +192,7 @@ fn the_companions_linked_and_refused_are_announced() {
 fn a_kept_link_to_another_file_is_not_named_linked() {
     let vae = PathBuf::from("models/unsloth_FLUX.1-schnell/ae.safetensors");
     let clip = PathBuf::from("models/comfyanonymous_flux_text_encoders/clip_l.safetensors");
-    let mut download = complete(&["zeta.Q8_0.gguf"], false).into_completed_download(vec![]);
+    let mut download = complete(&["zeta.Q8_0.gguf"], false).into_completed_download();
     download.components = vec![
         (ComponentRole::Vae, vae.clone()),
         (ComponentRole::ClipL, clip),
@@ -212,8 +227,8 @@ fn a_kept_link_to_another_file_is_not_named_linked() {
 fn the_projectors_job_computes_the_metadata_of_the_weights() {
     let entries = group(&["zeta.Q8_0.gguf"], true);
 
-    let from_weights = GroupMetadata::of(&job("zeta.Q8_0.gguf"), entries.clone());
-    let from_projector = GroupMetadata::of(&job("mmproj-F16.gguf"), entries);
+    let from_weights = GroupMetadata::of(&job("zeta.Q8_0.gguf"), &resolution(entries.clone(), &[]));
+    let from_projector = GroupMetadata::of(&job("mmproj-F16.gguf"), &resolution(entries, &[]));
 
     assert_eq!(from_weights, from_projector);
     assert_eq!(from_projector.primary_filename, "zeta.Q8_0.gguf");
@@ -221,22 +236,18 @@ fn the_projectors_job_computes_the_metadata_of_the_weights() {
 
 #[test]
 fn the_primary_filename_of_a_sharded_group_has_no_shard_number() {
-    let metadata = GroupMetadata::of(&job(THREE[1]), group(&THREE, true));
+    let metadata = GroupMetadata::of(&job(THREE[1]), &resolution(group(&THREE, true), &[]));
 
     assert_eq!(metadata.primary_filename, "zeta.Q8_0.gguf");
 }
 
 #[test]
 fn a_group_is_complete_at_every_file_the_projector_included() {
-    let shard = ShardInfo::new(0, 3, THREE[0]);
+    let with = GroupMetadata::of(&job(THREE[0]), &resolution(group(&THREE, true), &[]));
+    let without = GroupMetadata::of(&job(THREE[0]), &resolution(group(&THREE, false), &[]));
 
-    let with = GroupMetadata::of(&job(THREE[0]), group(&THREE, true));
-    let without = GroupMetadata::of(&job(THREE[0]), group(&THREE, false));
-    let unkept = GroupMetadata::of(&job(THREE[0]), vec![]);
-
-    assert_eq!(with.expected_files(&shard), 4);
-    assert_eq!(without.expected_files(&shard), 3);
-    assert_eq!(unkept.expected_files(&shard), 3);
+    assert_eq!(with.expected_files(), 4);
+    assert_eq!(without.expected_files(), 3);
 }
 
 /// The whole path: each file's job reports to the tracker, the projector
@@ -246,32 +257,31 @@ fn the_tracker_completes_a_group_whose_projector_finished_first() {
     let entries = group(&["zeta.Q8_0.gguf"], true);
     let group_id = ShardGroupId::new("owner/zeta-GGUF:Q8_0:0");
     let mut tracker = ShardGroupTracker::new();
-    let weights_place = ShardInfo::new(0, 1, "zeta.Q8_0.gguf");
 
     let projector_job = job("mmproj-F16.gguf");
-    let metadata = GroupMetadata::of(&projector_job, entries.clone());
+    let metadata = GroupMetadata::of(&projector_job, &resolution(entries.clone(), &[]));
     let after_projector = tracker.on_shard_done(
         &group_id,
         1,
         projector_job.primary_path,
-        metadata.expected_files(&weights_place),
+        metadata.expected_files(),
         &metadata,
     );
     assert!(after_projector.is_none(), "the weights are still to come");
 
     let weights_job = job("zeta.Q8_0.gguf");
-    let metadata = GroupMetadata::of(&weights_job, entries);
+    let metadata = GroupMetadata::of(&weights_job, &resolution(entries, &[]));
     let done = tracker
         .on_shard_done(
             &group_id,
             0,
             weights_job.primary_path,
-            metadata.expected_files(&weights_place),
+            metadata.expected_files(),
             &metadata,
         )
         .expect("both files are on disk");
 
-    let download = done.into_completed_download(vec![]);
+    let download = done.into_completed_download();
     assert_eq!(download.primary_path, dir().join("zeta.Q8_0.gguf"));
     assert_eq!(download.projector_path, Some(dir().join("mmproj-F16.gguf")));
 }
@@ -280,7 +290,7 @@ fn the_tracker_completes_a_group_whose_projector_finished_first() {
 
 #[test]
 fn the_message_counts_the_weights_shards_and_names_the_projector() {
-    let download = complete(&THREE, true).into_completed_download(vec![]);
+    let download = complete(&THREE, true).into_completed_download();
 
     let message = completion_message(&download, None, None);
 
@@ -293,7 +303,7 @@ fn the_message_counts_the_weights_shards_and_names_the_projector() {
 
 #[test]
 fn the_message_of_one_weights_file_and_a_projector_says_model() {
-    let download = complete(&["zeta.Q8_0.gguf"], true).into_completed_download(vec![]);
+    let download = complete(&["zeta.Q8_0.gguf"], true).into_completed_download();
 
     let message = completion_message(&download, None, None);
 
@@ -303,7 +313,7 @@ fn the_message_of_one_weights_file_and_a_projector_says_model() {
 
 #[test]
 fn the_message_reports_a_projector_that_was_not_linked() {
-    let download = complete(&["zeta.Q8_0.gguf"], true).into_completed_download(vec![]);
+    let download = complete(&["zeta.Q8_0.gguf"], true).into_completed_download();
 
     let message = completion_message(&download, None, Some("it holds weights"));
 
@@ -315,7 +325,7 @@ fn the_message_reports_a_projector_that_was_not_linked() {
 
 #[test]
 fn the_message_without_a_projector_is_the_download_alone() {
-    let download = complete(&["zeta.Q8_0.gguf"], false).into_completed_download(vec![]);
+    let download = complete(&["zeta.Q8_0.gguf"], false).into_completed_download();
 
     assert_eq!(
         completion_message(&download, None, None),
@@ -328,7 +338,7 @@ fn the_message_without_a_projector_is_the_download_alone() {
 
 #[test]
 fn the_message_names_weights_the_reader_refused_and_gives_its_reason() {
-    let download = complete(&["zeta.Q8_0.gguf"], false).into_completed_download(vec![]);
+    let download = complete(&["zeta.Q8_0.gguf"], false).into_completed_download();
 
     assert_eq!(
         completion_message(&download, Some("Invalid GGUF format: no magic"), None),
@@ -345,7 +355,7 @@ fn the_message_names_weights_the_reader_refused_and_gives_its_reason() {
 /// read.
 #[test]
 fn the_message_reports_refused_weights_after_what_it_says_of_the_projector() {
-    let download = complete(&THREE, true).into_completed_download(vec![]);
+    let download = complete(&THREE, true).into_completed_download();
     let unread = format!(". {} was added without its details: no magic", THREE[0]);
 
     let linked = completion_message(&download, Some("no magic"), None);

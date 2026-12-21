@@ -40,8 +40,8 @@ pub(super) struct Feed<'r> {
 
 /// What a pass left once its writer is finished.
 pub(super) struct Fed {
-    /// The hash of every byte of the part, when it was hashed.
-    pub(super) hasher: Option<Sha256>,
+    /// The hash of every byte of the part.
+    pub(super) hasher: Sha256,
     /// The part's length: the front edge.
     pub(super) written: u64,
     /// Bytes this pass received from the network.

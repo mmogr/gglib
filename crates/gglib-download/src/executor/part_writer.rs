@@ -1,7 +1,7 @@
 //! The one writer of a `.part` file.
 //!
 //! It takes the file's bytes strictly in the order they are handed over,
-//! hashes them when it is given a hasher, and appends them to the part on a
+//! hashes them, and appends them to the part on a
 //! blocking thread of its own, fed through a bounded queue, so network reads
 //! overlap disk I/O instead of serializing with it, and no async worker
 //! thread ever blocks on a syscall. Whatever fetches the bytes feeds it, and
@@ -49,18 +49,14 @@ pub(super) struct SinkClosed;
 /// meets is lost. Every exit of a transfer goes through `finish` instead.
 pub(super) struct PartWriter {
     tx: mpsc::Sender<Bytes>,
-    sink: JoinHandle<std::io::Result<Option<Sha256>>>,
+    sink: JoinHandle<std::io::Result<Sha256>>,
 }
 
 impl PartWriter {
     /// Open the part at `path`, appending to what it holds or truncating it,
     /// and start the thread that writes it. `hasher` is fed every byte handed
     /// over after it; on a resume it already holds the part's bytes on disk.
-    pub(super) fn open(
-        path: &Path,
-        appending: bool,
-        hasher: Option<Sha256>,
-    ) -> Result<Self, NativeError> {
+    pub(super) fn open(path: &Path, appending: bool, hasher: Sha256) -> Result<Self, NativeError> {
         let file = std::fs::OpenOptions::new()
             .create(true)
             .write(true)
@@ -72,7 +68,7 @@ impl PartWriter {
     }
 
     /// Start the thread that writes `file`.
-    fn start(file: std::fs::File, hasher: Option<Sha256>) -> Self {
+    fn start(file: std::fs::File, hasher: Sha256) -> Self {
         let (tx, rx) = mpsc::channel(SINK_QUEUE_CHUNKS);
         Self {
             tx,
@@ -98,7 +94,7 @@ impl PartWriter {
     /// Close the queue and wait for the thread to write and flush what it
     /// was handed, mapping its two failure layers onto [`NativeError`].
     /// Returns the hasher, fed every byte handed over.
-    pub(super) async fn finish(self) -> Result<Option<Sha256>, NativeError> {
+    pub(super) async fn finish(self) -> Result<Sha256, NativeError> {
         let Self { tx, sink } = self;
         drop(tx);
         match sink.await {
@@ -129,16 +125,14 @@ fn pieces(mut bytes: Bytes) -> impl Iterator<Item = Bytes> {
 /// Returns the hasher once the channel closes and the buffer is flushed.
 fn spawn_sink(
     file: std::fs::File,
-    mut hasher: Option<Sha256>,
+    mut hasher: Sha256,
     mut rx: mpsc::Receiver<Bytes>,
-) -> JoinHandle<std::io::Result<Option<Sha256>>> {
+) -> JoinHandle<std::io::Result<Sha256>> {
     tokio::task::spawn_blocking(move || {
         let mut writer = BufWriter::with_capacity(SINK_BUF_BYTES, file);
         while let Some(chunk) = rx.blocking_recv() {
             writer.write_all(&chunk)?;
-            if let Some(h) = hasher.as_mut() {
-                h.update(&chunk);
-            }
+            hasher.update(&chunk);
         }
         writer.flush()?;
         Ok(hasher)

@@ -19,15 +19,20 @@ fn model(id: i64, weights: &Path, projector: Option<&Path>) -> Model {
     Model::stored(id, &new)
 }
 
+/// The record of file `name` at `index`: a projector when it is named as
+/// one, weights otherwise.
 fn file(index: i32, name: &str) -> ModelFile {
     ModelFile {
-        id: i64::from(index) + 1,
         model_id: 3,
-        file_path: name.to_owned(),
         file_index: index,
-        expected_size: 1,
-        hf_oid: None,
-        last_verified_at: None,
+        file_path: name.to_owned(),
+        role: if name.contains("mmproj") {
+            ModelFileRole::Projector
+        } else {
+            ModelFileRole::Weights
+        },
+        size: 1,
+        sha256: "0".repeat(64),
     }
 }
 
@@ -124,10 +129,11 @@ fn projectors_in_use_are_offered_each_once() {
     assert_eq!(choices, expected);
 }
 
-/// What a file is comes from its header: a projector named like weights is
-/// offered, and weights named like a projector are not.
+/// An own file is offered when its record says it is the projector and its
+/// header agrees, whatever its name; one recorded as weights is not, and
+/// neither is one whose header is no projector's.
 #[test]
-fn an_own_file_is_offered_by_its_header_whatever_its_name() {
+fn an_own_file_is_offered_by_its_record_and_header_whatever_its_name() {
     let dir = tempfile::tempdir().unwrap();
     let dir = crate::paths::canonical(dir.path()).unwrap();
     let weights = dir.join("X.Q8_0.gguf");
@@ -136,10 +142,14 @@ fn an_own_file_is_offered_by_its_header_whatever_its_name() {
     std::fs::write(&weights, b"weights").unwrap();
     std::fs::write(&renamed, b"projector").unwrap();
     std::fs::write(&misnamed, b"weights").unwrap();
+    let as_projector = |index, name| ModelFile {
+        role: ModelFileRole::Projector,
+        ..file(index, name)
+    };
     let files = [
         file(0, "X.Q8_0.gguf"),
-        file(1, "vision-F16.gguf"),
-        file(2, "mmproj-Q4_K_M.gguf"),
+        as_projector(1, "vision-F16.gguf"),
+        as_projector(2, "mmproj-Q4_K_M.gguf"),
     ];
     let this = model(3, &weights, None);
 

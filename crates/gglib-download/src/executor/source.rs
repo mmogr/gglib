@@ -9,15 +9,14 @@
 
 use reqwest::{Response, StatusCode};
 
-use super::address::{Address, Answer, Found, Located};
+use super::address::{Address, Answer, Found};
 use super::native::{NativeDownload, NativeError, check_range, total_size};
 use super::ranges::RangePlan;
 
 /// What a pass has to do.
 pub(super) enum Pass {
-    /// Nothing: the part holds the whole file already. Check it against
-    /// this digest.
-    Whole(Option<String>),
+    /// Nothing: the part holds the whole file already, to be checked.
+    Whole,
     /// Feed the part as placed.
     Feed(Placed),
 }
@@ -25,8 +24,6 @@ pub(super) enum Pass {
 /// Where a pass's bytes come from, where they go in the file, and what the
 /// source says of the file.
 pub(super) struct Placed {
-    /// The file's SHA-256, as the walk that found it gave it.
-    pub(super) digest: Option<String>,
     /// The file's size, as the source states it.
     pub(super) total: Option<u64>,
     /// The byte of the file the source's first byte is: the part's length
@@ -39,8 +36,9 @@ pub(super) struct Placed {
 pub(super) enum Feeder {
     /// One connection's answer.
     One(Response),
-    /// Ranges, at once, of the file at `there`, `size` bytes long.
-    Ranges { there: Located, size: u64 },
+    /// Ranges, at once, of the file at the address found, `size` bytes
+    /// long.
+    Ranges { size: u64 },
 }
 
 /// What a pass over `plan` does for a part of `resume_from` bytes.
@@ -58,12 +56,11 @@ pub(super) async fn place(
         Found::There(there) => there,
     };
     match there.size {
-        Some(size) if resume_from > 0 && size <= resume_from => Ok(Pass::Whole(there.digest)),
+        Some(size) if resume_from > 0 && size <= resume_from => Ok(Pass::Whole),
         Some(size) if size - resume_from > plan.least_left => Ok(Pass::Feed(Placed {
-            digest: there.digest.clone(),
             total: Some(size),
             start_at: resume_from,
-            feeder: Feeder::Ranges { there, size },
+            feeder: Feeder::Ranges { size },
         })),
         _ => one(address.open(resume_from).await?, req, resume_from),
     }
@@ -75,7 +72,7 @@ fn one(answer: Answer, req: &NativeDownload<'_>, resume_from: u64) -> Result<Pas
     let status = answer.response.status();
     // A range past the end: the server has all of it already.
     if status == StatusCode::RANGE_NOT_SATISFIABLE && resume_from > 0 {
-        return Ok(Pass::Whole(answer.digest));
+        return Ok(Pass::Whole);
     }
     if !status.is_success() {
         return Err(refusal(status, req));
@@ -95,7 +92,6 @@ fn one(answer: Answer, req: &NativeDownload<'_>, resume_from: u64) -> Result<Pas
         .size
         .or_else(|| total_size(answer.response.headers(), start_at));
     Ok(Pass::Feed(Placed {
-        digest: answer.digest,
         total,
         start_at,
         feeder: Feeder::One(answer.response),

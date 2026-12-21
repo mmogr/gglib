@@ -76,12 +76,7 @@ async fn an_upgrade_queued_through_the_port_is_run_with_nothing_else_queued() {
     let manager = manager_that_cannot_write(dir.path());
 
     let id = Arc::clone(&manager)
-        .queue_upgrade(
-            REPO.to_string(),
-            "Q8_0".to_string(),
-            42,
-            "abc123".to_string(),
-        )
+        .queue_upgrade(REPO.to_string(), "Q8_0".to_string(), 42)
         .await
         .unwrap();
 
@@ -126,8 +121,13 @@ async fn a_quantization_asked_for_by_its_name_is_the_one_queued() {
             .unwrap();
 
         assert_eq!(id.to_string(), format!("{REPO}:{name}"));
-        let kept = manager.file_entries_map.lock().await[&id.to_string()].clone();
-        let queued: Vec<&str> = kept.iter().map(|file| file.path.as_str()).collect();
+        let queued: Vec<String> = manager
+            .queue
+            .read()
+            .await
+            .pending_items()
+            .map(|item| item.file.path.clone())
+            .collect();
         assert_eq!(queued, [file], "asked for {name}");
     }
 }

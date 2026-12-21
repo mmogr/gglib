@@ -27,7 +27,7 @@ use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
 use super::limited::{self, Limited};
-use super::native::{NativeDownload, NativeError, describe, expected_digest};
+use super::native::{NativeDownload, NativeError, describe, expected_digest, refuse_other_bytes};
 use gglib_core::hub_limit::HubGate;
 
 /// Redirect hops to follow before giving up.
@@ -59,8 +59,6 @@ struct Held {
 pub(super) struct Located {
     /// The signed address the bytes are read from.
     pub(super) url: Url,
-    /// The file's SHA-256, from the walk's `X-Linked-Etag`.
-    pub(super) digest: Option<String>,
     /// The file's size, from the walk's `X-Linked-Size`.
     pub(super) size: Option<u64>,
 }
@@ -68,8 +66,6 @@ pub(super) struct Located {
 /// An answer with the bytes, or the refusal that ends the request.
 pub(super) struct Answer {
     pub(super) response: Response,
-    /// The file's SHA-256 as the walk that found this answer gave it.
-    pub(super) digest: Option<String>,
     /// The file's size as the Hub gave it, for an answer from another
     /// origin; `None` on the asked one, whose answer says its own size.
     pub(super) size: Option<u64>,
@@ -213,7 +209,9 @@ impl<'a> Address<'a> {
     /// its `RateLimit` header noted in the gate; a refusal for the rate limit
     /// (429) ends the walk in [`NativeError::RateLimited`]. The digest is
     /// the first `X-Linked-Etag` a hop gives: never the other origin's
-    /// `ETag`, nor anything in its address, which name a Xet hash.
+    /// `ETag`, nor anything in its address, which name a Xet hash. One that
+    /// is not the download's own SHA-256 ends the walk in
+    /// [`NativeError::OtherBytes`], with nothing asked of the other origin.
     ///
     /// Redirects are followed here rather than by `reqwest` because the
     /// digest lives on the hop that automatic following would consume.
@@ -224,7 +222,7 @@ impl<'a> Address<'a> {
             .map_err(|e| NativeError::Refused(format!("invalid URL {}: {e}", req.url)))?;
         let origin = url.origin();
         let asked = url.path().to_owned();
-        let mut digest: Option<String> = None;
+        let mut digest_read = false;
         let mut size: Option<u64> = None;
 
         for _ in 0..MAX_REDIRECTS {
@@ -238,8 +236,12 @@ impl<'a> Address<'a> {
             if let Some(refused) = limited::heard(self.gate, &response, &asked) {
                 return Err(NativeError::RateLimited(refused));
             }
-            if digest.is_none() {
-                digest = expected_digest(response.headers());
+            if !digest_read {
+                let digest = expected_digest(response.headers());
+                digest_read = digest.is_some();
+                // The Hub names other bytes than the download's own: no
+                // byte of them is taken.
+                refuse_other_bytes(req, digest.as_deref())?;
             }
             if size.is_none() {
                 size = linked_size(&response);
@@ -247,13 +249,12 @@ impl<'a> Address<'a> {
             if !response.status().is_redirection() {
                 return Ok(Found::Here(Answer {
                     response,
-                    digest,
                     size: None,
                 }));
             }
             url = next_hop(&url, &response)?;
             if url.origin() != origin {
-                return Ok(Found::There(Located { url, digest, size }));
+                return Ok(Found::There(Located { url, size }));
             }
         }
 
@@ -280,7 +281,6 @@ impl<'a> Address<'a> {
             if !status.is_redirection() {
                 return Ok(Answer {
                     response,
-                    digest: there.digest.clone(),
                     size: there.size,
                 });
             }

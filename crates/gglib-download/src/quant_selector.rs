@@ -33,7 +33,7 @@ use std::sync::Arc;
 use gglib_core::download::{
     Contender, DownloadError, FitJudge, MemoryFit, NoWeights, Pick, PickReason, pick_variant,
 };
-use gglib_core::ports::huggingface::{label_refusal, largest_projector};
+use gglib_core::ports::huggingface::{LabelMismatch, label_refusal, largest_projector};
 use gglib_core::ports::{HfQuantInfo, QuantizationResolver};
 
 use crate::resolver::requested_variant;
@@ -76,7 +76,8 @@ impl QuantizationSelector {
         requested: Option<&str>,
         budget_bytes: Option<u64>,
     ) -> Result<String, DownloadError> {
-        let available = self.resolver.list_available(repo_id).await?;
+        let listing = self.resolver.list_available(repo_id).await?;
+        let (commit, available) = (listing.commit.as_str(), listing.variants.as_slice());
         let labels: Vec<&str> = available.iter().map(|v| v.label.as_str()).collect();
 
         if available.is_empty() {
@@ -86,33 +87,46 @@ impl QuantizationSelector {
         }
 
         if let Some(request) = requested {
-            let label = requested_variant(self.resolver.as_ref(), repo_id, &available, request)
-                .await?
-                .map_err(|mismatch| {
-                    DownloadError::other(label_refusal(repo_id, request, &labels, &mismatch))
-                })?
-                .label
-                .clone();
-            self.refuse_unless_a_model(repo_id, &available, &label)
+            let label =
+                requested_variant(self.resolver.as_ref(), repo_id, commit, available, request)
+                    .await?
+                    .map_err(|mismatch| {
+                        let said = label_refusal(repo_id, request, &labels, &mismatch);
+                        match mismatch {
+                            LabelMismatch::None => DownloadError::not_found(said),
+                            LabelMismatch::Ambiguous(_) => DownloadError::other(said),
+                        }
+                    })?
+                    .label
+                    .clone();
+            self.refuse_unless_a_model(repo_id, commit, available, &label)
                 .await?;
             return Ok(label);
         }
 
-        let pick = pick_among(self.variants.as_ref(), repo_id, &available, budget_bytes)
-            .await?
-            .map_err(|NoWeights| {
-                DownloadError::other(format!("No model in '{repo_id}', {NoWeights}"))
-            })?;
+        let pick = pick_among(
+            self.variants.as_ref(),
+            repo_id,
+            commit,
+            available,
+            budget_bytes,
+        )
+        .await?
+        .map_err(|NoWeights| {
+            DownloadError::other(format!("No model in '{repo_id}', {NoWeights}"))
+        })?;
         let label = available[pick.index].label.clone();
         log_pick(repo_id, &label, pick, budget_bytes);
         Ok(label)
     }
 
-    /// Refuse the variant labelled `label` among `available` when its
-    /// header says it is a draft, a helper or a projector.
+    /// Refuse the variant labelled `label` among `available`, listed at
+    /// `revision`, when its header says it is a draft, a helper or a
+    /// projector.
     async fn refuse_unless_a_model(
         &self,
         repo_id: &str,
+        revision: &str,
         available: &[HfQuantInfo],
         label: &str,
     ) -> Result<(), DownloadError> {
@@ -120,7 +134,7 @@ impl QuantizationSelector {
             return Ok(());
         };
         let judged = HfQuantInfo {
-            role: Some(self.resolver.role_of(repo_id, variant).await?),
+            role: Some(self.resolver.role_of(repo_id, revision, variant).await?),
             ..variant.clone()
         };
         judged
@@ -146,6 +160,7 @@ impl QuantizationSelector {
 pub(crate) async fn pick_among(
     source: &dyn VariantSource,
     repo_id: &str,
+    revision: &str,
     available: &[HfQuantInfo],
     budget_bytes: Option<u64>,
 ) -> Result<Result<Pick, NoWeights>, DownloadError> {
@@ -156,7 +171,7 @@ pub(crate) async fn pick_among(
             role: variant.role,
         })
         .collect();
-    let reader = source.reader(repo_id, available);
+    let reader = source.reader(repo_id, revision, available);
     // A download fetches the repository's projector with whichever size it
     // takes, and a load counts it beside the weights. The listing leaves
     // most roles open, so each open one is read from its head (the reader

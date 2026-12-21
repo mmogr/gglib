@@ -121,11 +121,8 @@ impl DownloadManagerPort for MockDownloadManager {
         repo_id: String,
         quantization: String,
         model_id: i64,
-        commit: String,
     ) -> Result<DownloadId, DownloadError> {
-        self.record(format!(
-            "queue_upgrade {repo_id} {quantization} {model_id} {commit}"
-        ));
+        self.record(format!("queue_upgrade {repo_id} {quantization} {model_id}"));
         if let Some(refused) = &self.queue_refusal {
             return Err(refused.clone());
         }
@@ -152,10 +149,6 @@ impl DownloadManagerPort for MockDownloadManager {
 
     async fn cancel_all(&self) -> Result<(), DownloadError> {
         Ok(())
-    }
-
-    async fn active_count(&self) -> Result<u32, DownloadError> {
-        Ok(0)
     }
 
     async fn remove_from_queue(&self, id: &DownloadId) -> Result<(), DownloadError> {

@@ -79,17 +79,22 @@ impl<B: HttpBackend + Send + Sync> HfClientPort for HfClient<B> {
         self.snapshot(&repo).await.map_err(map_error)
     }
 
-    /// Fetch `generation_config.json` from the `resolve` endpoint.
+    /// Fetch `generation_config.json` at `revision` from the `resolve`
+    /// endpoint.
     ///
     /// A repo without one answers 404, which is the ordinary case for a GGUF
     /// quant repo and is mapped to `Ok(None)` rather than an error — the file
     /// being absent is not a failure to fetch it. Every other failure stays an
     /// `Err` so the caller can tell "no config published" from "could not
     /// look", even though today it treats both as a reason to fall back.
-    async fn fetch_generation_config(&self, model_id: &str) -> HfPortResult<Option<String>> {
+    async fn fetch_generation_config(
+        &self,
+        model_id: &str,
+        revision: &str,
+    ) -> HfPortResult<Option<String>> {
         parse_repo(model_id)?;
 
-        let raw = file_address(&self.config, model_id, "generation_config.json", "main");
+        let raw = file_address(&self.config, model_id, "generation_config.json", revision);
         let url = url::Url::parse(&raw).map_err(|e| HfPortError::Configuration {
             message: e.to_string(),
         })?;
@@ -111,10 +116,16 @@ impl<B: HttpBackend + Send + Sync> HfClientPort for HfClient<B> {
         file_address(&self.config, model_id, path, revision)
     }
 
-    async fn read_head(&self, model_id: &str, path: &str, max_bytes: u64) -> HfPortResult<Vec<u8>> {
+    async fn read_head(
+        &self,
+        model_id: &str,
+        path: &str,
+        revision: &str,
+        max_bytes: u64,
+    ) -> HfPortResult<Vec<u8>> {
         let repo = parse_repo(model_id)?;
 
-        self.read_head(&repo, path, max_bytes)
+        self.read_head(&repo, path, revision, max_bytes)
             .await
             .map_err(map_error)
     }
@@ -123,12 +134,13 @@ impl<B: HttpBackend + Send + Sync> HfClientPort for HfClient<B> {
         &self,
         model_id: &str,
         path: &str,
+        revision: &str,
         start: u64,
         max_bytes: u64,
     ) -> HfPortResult<Vec<u8>> {
         let repo = parse_repo(model_id)?;
 
-        self.read_range(&repo, path, start, max_bytes)
+        self.read_range(&repo, path, revision, start, max_bytes)
             .await
             .map_err(map_error)
     }

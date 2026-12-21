@@ -3,4 +3,4 @@
 /**
  * What a download in the queue is doing.
  */
-export type DownloadPhase = "queued" | "downloading" | "finalizing" | "registering";
+export type DownloadPhase = "queued" | "downloading" | "registering";

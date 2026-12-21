@@ -18,6 +18,8 @@ mod group_registration_tests;
 #[cfg(test)]
 mod projector_group_tests;
 #[cfg(test)]
+mod revision_tests;
+#[cfg(test)]
 mod runner_tests;
 #[cfg(test)]
 mod test_support;
@@ -43,11 +45,10 @@ use gglib_core::download::{
 use gglib_core::events::AppEvent;
 use gglib_core::ports::{
     AppEventEmitter, DownloadManagerConfig, DownloadManagerPort, GgufParserPort, HfClientPort,
-    ModelRegistrarPort, QuantizationResolver, ResolvedFile,
+    ModelRegistrarPort, QuantizationResolver, ServedFilesPort,
 };
 
 use crate::cached_hub::CachedHub;
-use crate::executor::known_size;
 use crate::quant_selector::QuantizationSelector;
 use crate::queue::{DownloadQueue, QueuedItem};
 use crate::resolver::HfQuantizationResolver;
@@ -89,7 +90,7 @@ struct ActiveJob {
     /// The file being fetched, as it came off the queue.
     item: QueuedItem,
     /// What the download is doing: fetching this file, or, once its last
-    /// file is in, being finalized and registered.
+    /// file is in, being registered.
     phase: DownloadPhase,
 }
 
@@ -267,7 +268,7 @@ pub struct DownloadManagerImpl {
     model_registrar: Arc<dyn ModelRegistrarPort>,
     /// Event emitter for download events.
     event_emitter: Arc<dyn AppEventEmitter>,
-    /// `HuggingFace` client for fetching model metadata (e.g. tags at registration time).
+    /// The Hub client every download is resolved and fetched through.
     hf_client: Arc<dyn HfClientPort>,
     /// File resolver, shared with [`QuantizationSelector`].
     resolver: Arc<HfQuantizationResolver>,
@@ -295,14 +296,16 @@ pub struct DownloadManagerImpl {
     current_run: Mutex<Option<QueueRunState>>,
     /// Previous drain state for transition detection.
     prev_is_drained: Mutex<bool>,
-    /// File entries with OIDs for each download (keyed by download ID).
-    file_entries_map: Mutex<HashMap<String, Vec<ResolvedFile>>>,
     /// One meter per download that has started, kept from file to file so its
     /// bytes and speed run on, until the download ends.
     meters: std::sync::Mutex<HashMap<DownloadId, GroupMeter>>,
     /// The models directory of each download that has started, kept from
     /// file to file until the download ends. See `paths.rs`.
     directories: std::sync::Mutex<HashMap<DownloadId, std::path::PathBuf>>,
+    /// What says whether a model being served uses a file, once it is
+    /// handed over ([`DownloadManagerPort::bind_served_files`]); until then
+    /// nothing is served.
+    served: std::sync::OnceLock<Arc<dyn ServedFilesPort>>,
 }
 
 impl DownloadManagerImpl {
@@ -335,9 +338,9 @@ impl DownloadManagerImpl {
             runner_started: AtomicBool::new(false),
             current_run: Mutex::new(None),
             prev_is_drained: Mutex::new(true), // Start in drained state
-            file_entries_map: Mutex::new(HashMap::new()),
             meters: std::sync::Mutex::new(HashMap::new()),
             directories: std::sync::Mutex::new(HashMap::new()),
+            served: std::sync::OnceLock::new(),
         }
     }
 
@@ -446,20 +449,18 @@ impl DownloadManagerImpl {
         progress_tx: watch::Sender<ProgressUpdate>,
     ) -> Result<CompletedJob, DownloadError> {
         let destination = self.destination(item)?;
-
-        // Remove corrupt cached files before hf_hub_download sees them.
-        Self::remove_corrupt_cached_file(item, destination.primary_path().as_ref());
-
         let job = Self::job_for(item, destination, cancel, progress_tx);
         let deps = WorkerDeps {
             config: self.config.clone(),
             hub: Arc::clone(&self.hf_client),
+            served: self.served.get().cloned(),
         };
         worker::run_job(job, &deps).await
     }
 
     /// The worker's job for `item`'s file, going to `destination`: under the
-    /// download's id, fetched from the repository the file comes from.
+    /// download's id, fetched from the repository the file comes from, at
+    /// its commit.
     fn job_for(
         item: &QueuedItem,
         destination: paths::DownloadDestination,
@@ -468,60 +469,16 @@ impl DownloadManagerImpl {
     ) -> DownloadJob {
         DownloadJob {
             id: item.id.clone(),
-            repo: item.repo().to_string(),
+            file: item.file.clone(),
             destination,
-            revision: item.revision.clone(),
             cancel,
             progress_tx,
-            expected_size: known_size(item.shard_info.as_ref().and_then(|s| s.file_size)),
-            upgrade: item.upgrade.clone(),
         }
     }
 
     /// Emit one download event through the application-wide emitter.
     fn emit(&self, event: DownloadEvent) {
         self.event_emitter.emit(app_event(event));
-    }
-
-    /// Validate a cached GGUF file and delete it if corrupt.
-    ///
-    /// A previous interrupted download may have left a truncated file that
-    /// `hf_hub_download` would silently accept as "cached".
-    ///
-    /// An upgrade's file is left alone: it is the old revision's, kept in
-    /// place until its new copy, fetched beside it, replaces it.
-    fn remove_corrupt_cached_file(
-        item: &QueuedItem,
-        primary_file_path: Option<&std::path::PathBuf>,
-    ) {
-        let Some(path) = primary_file_path else {
-            return;
-        };
-        if item.upgrade.is_some() {
-            return;
-        }
-        if !path.exists() {
-            return;
-        }
-
-        let expected_size = known_size(item.shard_info.as_ref().and_then(|s| s.file_size));
-        if expected_size.is_none() {
-            tracing::warn!(
-                id = %item.id,
-                path = %path.display(),
-                "No expected file size from HF metadata — \
-                 size validation will be skipped"
-            );
-        }
-        if let Err(reason) = validate_cached_file(path, expected_size) {
-            tracing::warn!(
-                id = %item.id,
-                path = %path.display(),
-                reason,
-                "Cached file is corrupt — deleting for re-download"
-            );
-            let _ = std::fs::remove_file(path);
-        }
     }
 
     /// Get the next job from the queue.
@@ -689,14 +646,8 @@ impl DownloadManagerImpl {
         shard_info: &ShardInfo,
         completed: CompletedJob,
     ) -> Option<DownloadOutcome> {
-        // Retrieve the group's file entries, with OIDs and roles, from map
-        let file_entries = {
-            let map = self.file_entries_map.lock().await;
-            map.get(&item.id.to_string()).cloned().unwrap_or_default()
-        };
-
         // The same identity for every file of the group, the projector's too
-        let metadata = GroupMetadata::of(&completed, file_entries);
+        let metadata = GroupMetadata::of(&completed, &item.download);
 
         let group_complete = {
             let mut tracker = self.shard_tracker.lock().await;
@@ -704,7 +655,7 @@ impl DownloadManagerImpl {
                 group_id,
                 shard_info.shard_index,
                 completed.primary_path.clone(),
-                metadata.expected_files(shard_info),
+                metadata.expected_files(),
                 &metadata,
             )
         };
@@ -735,15 +686,9 @@ impl DownloadManagerImpl {
     ) -> DownloadOutcome {
         tracing::info!(id = %item.id, "Single-file download completed");
 
-        // Retrieve file entries with OIDs from map
-        let file_entries = {
-            let map = self.file_entries_map.lock().await;
-            map.get(&item.id.to_string()).cloned().unwrap_or_default()
-        };
-
         let complete = shard_group_tracker::GroupComplete {
             ordered_paths: completed.all_paths.clone(),
-            metadata: GroupMetadata::of(&completed, file_entries),
+            metadata: GroupMetadata::of(&completed, &item.download),
         };
         self.register_completed_model(item, complete).await
     }
@@ -762,49 +707,12 @@ impl DownloadManagerImpl {
         item: &QueuedItem,
         complete: shard_group_tracker::GroupComplete,
     ) -> DownloadOutcome {
-        let id = &item.id;
-        // Phase 1 of finalization: bytes are on disk, we are about to gather
-        // metadata (HF tags etc.). The phase is published so every surface
-        // reads "Finalizing" instead of a bar frozen at 100%.
-        self.set_phase(id, DownloadPhase::Finalizing).await;
-
-        // The repository's tags (nice-to-have metadata), from its snapshot.
-        // Bounded by a strict 5-second timeout: a stalled/slow connection
-        // must never delay the DB insert. On timeout or error we log a
-        // warning and proceed with an empty tag list — a failed tag fetch is
-        // never a hard failure.
-        let hf_tags = match tokio::time::timeout(
-            std::time::Duration::from_secs(5),
-            self.hf_client.snapshot(&complete.metadata.repo_id),
-        )
-        .await
-        {
-            Ok(Ok(snapshot)) => snapshot.info.tags,
-            Ok(Err(e)) => {
-                tracing::warn!(
-                    error = %e,
-                    repo_id = %complete.metadata.repo_id,
-                    "Failed to fetch HF tags during finalization; registering without tags",
-                );
-                Vec::new()
-            }
-            Err(_elapsed) => {
-                tracing::warn!(
-                    repo_id = %complete.metadata.repo_id,
-                    "Timed out fetching HF tags (5 s); registering without tags",
-                );
-                Vec::new()
-            }
-        };
-
         // The weights are the model's files; a projector is handed over
-        // apart, to be linked.
-        let completed = complete.into_completed_download(hf_tags);
+        // apart, to be linked. The tags and the commit are the download's
+        // own, from the answer it was resolved from.
+        let completed = complete.into_completed_download();
+        self.set_phase(&item.id, DownloadPhase::Registering).await;
 
-        // Phase 2 of finalization: writing the model row to the database.
-        self.set_phase(id, DownloadPhase::Registering).await;
-
-        // Register model (soft-fail)
         let registrar = &self.model_registrar;
         let registered = match &item.upgrade {
             Some(upgrade) => registrar.upgrade_model(upgrade.model_id, &completed).await,
@@ -1025,56 +933,6 @@ impl DownloadManagerImpl {
     }
 }
 
-/// GGUF magic number: "GGUF" in little-endian.
-const GGUF_MAGIC: [u8; 4] = [0x47, 0x47, 0x55, 0x46];
-
-/// Validate a cached file before allowing `hf_hub_download` to skip it.
-///
-/// Returns `Ok(())` if the file looks valid, or `Err(reason)` if it should
-/// be deleted and re-downloaded.
-///
-/// Checks:
-/// 1. File size matches the expected size from HF metadata (if known)
-/// 2. A file named `.gguf` starts with the 4-byte GGUF magic number. An
-///    image model's companion may be a safetensors file, which has no magic,
-///    and is held to its size alone.
-fn validate_cached_file(path: &std::path::Path, expected_size: Option<u64>) -> Result<(), String> {
-    use std::io::Read;
-
-    let metadata = std::fs::metadata(path).map_err(|e| format!("cannot stat file: {e}"))?;
-    let actual_size = metadata.len();
-
-    // Check size first (cheap)
-    if let Some(expected) = expected_size {
-        if actual_size != expected {
-            return Err(format!(
-                "size mismatch: expected {expected} bytes, got {actual_size}"
-            ));
-        }
-    }
-
-    let named_gguf = path
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("gguf"));
-    if !named_gguf {
-        return Ok(());
-    }
-
-    // Check GGUF magic (read only 4 bytes)
-    let mut file = std::fs::File::open(path).map_err(|e| format!("cannot open file: {e}"))?;
-    let mut magic = [0u8; 4];
-    file.read_exact(&mut magic)
-        .map_err(|e| format!("cannot read magic bytes: {e}"))?;
-
-    if magic != GGUF_MAGIC {
-        return Err(format!(
-            "invalid GGUF magic: expected {GGUF_MAGIC:?}, got {magic:?}"
-        ));
-    }
-
-    Ok(())
-}
-
 // =============================================================================
 // DownloadManagerPort implementation
 // =============================================================================
@@ -1099,13 +957,17 @@ impl DownloadManagerPort for DownloadManagerImpl {
         repo_id: String,
         quantization: String,
         model_id: i64,
-        commit: String,
     ) -> Result<DownloadId, DownloadError> {
         let id = self
-            .queue_upgrade_download(&repo_id, &quantization, model_id, commit)
+            .queue_upgrade_download(&repo_id, &quantization, model_id)
             .await?;
         self.ensure_runner();
         Ok(id)
+    }
+
+    /// Kept once; a second hand-over is ignored.
+    fn bind_served_files(&self, served: Arc<dyn ServedFilesPort>) {
+        let _ = self.served.set(served);
     }
 
     async fn get_queue_snapshot(&self) -> Result<QueueSnapshot, DownloadError> {
@@ -1150,11 +1012,6 @@ impl DownloadManagerPort for DownloadManagerImpl {
 
         tracing::info!("Cancelled all downloads");
         Ok(())
-    }
-
-    async fn active_count(&self) -> Result<u32, DownloadError> {
-        #[allow(clippy::cast_possible_truncation)]
-        Ok(self.active.lock().await.len() as u32)
     }
 
     async fn remove_from_queue(&self, id: &DownloadId) -> Result<(), DownloadError> {

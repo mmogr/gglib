@@ -24,16 +24,14 @@ fn the_verdict_line_says_each_verdict_with_its_mark() {
     );
 }
 
-/// A model none of whose files has a hash is unverifiable on the line, not
+/// A model with no file to compare is unverifiable on the line, not
 /// healthy.
 #[test]
-fn a_model_with_no_hash_to_compare_prints_unverifiable() {
-    let files = [ShardHealth::NoOid, ShardHealth::NoOid];
+fn a_model_with_no_file_to_compare_prints_unverifiable() {
     assert_eq!(
-        overall_line(&OverallHealth::of(&files)),
+        overall_line(&OverallHealth::of(&[])),
         "Overall Health: ⚠ Unverifiable"
     );
-    assert_eq!(file_status(&files[0]), "⚠ No OID available");
 }
 
 #[test]
@@ -56,7 +54,7 @@ fn a_damaged_model_prints_unhealthy_and_each_damaged_file() {
 
 #[test]
 fn a_healthy_model_prints_healthy_and_each_file_healthy() {
-    let files = [ShardHealth::Healthy, ShardHealth::NoOid];
+    let files = [ShardHealth::Healthy, ShardHealth::Healthy];
     assert_eq!(
         overall_line(&OverallHealth::of(&files)),
         "Overall Health: ✓ Healthy"
@@ -92,24 +90,11 @@ fn report(shards: Vec<ShardHealthReport>) -> VerificationReport {
 fn a_healthy_check_prints_its_marks_and_exits_0() {
     let r = report(vec![
         shard(0, "m-1.gguf", ShardHealth::Healthy),
-        shard(1, "m-2.gguf", ShardHealth::NoOid),
+        shard(1, "m-2.gguf", ShardHealth::Healthy),
     ]);
     assert_eq!(
         summary(&r),
-        "Overall Health: ✓ Healthy\n\n  ✓ Shard 1/2: m-1.gguf (file 0)\n  ⚠ Shard 2/2: m-2.gguf (file 1)\n"
-    );
-    assert!(!fails(&r.overall_health));
-}
-
-#[test]
-fn an_unverifiable_check_prints_its_marks_and_exits_0() {
-    let r = report(vec![
-        shard(0, "m-1.gguf", ShardHealth::NoOid),
-        shard(1, "m-2.gguf", ShardHealth::NoOid),
-    ]);
-    assert_eq!(
-        summary(&r),
-        "Overall Health: ⚠ Unverifiable\n\n  ⚠ Shard 1/2: m-1.gguf (file 0)\n  ⚠ Shard 2/2: m-2.gguf (file 1)\n"
+        "Overall Health: ✓ Healthy\n\n  ✓ Shard 1/2: m-1.gguf (file 0)\n  ✓ Shard 2/2: m-2.gguf (file 1)\n"
     );
     assert!(!fails(&r.overall_health));
 }

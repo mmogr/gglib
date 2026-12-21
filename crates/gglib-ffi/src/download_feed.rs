@@ -273,7 +273,7 @@ fn progress_of(row: &DownloadRow) -> DownloadProgress {
     let state = match row.phase {
         DownloadPhase::Queued => DownloadState::Queued,
         DownloadPhase::Downloading => DownloadState::Running,
-        DownloadPhase::Finalizing | DownloadPhase::Registering => DownloadState::Verifying,
+        DownloadPhase::Registering => DownloadState::Verifying,
     };
     DownloadProgress {
         id: row.id.clone(),

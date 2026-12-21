@@ -5,9 +5,8 @@
 //! A model's files are its weights and, when it was downloaded with one, a
 //! projector. Both operations cover both: the update check compares the
 //! projector's stored digest with the SHA-256 the repository's snapshot
-//! gives it, and a repair deletes an unhealthy
-//! projector, or a file whose role cannot be told, only when the download
-//! it queues brings that file back. An
+//! gives it, and a repair deletes an unhealthy projector, as its record
+//! says, only when the download it queues brings that file back. An
 //! image model's components are its files too, and a repair never deletes
 //! one: the file lives in its own repository's folder, and other models may
 //! draw with it.
@@ -18,36 +17,25 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
 use super::model_links::resolved_or_literal;
-use super::model_row_roles::row_roles;
 use super::model_verification::{
     FilePlace, ModelVerificationService, OperationType, ShardUpdate, UpdateCheckResult,
     UpdateDetails, VerifiedFileKind,
 };
-use crate::domain::{Model, ModelFile, ModelFolder, NO_HUB_LABEL};
-use crate::download::{DownloadId, GgufFileRole};
+use crate::domain::{Model, ModelFile, ModelFileRole, ModelFolder, NO_HUB_LABEL};
+use crate::download::DownloadId;
 use crate::ports::RepositoryError;
 use crate::ports::huggingface::{RepoSnapshot, download_group, no_sha256_refusal, stored_label};
 
-/// Whether a repair deletes `file`, among `rows` whose roles are `roles`, in
-/// the same order, only when its download fetches that very file: a
-/// projector, and a file whose role cannot be told. Weights go whatever the
+/// Whether a repair deletes `file` only when its download fetches that very
+/// file: anything but weights, as its record says. Weights go whatever the
 /// download fetches, since it fetches the model's weights.
-fn kept_unless_fetched(
-    rows: &[ModelFile],
-    roles: &[Option<GgufFileRole>],
-    file: &ModelFile,
-) -> bool {
-    rows.iter().zip(roles).any(|(row, role)| {
-        row.file_path == file.file_path && role.is_none_or(GgufFileRole::is_projector)
-    })
+fn kept_unless_fetched(file: &ModelFile) -> bool {
+    file.role != ModelFileRole::Weights
 }
 
-/// Whether `file` is a projector, among `rows` whose roles are `roles`, in
-/// the same order.
-fn is_projector(rows: &[ModelFile], roles: &[Option<GgufFileRole>], file: &ModelFile) -> bool {
-    rows.iter().zip(roles).any(|(row, role)| {
-        row.file_path == file.file_path && role.is_some_and(GgufFileRole::is_projector)
-    })
+/// Whether `file` is the model's projector, as its record says.
+fn is_projector(file: &ModelFile) -> bool {
+    file.role == ModelFileRole::Projector
 }
 
 /// The component `model` links to the file of `row`, read in `folder`, when
@@ -198,21 +186,16 @@ impl ModelVerificationService {
             return Err(RepositoryError::Constraint(no_label(repo_id, &model)));
         };
 
-        // A row is compared with the variant's file at its path; a row the
-        // model holds as a projector, by its header or its link, with the
-        // repository's file at its path.
+        // A row is compared with the variant's file at its path; a row
+        // recorded as the model's projector with the repository's file at
+        // its path.
         let weights = snapshot.variant_files(&label).map_err(fetch_failed)?;
-        let folder = ModelFolder::of(&model.file_path, &local_files);
-        let roles = row_roles(&model, &folder, &local_files, &self.gguf_parser).await;
 
         let mut changes = Vec::new();
 
-        for (local_file, role) in local_files.iter().zip(&roles) {
-            let Some(ref local_oid) = local_file.hf_oid else {
-                continue;
-            };
-
-            let remote_file = if role.is_some_and(GgufFileRole::is_projector) {
+        for local_file in &local_files {
+            let local_oid = &local_file.sha256;
+            let remote_file = if is_projector(local_file) {
                 snapshot.file(&local_file.file_path)
             } else {
                 weights.iter().find(|f| f.path == local_file.file_path)
@@ -251,10 +234,9 @@ impl ModelVerificationService {
     /// again, at the variant the model was stored from, which fetches
     /// what is missing. An unhealthy projector is deleted only when that
     /// download fetches it; one it would not bring back stays on disk and
-    /// stays linked. So does a file whose role cannot be told (its header
-    /// is unreadable and the model links it as nothing): it is deleted, and
-    /// named among the files coming back, only when the download fetches
-    /// that very file.
+    /// stays linked. Any file whose record says it is not weights is judged
+    /// so: it is deleted, and named among the files coming back, only when
+    /// the download fetches that very file.
     ///
     /// What the download fetches is read from the repository before any file
     /// is deleted, so a repository that cannot be read, or that does not hold
@@ -308,16 +290,13 @@ impl ModelVerificationService {
         // The folder the download wrote the files in, where each row is read.
         let folder = ModelFolder::of(&model.file_path, &model_files);
 
-        // What each file is, read before anything is deleted.
-        let roles = row_roles(&model, &folder, &model_files, &self.gguf_parser).await;
-
         // Determine which files to repair
         let to_repair: Vec<&ModelFile> = if let Some(indices) = shard_indices {
             #[allow(clippy::cast_sign_loss)]
             let filter_fn = |f: &&ModelFile| indices.contains(&(f.file_index as usize));
             model_files.iter().filter(filter_fn).collect()
         } else {
-            let kinds = VerifiedFileKind::of_rows(&model_files, &roles);
+            let kinds = VerifiedFileKind::of_rows(&model_files);
             Self::unhealthy(model_id, &folder, &model_files, kinds).await
         };
 
@@ -333,20 +312,16 @@ impl ModelVerificationService {
         // still in place.
         let fetched = self.fetched_files(&snapshot, &label).await?;
 
-        // A projector, and a file whose role cannot be told, is deleted only
-        // when that download fetches that same file. Each one is judged on
+        // A file recorded as anything but weights is deleted only when that
+        // download fetches that same file. Each one is judged on
         // its own.
-        let kept_unless_fetched =
-            |file: &ModelFile| kept_unless_fetched(&model_files, &roles, file);
         if to_repair.iter().any(|file| kept_unless_fetched(file)) {
             let (repaired, left): (Vec<&ModelFile>, Vec<&ModelFile>) = to_repair
                 .into_iter()
                 .partition(|file| !kept_unless_fetched(file) || fetched.contains(&file.file_path));
             if repaired.is_empty() {
                 let names: Vec<&str> = left.iter().map(|file| file.file_path.as_str()).collect();
-                let projector = left
-                    .iter()
-                    .any(|file| is_projector(&model_files, &roles, file));
+                let projector = left.iter().any(|file| is_projector(file));
                 let relink = if projector {
                     format!(
                         ". Link another projector with \

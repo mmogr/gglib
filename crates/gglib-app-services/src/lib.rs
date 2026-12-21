@@ -38,6 +38,7 @@ mod remote;
 mod residency_events;
 mod runs;
 mod sampling_explain;
+mod served_files;
 mod servers;
 mod service_graph;
 mod settings;

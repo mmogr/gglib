@@ -24,8 +24,8 @@ fn id() -> DownloadId {
 /// Weights of 1000 bytes and a projector of 300.
 fn weights_and_projector() -> Vec<ResolvedFile> {
     vec![
-        ResolvedFile::with_size("zeta.Q8_0.gguf", 1_000),
-        ResolvedFile::projector("mmproj-F16.gguf", 300, None),
+        ResolvedFile::stand_in("zeta.Q8_0.gguf", 1_000),
+        ResolvedFile::stand_in_projector("mmproj-F16.gguf", 300),
     ]
 }
 
@@ -183,7 +183,7 @@ async fn each_file_is_counted_in_as_it_lands() {
 
     let result = fetch_solo(id(), &files, Some(&rows), NEVER, |index, progress, _| {
         fetched.lock().unwrap().push(index);
-        let size = files[index].size.unwrap();
+        let size = files[index].size;
         async move {
             progress(at(size, size));
             Ok(())
@@ -206,7 +206,7 @@ async fn each_file_is_counted_in_as_it_lands() {
 /// not, and once more as the file lands.
 #[tokio::test(start_paused = true)]
 async fn the_row_is_handed_over_on_every_tick() {
-    let files = [ResolvedFile::with_size("zeta.Q8_0.gguf", 1_000)];
+    let files = [ResolvedFile::stand_in("zeta.Q8_0.gguf", 1_000)];
     let (rows, seen) = recording();
     let tick = Duration::from_millis(250);
 

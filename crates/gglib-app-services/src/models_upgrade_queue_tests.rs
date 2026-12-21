@@ -82,11 +82,11 @@ fn finds(
 }
 
 /// A model with a newer commit on the Hub has its upgrade queued: its
-/// repository and quantization, its id, and the commit the check found. The
-/// answer is the download's ID, at once; the row is rewritten when the
-/// download completes, not here.
+/// repository, quantization and id. The answer is the download's ID and the
+/// commit the check found, at once; the row is rewritten when the download
+/// completes, not here.
 #[tokio::test]
-async fn an_upgrade_is_queued_at_the_commit_the_check_found() {
+async fn an_upgrade_is_queued_when_the_check_finds_a_newer_commit() {
     let library = library().await;
     let ops = library.ops(Arc::new(NoopModelRuntime));
 
@@ -106,10 +106,7 @@ async fn an_upgrade_is_queued_at_the_commit_the_check_found() {
         }
     );
     let id = library.id;
-    assert_eq!(
-        library.calls(),
-        [format!("queue_upgrade {REPO} Q8_0 {id} {NEWER}")]
-    );
+    assert_eq!(library.calls(), [format!("queue_upgrade {REPO} Q8_0 {id}")]);
     assert_eq!(library.recorded_sha().await.as_deref(), Some(RECORDED));
 }
 

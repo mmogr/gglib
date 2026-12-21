@@ -5,12 +5,15 @@ mod shard_group;
 mod types;
 
 use std::collections::VecDeque;
+use std::sync::Arc;
 
 #[cfg(test)]
 use gglib_core::download::DownloadOutcome;
 use gglib_core::download::{
     CompletionKey, DownloadError, DownloadId, FINISHED_LIMIT, FinishedDownload, QueueSnapshot,
 };
+use gglib_core::ports::Resolution;
+#[cfg(test)]
 use gglib_core::ports::ResolvedFile;
 
 pub(crate) use rows::{Reading, Running, running_row};
@@ -107,7 +110,8 @@ impl DownloadQueue {
         Ok(position)
     }
 
-    /// [`Self::queue_group`] for a download that adds a model.
+    /// [`Self::queue_group`] for a download of `shard_files` that adds a
+    /// model.
     #[cfg(test)]
     pub(crate) fn queue_sharded(
         &mut self,
@@ -116,7 +120,13 @@ impl DownloadQueue {
         shard_files: &[ResolvedFile],
         running: Option<&DownloadId>,
     ) -> Result<u32, DownloadError> {
-        self.queue_group(id, completion_key, shard_files, running, None)
+        let download = Arc::new(Resolution {
+            label: id.quantization().unwrap_or_default().to_owned(),
+            files: shard_files.to_vec(),
+            is_sharded: shard_files.len() > 1,
+            tags: Vec::new(),
+        });
+        self.queue_group(id, completion_key, &download, running, None)
     }
 
     /// Queue a download group: every file of one model, with a shared
@@ -130,11 +140,11 @@ impl DownloadQueue {
         &mut self,
         id: &DownloadId,
         completion_key: &CompletionKey,
-        shard_files: &[ResolvedFile],
+        download: &Arc<Resolution>,
         running: Option<&DownloadId>,
         upgrade: Option<&Upgrade>,
     ) -> Result<u32, DownloadError> {
-        if shard_files.is_empty() {
+        if download.files.is_empty() {
             return Err(DownloadError::not_in_queue(id.to_string()));
         }
 
@@ -145,10 +155,16 @@ impl DownloadQueue {
         let position = rows::first_waiting_position(running.is_some())
             .saturating_add(usize_to_u32_saturating(self.waiting(running).len()));
 
-        let items = group_items::group_items(id, completion_key, shard_files, upgrade);
+        let items = group_items::group_items(id, completion_key, download, upgrade);
         self.pending.extend(items);
 
         Ok(position)
+    }
+
+    /// Every pending file, in the order they run.
+    #[cfg(test)]
+    pub(crate) fn pending_items(&self) -> impl Iterator<Item = &QueuedItem> {
+        self.pending.iter()
     }
 
     /// Pop the next item from the front of the queue.
@@ -454,8 +470,8 @@ mod tests {
         let mut queue = DownloadQueue::new(10);
         let id = test_id("model/x", Some("Q4_K_M"));
         let shards = vec![
-            ResolvedFile::with_size("shard-001.gguf", 1000),
-            ResolvedFile::with_size("shard-002.gguf", 2000),
+            ResolvedFile::stand_in("shard-001.gguf", 1000),
+            ResolvedFile::stand_in("shard-002.gguf", 2000),
         ];
 
         let key = test_completion_key(&id);
@@ -483,7 +499,10 @@ mod tests {
         let mut queue = DownloadQueue::new(10);
         let id_a = test_id("a", None);
         let id_b = test_id("b", None);
-        let shards = [ResolvedFile::new("s1.gguf"), ResolvedFile::new("s2.gguf")];
+        let shards = [
+            ResolvedFile::stand_in("s1.gguf", 1),
+            ResolvedFile::stand_in("s2.gguf", 1),
+        ];
         let key = test_completion_key(&id_a);
         queue.queue_sharded(&id_a, &key, &shards, None).unwrap();
         queue
@@ -614,7 +633,10 @@ mod tests {
             .unwrap();
 
         let id_sharded = test_id("sharded", Some("Q4"));
-        let shards = vec![ResolvedFile::new("s1.gguf"), ResolvedFile::new("s2.gguf")];
+        let shards = vec![
+            ResolvedFile::stand_in("s1.gguf", 1),
+            ResolvedFile::stand_in("s2.gguf", 1),
+        ];
         queue
             .queue_sharded(
                 &id_sharded.clone(),
@@ -713,7 +735,7 @@ mod tests {
             .queue_sharded(
                 &id,
                 &test_completion_key(&id),
-                &[ResolvedFile::new("a.gguf")],
+                &[ResolvedFile::stand_in("a.gguf", 1)],
                 None,
             )
             .unwrap();

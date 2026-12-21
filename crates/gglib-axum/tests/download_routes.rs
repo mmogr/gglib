@@ -57,11 +57,8 @@ impl DownloadManagerPort for Recording {
         repo_id: String,
         quantization: String,
         model_id: i64,
-        commit: String,
     ) -> Result<DownloadId, DownloadError> {
-        self.record(format!(
-            "queue_upgrade {repo_id} {quantization} {model_id} {commit}"
-        ));
+        self.record(format!("queue_upgrade {repo_id} {quantization} {model_id}"));
         Ok(DownloadId::from(QUEUED))
     }
 
@@ -77,10 +74,6 @@ impl DownloadManagerPort for Recording {
     async fn cancel_all(&self) -> Result<(), DownloadError> {
         self.record("cancel_all".to_string());
         Ok(())
-    }
-
-    async fn active_count(&self) -> Result<u32, DownloadError> {
-        Ok(0)
     }
 
     async fn remove_from_queue(&self, id: &DownloadId) -> Result<(), DownloadError> {

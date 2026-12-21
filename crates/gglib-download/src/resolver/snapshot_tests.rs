@@ -4,7 +4,9 @@
 use std::sync::Arc;
 
 use gglib_core::domain::ImageFamily;
-use gglib_core::ports::huggingface::fake_hub::{FakeHub, hub_file, undigested_file};
+use gglib_core::ports::huggingface::fake_hub::{
+    FakeHub, hub_file, stand_in_sha256, undigested_file,
+};
 
 use super::*;
 use crate::test_hub::{ImageHeadParser, image_hub, repo_hub};
@@ -34,8 +36,8 @@ async fn a_resolve_asks_for_the_repository_once() {
 
     assert_eq!(resolution.label, "Q4_K_M");
     assert_eq!(
-        resolution.projector().and_then(|p| p.oid.as_deref()),
-        Some("oid-mmproj-F16.gguf"),
+        resolution.projector().map(|p| p.sha256.as_str()),
+        Some(stand_in_sha256("mmproj-F16.gguf").as_str()),
         "the projector comes with its SHA-256"
     );
     assert_eq!(hub.snapshots_of(REPO), 1);

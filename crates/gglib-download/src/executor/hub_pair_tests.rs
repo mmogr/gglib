@@ -10,7 +10,7 @@ use reqwest::header::{
 use reqwest::{Response, StatusCode};
 use sha2::{Digest, Sha256};
 
-use super::{Fault, HubPair, Options, Refusal, Rule, Seen, hex};
+use super::{COMMIT, Fault, HubPair, Options, Refusal, Rule, Seen, hex};
 
 /// Bytes that differ from their neighbours, so a misplaced slice shows.
 fn body(len: usize) -> Vec<u8> {
@@ -255,6 +255,41 @@ async fn the_file_changes_from_the_nth_lookup() {
     assert_eq!(part.bytes().await.unwrap(), new[100..]);
 }
 
+/// `main` holds the commit's bytes until the repository gains a commit that
+/// changes the file; then each revision answers with its own bytes, and a
+/// revision the pair does not hold is not found.
+#[tokio::test]
+async fn each_revision_is_answered_with_its_own_bytes() {
+    let (at_commit, at_main) = (body(100), body(120).into_iter().rev().collect::<Vec<_>>());
+    let same = HubPair::start(at_commit.clone(), Options::default()).await;
+    let moved = HubPair::start(
+        at_commit.clone(),
+        Options {
+            main: Some(at_main.clone()),
+            ..Options::default()
+        },
+    )
+    .await;
+
+    for (pair, main_bytes) in [(&same, &at_commit), (&moved, &at_main)] {
+        for (revision, bytes) in [(COMMIT, &at_commit), ("main", main_bytes)] {
+            let response = get(&pair.resolve_url_at(revision), None).await;
+            assert_eq!(response.status(), StatusCode::FOUND, "{revision}");
+            assert_eq!(
+                header(&response, "x-linked-etag"),
+                format!("\"{}\"", hex(&Sha256::digest(bytes)))
+            );
+            let address = header(&response, LOCATION).to_owned();
+            assert_eq!(get(&address, None).await.bytes().await.unwrap(), **bytes);
+        }
+    }
+    assert_eq!(moved.sha256(), hex(&Sha256::digest(&at_commit)));
+    assert_eq!(moved.main_sha256(), hex(&Sha256::digest(&at_main)));
+    assert_eq!(same.main_sha256(), same.sha256());
+    let elsewhere = get(&same.resolve_url_at("v1.0"), None).await;
+    assert_eq!(elsewhere.status(), StatusCode::NOT_FOUND);
+}
+
 #[tokio::test]
 async fn a_slow_chunk_waits_before_its_first_byte() {
     let delay = Duration::from_millis(60);
@@ -456,7 +491,7 @@ async fn the_record_shows_path_range_and_authorization_per_server() {
     let address = header(&response, LOCATION).to_owned();
     get(&address, Some("bytes=0-9")).await;
 
-    let path = "/owner/repo/resolve/main/model.gguf".to_owned();
+    let path = format!("/owner/repo/resolve/{COMMIT}/model.gguf");
     assert_eq!(
         pair.hub_seen(),
         [Seen {

@@ -64,9 +64,7 @@ pub enum DownloadPhase {
     Queued,
     /// Fetching its files.
     Downloading,
-    /// Every file is on disk, and the model's details are being gathered.
-    Finalizing,
-    /// The model is being added to the library.
+    /// Every file is on disk, and the model is being added to the library.
     Registering,
 }
 
@@ -84,8 +82,8 @@ pub struct DownloadRowText {
     #[cfg_attr(feature = "ts-bindings", ts(optional))]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
-    /// What it is doing: `Queued`, `Downloading`, `Finalizing…`,
-    /// `Registering…`, or a note standing in for progress.
+    /// What it is doing: `Queued`, `Downloading`, `Registering…`, or a note
+    /// standing in for progress.
     pub status: String,
     /// `1.25 GiB / 27.92 GiB`; the bytes alone when the total is unknown,
     /// and the total alone on a waiting row.
@@ -255,7 +253,6 @@ impl DownloadRowText {
         let status = match facts.phase {
             DownloadPhase::Queued => "Queued",
             DownloadPhase::Downloading => facts.notice.unwrap_or(STATUS_DOWNLOADING),
-            DownloadPhase::Finalizing => "Finalizing…",
             DownloadPhase::Registering => "Registering…",
         };
         let bytes = match (queued, total) {

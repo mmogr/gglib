@@ -1,40 +1,40 @@
 //! The queue items of one download group.
 
-use gglib_core::download::{CompletionKey, DownloadId, ShardInfo};
-use gglib_core::ports::ResolvedFile;
+use std::sync::Arc;
 
-use crate::executor::known_size;
+use gglib_core::download::{CompletionKey, DownloadId, ShardInfo};
+use gglib_core::ports::{Resolution, ResolvedFile};
 
 use super::shard_group::ShardGroupId;
 use super::types::{QueuedItem, Upgrade};
 use super::usize_to_u32_saturating;
 
-/// One queue item per file of a download group, in the order given: the
-/// weights, then the projector fetched with them, then an image model's
-/// companions.
+/// One queue item per file of `download`, in its order: the weights, then
+/// the projector fetched with them, then an image model's companions.
 ///
-/// Each item carries its place in the group, as [`group_files`] gives it,
-/// and a companion the repository it is fetched from. Every item is the
-/// download's, under its id, completion key and `upgrade`, whichever
-/// repository its file comes from.
+/// Each item carries its file, with the repository and commit it is fetched
+/// at, its place in the group, as [`group_files`] gives it, and the whole
+/// download. Every item is the download's, under its id, completion key and
+/// `upgrade`, whichever repository its file comes from.
 pub(super) fn group_items(
     id: &DownloadId,
     completion_key: &CompletionKey,
-    files: &[ResolvedFile],
+    download: &Arc<Resolution>,
     upgrade: Option<&Upgrade>,
 ) -> Vec<QueuedItem> {
     let group_id = ShardGroupId::generate(id);
-    group_files(files)
+    group_files(&download.files)
         .into_iter()
-        .zip(files)
+        .zip(&download.files)
         .map(|(shard_info, file)| {
             QueuedItem::new_shard(
                 id.clone(),
                 group_id.clone(),
                 shard_info,
                 completion_key.clone(),
+                file.clone(),
+                Arc::clone(download),
             )
-            .fetched_from(file.repo.clone())
             .upgrading(upgrade)
         })
         .collect()
@@ -49,11 +49,7 @@ pub(super) fn group_items(
 /// whole group.
 pub(crate) fn group_files(files: &[ResolvedFile]) -> Vec<ShardInfo> {
     let total_shards = usize_to_u32_saturating(files.iter().filter(|f| f.is_weights()).count());
-
-    // The size of the whole group, but only when HuggingFace gave a size
-    // for every file: a sum that leaves one out would be a total the bytes
-    // run past. A size of 0 is one it did not give.
-    let group_total: Option<u64> = files.iter().map(|f| known_size(f.size)).sum();
+    let group_total: u64 = files.iter().map(|f| f.size).sum();
     let has_others = files.iter().any(|f| !f.is_weights());
 
     files
@@ -61,14 +57,10 @@ pub(crate) fn group_files(files: &[ResolvedFile]) -> Vec<ShardInfo> {
         .enumerate()
         .map(|(idx, file)| {
             let index = usize_to_u32_saturating(idx);
-            known_size(file.size)
-                .map_or_else(
-                    || ShardInfo::new(index, total_shards, &file.path),
-                    |size| ShardInfo::with_size(index, total_shards, &file.path, size),
-                )
+            ShardInfo::with_size(index, total_shards, &file.path, file.size)
                 .with_role(file.role)
                 .with_component(file.component)
-                .in_group(group_total, has_others)
+                .in_group(Some(group_total), has_others)
         })
         .collect()
 }
@@ -79,6 +71,15 @@ mod tests {
     use gglib_core::domain::ComponentRole;
     use gglib_core::download::{FilePlace, GgufFileRole};
 
+    fn download(files: &[ResolvedFile]) -> Arc<Resolution> {
+        Arc::new(Resolution {
+            label: "Q8_0".to_owned(),
+            files: files.to_vec(),
+            is_sharded: false,
+            tags: Vec::new(),
+        })
+    }
+
     fn items(files: &[ResolvedFile]) -> Vec<ShardInfo> {
         let id = DownloadId::new("owner/zeta-GGUF", Some("Q8_0"));
         let key = CompletionKey::HfFile {
@@ -87,7 +88,7 @@ mod tests {
             filename_canon: "zeta.Q8_0.gguf".to_string(),
             quantization: Some("Q8_0".to_string()),
         };
-        group_items(&id, &key, files, None)
+        group_items(&id, &key, &download(files), None)
             .into_iter()
             .map(|item| item.shard_info.expect("every group item has its place"))
             .collect()
@@ -98,8 +99,8 @@ mod tests {
     #[test]
     fn a_projector_is_an_item_of_the_group_and_not_a_shard() {
         let group = items(&[
-            ResolvedFile::with_size("zeta.Q8_0.gguf", 1_000),
-            ResolvedFile::projector("mmproj-F16.gguf", 300, None),
+            ResolvedFile::stand_in("zeta.Q8_0.gguf", 1_000),
+            ResolvedFile::stand_in_projector("mmproj-F16.gguf", 300),
         ]);
 
         assert_eq!(group.len(), 2);
@@ -116,10 +117,10 @@ mod tests {
     #[test]
     fn three_shards_and_a_projector_are_three_shards() {
         let group = items(&[
-            ResolvedFile::with_size("z-00001-of-00003.gguf", 1_000),
-            ResolvedFile::with_size("z-00002-of-00003.gguf", 1_000),
-            ResolvedFile::with_size("z-00003-of-00003.gguf", 500),
-            ResolvedFile::projector("mmproj-F16.gguf", 300, None),
+            ResolvedFile::stand_in("z-00001-of-00003.gguf", 1_000),
+            ResolvedFile::stand_in("z-00002-of-00003.gguf", 1_000),
+            ResolvedFile::stand_in("z-00003-of-00003.gguf", 500),
+            ResolvedFile::stand_in_projector("mmproj-F16.gguf", 300),
         ]);
 
         let numbering: Vec<_> = group
@@ -137,9 +138,9 @@ mod tests {
     #[test]
     fn the_group_total_covers_the_projector() {
         let group = items(&[
-            ResolvedFile::with_size("z-00001-of-00002.gguf", 1_000),
-            ResolvedFile::with_size("z-00002-of-00002.gguf", 500),
-            ResolvedFile::projector("mmproj-F16.gguf", 300, None),
+            ResolvedFile::stand_in("z-00001-of-00002.gguf", 1_000),
+            ResolvedFile::stand_in("z-00002-of-00002.gguf", 500),
+            ResolvedFile::stand_in_projector("mmproj-F16.gguf", 300),
         ]);
 
         assert!(group.iter().all(|f| f.group_total_bytes == Some(1_800)));
@@ -148,8 +149,8 @@ mod tests {
     #[test]
     fn a_group_without_a_projector_is_numbered_as_before() {
         let group = items(&[
-            ResolvedFile::with_size("z-00001-of-00002.gguf", 1_000),
-            ResolvedFile::with_size("z-00002-of-00002.gguf", 500),
+            ResolvedFile::stand_in("z-00001-of-00002.gguf", 1_000),
+            ResolvedFile::stand_in("z-00002-of-00002.gguf", 500),
         ]);
 
         assert!(group.iter().all(|f| f.role == GgufFileRole::Weights));
@@ -160,24 +161,24 @@ mod tests {
 
     /// An image model's companions follow the weights, are no shards of
     /// them, are named by their roles, and count in the group's total; each
-    /// item is fetched from its companion's repository.
+    /// item is fetched from its companion's repository, at that
+    /// repository's commit.
     #[test]
     fn a_companion_is_an_item_of_the_group_and_not_a_shard() {
         let files = [
-            ResolvedFile::with_size("flux1-schnell-q8_0.gguf", 1_000),
-            ResolvedFile::companion(
+            ResolvedFile::stand_in("flux1-schnell-q8_0.gguf", 1_000)
+                .in_repo("leejet/FLUX.1-schnell-gguf"),
+            ResolvedFile::stand_in_companion(
                 ComponentRole::Vae,
                 "unsloth/FLUX.1-schnell",
                 "ae.safetensors",
                 300,
-                None,
             ),
-            ResolvedFile::companion(
+            ResolvedFile::stand_in_companion(
                 ComponentRole::T5xxl,
                 "comfyanonymous/flux_text_encoders",
                 "t5xxl_fp16.safetensors",
                 900,
-                None,
             ),
         ];
         let id = DownloadId::new("leejet/FLUX.1-schnell-gguf", Some("Q8_0"));
@@ -188,7 +189,7 @@ mod tests {
             quantization: Some("Q8_0".to_string()),
         };
 
-        let queued = group_items(&id, &key, &files, None);
+        let queued = group_items(&id, &key, &download(&files), None);
 
         let places: Vec<_> = queued
             .iter()
@@ -211,36 +212,13 @@ mod tests {
                 "comfyanonymous/flux_text_encoders",
             ]
         );
-        for item in &queued {
+        for (item, file) in queued.iter().zip(&files) {
+            assert_eq!(&item.file, file, "each item carries its own file");
             let place = item.shard_info.as_ref().unwrap();
             assert_eq!(place.total_shards, 1, "a companion is not a shard");
             assert_eq!(place.group_total_bytes, Some(2_200));
             assert_eq!(item.id, id, "one download");
             assert_eq!(item.completion_key, key, "one completion key");
         }
-    }
-
-    /// One unknown size and the group has no total.
-    #[test]
-    fn a_file_of_unknown_size_leaves_the_group_without_a_total() {
-        let group = items(&[
-            ResolvedFile::new("zeta.Q8_0.gguf"),
-            ResolvedFile::projector("mmproj-F16.gguf", 300, None),
-        ]);
-
-        assert!(group.iter().all(|f| f.group_total_bytes.is_none()));
-        assert_eq!(group[1].file_size, Some(300));
-    }
-
-    /// Metadata with no size arrives as a size of 0, which is no size.
-    #[test]
-    fn a_size_of_zero_is_an_unknown_size() {
-        let group = items(&[
-            ResolvedFile::with_size("zeta.Q8_0.gguf", 0),
-            ResolvedFile::projector("mmproj-F16.gguf", 300, None),
-        ]);
-
-        assert_eq!(group[0].file_size, None);
-        assert!(group.iter().all(|f| f.group_total_bytes.is_none()));
     }
 }

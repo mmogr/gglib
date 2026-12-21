@@ -3,19 +3,19 @@
 //! These types are used internally by the queue state machine.
 //! For API responses, use the DTO types from `gglib_core::download::queue`.
 
+use std::sync::Arc;
+
 use gglib_core::download::{CompletionKey, DownloadId, ShardInfo};
+use gglib_core::ports::{Resolution, ResolvedFile};
 
 use super::shard_group::ShardGroupId;
 
-/// What an upgrade's download is for: a model in the library, fetched again
-/// at a newer commit.
+/// What an upgrade's download is for: a model in the library, its files
+/// fetched again at the commit the download was resolved at.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Upgrade {
     /// The model whose row the download rewrites, instead of adding one.
     pub model_id: i64,
-    /// The commit each file is fetched at, over the copy on disk, and the
-    /// revision the model's row records once every file is in.
-    pub commit: String,
 }
 
 /// A queued download item waiting to be processed.
@@ -30,31 +30,25 @@ pub(crate) struct QueuedItem {
     pub group_id: Option<ShardGroupId>,
     /// Shard-specific information if this is part of a sharded model.
     pub shard_info: Option<ShardInfo>,
-    /// Git revision/tag/commit (e.g., "main", "v1.0", SHA).
-    pub revision: Option<String>,
     /// Stable artifact identity computed at enqueue time.
     /// Used for completion tracking and deduplication.
     pub completion_key: CompletionKey,
-    /// The repository the file is fetched from, when it is not the
-    /// download's own: an image model's companion. `None` for the download's
-    /// own files.
-    pub repo: Option<String>,
+    /// The file fetched: its repository, the commit it is fetched at, its
+    /// size and its SHA-256.
+    pub file: ResolvedFile,
+    /// The download the file is one of, as it was resolved: every file of
+    /// it, and its repository's tags, which the model is registered with.
+    pub download: Arc<Resolution>,
     /// The upgrade the file's download is, or `None` for a download that
     /// adds a model.
     pub upgrade: Option<Upgrade>,
 }
 
 impl QueuedItem {
-    /// The repository the file is fetched from: its own, or the download's.
+    /// The repository the file is fetched from: the download's own, or an
+    /// image model's companion's.
     pub(crate) fn repo(&self) -> &str {
-        self.repo.as_deref().unwrap_or_else(|| self.id.model_id())
-    }
-
-    /// Fetch the file from `repo` rather than the download's own repository.
-    #[must_use]
-    pub(crate) fn fetched_from(mut self, repo: Option<String>) -> Self {
-        self.repo = repo;
-        self
+        &self.file.repo
     }
 
     /// Make the file part of `upgrade`.
@@ -64,34 +58,44 @@ impl QueuedItem {
         self
     }
 
-    /// Create a new simple (non-sharded) queued download.
+    /// Create a new simple (non-sharded) queued download of one stand-in
+    /// file.
     #[cfg(test)]
     pub(crate) fn new(id: DownloadId, completion_key: CompletionKey) -> Self {
+        let file = ResolvedFile::stand_in("model.gguf", 1);
         Self {
             id,
             group_id: None,
             shard_info: None,
-            revision: None,
             completion_key,
-            repo: None,
+            download: Arc::new(Resolution {
+                label: "Q8_0".to_owned(),
+                files: vec![file.clone()],
+                is_sharded: false,
+                tags: Vec::new(),
+            }),
+            file,
             upgrade: None,
         }
     }
 
-    /// Create a new sharded download item.
+    /// Create a new item for `file`, one of `download`'s, placed in its group
+    /// by `shard_info`.
     pub(crate) fn new_shard(
         id: DownloadId,
         group_id: ShardGroupId,
         shard_info: ShardInfo,
         completion_key: CompletionKey,
+        file: ResolvedFile,
+        download: Arc<Resolution>,
     ) -> Self {
         Self {
             id,
             group_id: Some(group_id),
             shard_info: Some(shard_info),
-            revision: None,
             completion_key,
-            repo: None,
+            file,
+            download,
             upgrade: None,
         }
     }
@@ -129,7 +133,14 @@ mod tests {
         let shard_info = ShardInfo::new(0, 2, "shard-00001.gguf".to_string());
         let key = test_completion_key(&id);
 
-        let item = QueuedItem::new_shard(id, group_id.clone(), shard_info, key);
+        let file = ResolvedFile::stand_in("shard-00001.gguf", 1);
+        let download = Arc::new(Resolution {
+            label: "Q4_K_M".to_owned(),
+            files: vec![file.clone()],
+            is_sharded: true,
+            tags: Vec::new(),
+        });
+        let item = QueuedItem::new_shard(id, group_id.clone(), shard_info, key, file, download);
 
         assert!(item.shard_info.is_some());
         assert_eq!(item.group_id.as_ref(), Some(&group_id));

@@ -244,7 +244,7 @@ becomes a live monitor:
 
 - **[a]** queues another model while one is in flight; **[q]**, `Esc` or
   `Ctrl-C` drains the queue once, and a second press force-quits. The bar
-  shows the phase: `Downloading` → `Finalizing` → `Registering` →
+  shows the phase: `Downloading` → `Registering` →
   `Completed`, `Failed` or `Cancelled`. Without a terminal the monitor is
   plain lines.
 - Transfers are native HTTP, resumable and checksum-verified, with a large
@@ -285,10 +285,8 @@ was recorded. `repair` re-downloads the shards that fail.
 - `verify` ends with one verdict, the one the app's inspector shows too:
   `Unhealthy`, with how many files are damaged (`✗ Unhealthy · 2 files
   damaged`), and exit status 1 when any file is corrupt or missing;
-  else `Healthy` when at least one file was compared with its hash and
-  matched; else `Unverifiable`, when no file has a hash to compare with.
-  A model with some files matched and some with no hash is `Healthy`, and
-  `--per-shard` names each file with no hash `No OID available`.
+  else `Healthy` when every file matched the SHA-256 recorded for it; else
+  `Unverifiable`, when there was no file to compare.
 - `repair` runs on the daemon, as a download does: the daemon deletes the
   model's unhealthy files and queues their download, and the command watches
   it to its end. It fails when the download does, naming the files still

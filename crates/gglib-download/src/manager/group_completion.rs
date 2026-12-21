@@ -8,51 +8,49 @@
 use std::path::Path;
 
 use gglib_core::domain::{ComponentRole, Model};
-use gglib_core::download::ShardInfo;
 use gglib_core::paths::canonical_model_path;
-use gglib_core::ports::{CompletedDownload, ResolvedFile};
+use gglib_core::ports::{CompletedDownload, Resolution};
 use gglib_core::utils::shard_filename::base_shard_filename;
 
 use super::shard_group_tracker::{GroupComplete, GroupMetadata};
 use super::worker::CompletedJob;
 
 impl GroupMetadata {
-    /// The identity every file of one group computes: the job's repository,
-    /// commit and variant label, and the group's `file_entries`.
+    /// The identity every file of one group computes: the job's repository
+    /// and variant label, and the `download` it is one file of, with its
+    /// commit, its tags and its files.
     ///
-    /// The primary filename is the group's first file, a weights file, so
-    /// the projector's own job answers the same metadata as the weights'.
-    pub(super) fn of(completed: &CompletedJob, file_entries: Vec<ResolvedFile>) -> Self {
-        let primary = file_entries
+    /// The commit is the download's own repository's, which an image model's
+    /// companion, fetched at its own repository's, does not change. The
+    /// primary filename is the group's first file, a weights file, so the
+    /// projector's own job answers the same metadata as the weights'.
+    pub(super) fn of(completed: &CompletedJob, download: &Resolution) -> Self {
+        let primary = download
+            .files
             .first()
             .map(|file| file.path.as_str())
             .or_else(|| completed.files.first().map(String::as_str));
         Self {
             repo_id: completed.repo_id.clone(),
-            commit_sha: completed.commit_sha.clone(),
+            commit_sha: download.commit().to_owned(),
             variant_label: completed.variant_label.clone(),
             primary_filename: primary.map_or_else(|| "unknown".to_string(), base_shard_filename),
-            hf_tags: vec![],
-            file_entries,
+            hf_tags: download.tags.clone(),
+            file_entries: download.files.clone(),
         }
     }
 
     /// How many files the group is complete at: every file queued for it,
-    /// the projector included. `shard` is the place of the file just
-    /// finished, and stands in when the group's files were not kept.
-    pub(super) fn expected_files(&self, shard: &ShardInfo) -> u32 {
-        if self.file_entries.is_empty() {
-            shard.total_shards
-        } else {
-            u32::try_from(self.file_entries.len()).unwrap_or(u32::MAX)
-        }
+    /// the projector and an image model's companions included.
+    pub(super) fn expected_files(&self) -> u32 {
+        u32::try_from(self.file_entries.len()).unwrap_or(u32::MAX)
     }
 }
 
 impl GroupComplete {
     /// The download as the registrar takes it: the weights as the model's
     /// files, and the projector and the companions apart.
-    pub(super) fn into_completed_download(self, hf_tags: Vec<String>) -> CompletedDownload {
+    pub(super) fn into_completed_download(self) -> CompletedDownload {
         let entries = &self.metadata.file_entries;
         let mut weights = Vec::new();
         let mut projectors = Vec::new();
@@ -82,7 +80,7 @@ impl GroupComplete {
             variant_label: self.metadata.variant_label,
             repo_id: self.metadata.repo_id,
             commit_sha: self.metadata.commit_sha,
-            hf_tags,
+            hf_tags: self.metadata.hf_tags,
             hf_file_entries: self.metadata.file_entries,
         }
     }

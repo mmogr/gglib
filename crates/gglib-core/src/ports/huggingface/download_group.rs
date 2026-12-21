@@ -54,7 +54,8 @@ pub async fn download_group(
 /// largest of its files whose head, read with `parser`, says it is a
 /// projector, with its size and SHA-256. `None` when none does.
 ///
-/// Each variant's first file has its head read, four at once.
+/// Each variant's first file has its head read at the snapshot's commit,
+/// four at once.
 ///
 /// # Errors
 ///
@@ -64,7 +65,14 @@ async fn repository_projector(
     parser: &dyn GgufParserPort,
     snapshot: &RepoSnapshot,
 ) -> HfPortResult<Option<HfFileInfo>> {
-    let variants = read_roles(client, parser, snapshot.model_id(), snapshot.variants()).await?;
+    let variants = read_roles(
+        client,
+        parser,
+        snapshot.model_id(),
+        &snapshot.commit,
+        snapshot.variants(),
+    )
+    .await?;
     let first = largest_projector(&variants).and_then(|projector| projector.file_paths.first());
     Ok(first.and_then(|path| snapshot.file(path)).cloned())
 }

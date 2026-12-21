@@ -253,8 +253,8 @@ pub enum ModelCommand {
     /// press it again to cancel all in-flight jobs and exit.
     ///
     /// While a download is in flight the bar surfaces the lifecycle phase:
-    /// `Downloading` → `Finalizing` (gathering HF metadata) → `Registering`
-    /// (writing model row) → terminal `Completed` / `Failed` / `Cancelled`.
+    /// `Downloading` → `Registering` (writing model row) → terminal
+    /// `Completed` / `Failed` / `Cancelled`.
     ///
     /// An image model's download brings the companions its family draws
     /// with. Before it is queued the command names them, with their sizes,

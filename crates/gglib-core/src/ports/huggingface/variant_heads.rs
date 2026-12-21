@@ -22,9 +22,9 @@ pub const VARIANT_HEAD_BYTES: u64 = 64 * 1024;
 /// How many variants' heads are read at once.
 const HEADS_AT_ONCE: usize = 4;
 
-/// The head of `variant`'s first file in `model_id`, read as far as
-/// [`VARIANT_HEAD_BYTES`]; `None` when it cannot be read or is not a GGUF
-/// header.
+/// The head of `variant`'s first file in `model_id` at `revision`, read as
+/// far as [`VARIANT_HEAD_BYTES`]; `None` when it cannot be read or is not a
+/// GGUF header.
 ///
 /// # Errors
 ///
@@ -34,12 +34,16 @@ pub async fn variant_head(
     client: &dyn HfClientPort,
     parser: &dyn GgufParserPort,
     model_id: &str,
+    revision: &str,
     variant: &HfQuantInfo,
 ) -> HfPortResult<Option<HeadMetadata>> {
     let Some(first) = variant.file_paths.first() else {
         return Ok(None);
     };
-    let head = match client.read_head(model_id, first, VARIANT_HEAD_BYTES).await {
+    let head = match client
+        .read_head(model_id, first, revision, VARIANT_HEAD_BYTES)
+        .await
+    {
         Ok(head) => head,
         Err(limited @ HfPortError::RateLimited { .. }) => return Err(limited),
         Err(unread) => {
@@ -51,8 +55,8 @@ pub async fn variant_head(
     Ok(parser.parse_head(&head, file_name).ok())
 }
 
-/// What `variant` of `model_id` is: its role when known, else what the head
-/// of its first file says.
+/// What `variant` of `model_id` at `revision` is: its role when known, else
+/// what the head of its first file says.
 ///
 /// The head says a draft or helper ([`GgufFileRole::Sidecar`]) or a
 /// projector when it settles it, and a model in every other case. A head
@@ -65,18 +69,20 @@ pub async fn variant_role(
     client: &dyn HfClientPort,
     parser: &dyn GgufParserPort,
     model_id: &str,
+    revision: &str,
     variant: &HfQuantInfo,
 ) -> HfPortResult<GgufFileRole> {
     if let Some(role) = variant.role {
         return Ok(role);
     }
-    Ok(variant_head(client, parser, model_id, variant)
+    Ok(variant_head(client, parser, model_id, revision, variant)
         .await?
         .and_then(|head| head.role)
         .unwrap_or_default())
 }
 
-/// `variants` of `model_id`, each with its head read and kept beside it.
+/// `variants` of `model_id` at `revision`, each with its head read and kept
+/// beside it.
 ///
 /// The head of each first file is read by [`variant_head`], four at once,
 /// and the role set from it. The head stays beside the variant: a listing
@@ -91,11 +97,12 @@ pub async fn read_heads(
     client: &dyn HfClientPort,
     parser: &dyn GgufParserPort,
     model_id: &str,
+    revision: &str,
     variants: Vec<HfQuantInfo>,
 ) -> HfPortResult<Vec<(HfQuantInfo, Option<HeadMetadata>)>> {
     stream::iter(variants)
         .map(|mut variant| async move {
-            let head = variant_head(client, parser, model_id, &variant).await?;
+            let head = variant_head(client, parser, model_id, revision, &variant).await?;
             if variant.role.is_none() {
                 variant.role = Some(head.as_ref().and_then(|h| h.role).unwrap_or_default());
             }
@@ -106,8 +113,8 @@ pub async fn read_heads(
         .await
 }
 
-/// `variants` of `model_id`, each with its role read by [`variant_role`],
-/// four heads at once.
+/// `variants` of `model_id` at `revision`, each with its role read by
+/// [`variant_role`], four heads at once.
 ///
 /// # Errors
 ///
@@ -116,9 +123,10 @@ pub async fn read_roles(
     client: &dyn HfClientPort,
     parser: &dyn GgufParserPort,
     model_id: &str,
+    revision: &str,
     variants: Vec<HfQuantInfo>,
 ) -> HfPortResult<Vec<HfQuantInfo>> {
-    Ok(read_heads(client, parser, model_id, variants)
+    Ok(read_heads(client, parser, model_id, revision, variants)
         .await?
         .into_iter()
         .map(|(variant, _)| variant)
