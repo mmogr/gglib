@@ -76,6 +76,17 @@ pub const ENDPOINT_DIFFERS_TYPE: &str = "endpoint_differs";
 /// answers 429 for other refusals too: only this type is the Hub's limit.
 pub const HUB_LIMITED_TYPE: &str = "hub_rate_limited";
 
+/// The `type` of a refusal because Hugging Face answers the repository only
+/// to a token that may read it (403).
+///
+/// It is never 401, which says the caller's own key was refused: the token is
+/// the daemon's, from the `HF_TOKEN` it was started with.
+pub const HUB_TOKEN_REQUIRED_TYPE: &str = "hub_token_required";
+
+/// The `type` of a refusal because the disk has no room for what was to be
+/// written (507).
+pub const NO_SPACE_TYPE: &str = "no_space";
+
 /// How a client connects to the endpoint for one model (`?model=<gglib id>`).
 ///
 /// The address, the key rule, the id a client sends, and the recipes per
@@ -270,15 +281,16 @@ pub const DOWNLOADS_QUEUE_PATH: &str = "/api/models/downloads/queue";
 /// Model list: the library, sorted and filtered as its query parameters ask.
 pub const MODELS_LIST_PATH: &str = "/api/models";
 
-/// Repair one model, interpolating `id` into [`MODELS_LIST_PATH`]: delete its
-/// unhealthy files and queue the download that fetches them again.
+/// Bring one model's files to what its repository holds now, interpolating
+/// `id` into [`MODELS_LIST_PATH`]. The answer is the ID of the download that
+/// does.
 #[must_use]
-pub fn model_repair_path(id: i64) -> String {
-    format!("{MODELS_LIST_PATH}/{id}/repair")
+pub fn model_upgrade_path(id: i64) -> String {
+    format!("{MODELS_LIST_PATH}/{id}/upgrade")
 }
 
-/// The verbs [`model_repair_path`] is called with.
-pub const MODEL_REPAIR_METHODS: &[&str] = &["POST"];
+/// The verbs [`model_upgrade_path`] is called with.
+pub const MODEL_UPGRADE_METHODS: &[&str] = &["POST"];
 
 /// The launch a Load of model `id` would make now, interpolating `id` into
 /// [`MODELS_LIST_PATH`].

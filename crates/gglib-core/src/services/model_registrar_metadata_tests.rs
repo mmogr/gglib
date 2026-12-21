@@ -64,7 +64,10 @@ async fn weights_the_reader_refuses_are_registered_and_the_answer_and_the_log_sa
     let (registered, warnings) = register_weights(dir.path(), "truncated").await;
 
     let weights = dir.path().join("zeta.Q8_0.gguf");
-    assert_eq!(registered.stored.file_path, weights);
+    assert_eq!(
+        registered.stored.file_path,
+        crate::paths::canonical_model_path(&weights).unwrap()
+    );
     assert_eq!(registered.stored.architecture, None);
     assert_eq!(registered.stored.context_length, None);
     assert!(registered.stored.metadata.is_empty());

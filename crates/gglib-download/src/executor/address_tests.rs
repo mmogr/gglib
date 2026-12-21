@@ -17,7 +17,7 @@ use super::{Address, Found};
 use crate::executor::hub_pair::{Fault, HubPair, Options, Refusal, Rule};
 use crate::executor::native::tests::{Fixture, body_of, request};
 use crate::executor::native::{
-    NativeDownload, NativeError, build_client, download_file, download_gated,
+    NativeDownload, NativeError, build_client, download_file, download_into_place,
 };
 
 /// The quiet time the tests run with.
@@ -220,7 +220,7 @@ async fn a_429_from_the_cdn_leaves_the_hubs_gate_open() {
     };
     let gate = HubGate::new();
 
-    tokio::time::timeout(HUNG, download_gated(&build_client(), &req, &gate))
+    tokio::time::timeout(HUNG, download_into_place(&build_client(), &req, &gate))
         .await
         .expect("the download is not held at the gate")
         .expect("the file arrives over a reconnect");
@@ -394,7 +394,7 @@ async fn a_429_from_the_cdn_on_the_first_request_is_asked_again() {
     let req = quiet(&url, &fx, Some(LEN)).checked(pair.sha256());
     let gate = HubGate::new();
 
-    tokio::time::timeout(HUNG, download_gated(&build_client(), &req, &gate))
+    tokio::time::timeout(HUNG, download_into_place(&build_client(), &req, &gate))
         .await
         .expect("the download ends")
         .expect("the file arrives over a reconnect");
@@ -496,7 +496,7 @@ async fn a_reconnect_to_the_remembered_address_does_not_wait_at_the_gate() {
     let req = quiet(&url, &fx, Some(LEN)).checked(pair.sha256());
     let gate = HubGate::new();
 
-    tokio::time::timeout(HUNG, download_gated(&build_client(), &req, &gate))
+    tokio::time::timeout(HUNG, download_into_place(&build_client(), &req, &gate))
         .await
         .expect("the reconnect does not wait at the gate")
         .expect("the file arrives");

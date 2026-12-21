@@ -15,7 +15,8 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
-use super::ComponentRole;
+use super::{ComponentRole, Model};
+use crate::paths::repository_dir;
 
 /// What a file is to the model it is recorded for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,8 +92,57 @@ pub struct ModelFile {
     pub sha256: String,
 }
 
-/// A record to be written: the same fields as one read back.
-pub type NewModelFile = ModelFile;
+/// A record to be written with its model's row, which gives it the model.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewModelFile {
+    /// Its place among the model's files, as [`ModelFile::file_index`].
+    pub file_index: i32,
+    /// Its path, as [`ModelFile::file_path`].
+    pub file_path: String,
+    /// What it is to the model.
+    pub role: ModelFileRole,
+    /// Its size in bytes, as the Hub listed it.
+    pub size: u64,
+    /// Its SHA-256, as the Hub listed it: 64 lowercase hex characters.
+    pub sha256: String,
+}
+
+impl NewModelFile {
+    /// This record as it reads back once it is model `model_id`'s.
+    #[must_use]
+    pub fn of_model(self, model_id: i64) -> ModelFile {
+        ModelFile {
+            model_id,
+            file_index: self.file_index,
+            file_path: self.file_path,
+            role: self.role,
+            size: self.size,
+            sha256: self.sha256,
+        }
+    }
+}
+
+/// The records written together with a model's row.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ModelRecords {
+    /// The model's own files, in place of the records it had. A component's
+    /// is written only when the model links that very file in its role.
+    pub files: Vec<NewModelFile>,
+    /// Other models' records of files among them.
+    pub same_file_elsewhere: Vec<SameFile>,
+}
+
+impl ModelRecords {
+    /// The path of the first weights file in its repository: what a Hub
+    /// model's key is made of.
+    #[must_use]
+    pub fn first_weights(&self) -> Option<&str> {
+        self.files
+            .iter()
+            .find(|file| file.role == ModelFileRole::Weights)
+            .map(|file| file.file_path.as_str())
+    }
+}
 
 /// Another model's record of a file just recorded for a model, the same
 /// file on disk: it takes the size and SHA-256 the file was just verified
@@ -109,6 +159,115 @@ pub struct SameFile {
     pub sha256: String,
 }
 
+/// A model in the library with the records of its files.
+#[derive(Debug, Clone)]
+pub struct LibraryModel {
+    /// The model's row and its links.
+    pub model: Model,
+    /// Its records, in file order.
+    pub records: Vec<ModelFile>,
+}
+
+impl LibraryModel {
+    /// The path of its first weights file in its repository, as its record
+    /// has it: what finds its variant there again.
+    #[must_use]
+    pub fn first_weights(&self) -> Option<&str> {
+        self.records
+            .iter()
+            .find(|record| record.role == ModelFileRole::Weights)
+            .map(|record| record.file_path.as_str())
+    }
+
+    /// The folder its files are in.
+    #[must_use]
+    pub fn folder(&self) -> ModelFolder {
+        ModelFolder::of(&self.model.file_path, &self.records)
+    }
+
+    /// The folder a download made for its files, when the model's file is
+    /// still there: named for its repository, as every download names one
+    /// ([`repository_dir`]), with the file where its first record says.
+    ///
+    /// `None` for a model whose file was pointed elsewhere. A file there that
+    /// has a record's name, `mmproj-F16.gguf` say, may be another model's, so
+    /// nothing in that folder is the model's to replace or delete.
+    #[must_use]
+    pub fn own_folder(&self) -> Option<ModelFolder> {
+        own_folder(&self.model, &self.records)
+    }
+}
+
+/// [`LibraryModel::own_folder`] of `model`, whose records are `records`.
+fn own_folder(model: &Model, records: &[ModelFile]) -> Option<ModelFolder> {
+    let first = records
+        .iter()
+        .find(|record| record.role == ModelFileRole::Weights)?;
+    is_where_a_download_wrote(model, &model.file_path, &first.file_path)
+        .then(|| ModelFolder::of(&model.file_path, records))
+}
+
+/// Whether `file` is where a download of `model` writes the file `row`
+/// records: at that path in a folder named for the model's repository
+/// ([`repository_dir`]), ASCII case ignored.
+fn is_where_a_download_wrote(model: &Model, file: &Path, row: &str) -> bool {
+    let row = Path::new(row);
+    let Some(repo) = model.hf_repo_id.as_deref() else {
+        return false;
+    };
+    let made = repository_dir(Path::new(""), repo);
+    row.is_relative()
+        && ends_with(file, row)
+        && file
+            .ancestors()
+            .nth(row.components().count())
+            .and_then(Path::file_name)
+            .is_some_and(|name| name.eq_ignore_ascii_case(made.as_os_str()))
+}
+
+/// Where on disk the file of each of `records`, the records of `model`, is,
+/// in their order: in the model's folder ([`ModelFolder`]).
+///
+/// The projector of a model whose file was pointed elsewhere is where the
+/// model's link has it, when that is where a download wrote it: the link did
+/// not move with the weights, and a file of that name beside them may be
+/// another model's. A link to a file of that name in any other folder was
+/// made by hand, and is not the recorded file.
+#[must_use]
+pub fn recorded_files(model: &Model, records: &[ModelFile]) -> Vec<PathBuf> {
+    let folder = ModelFolder::of(&model.file_path, records);
+    let linked = match own_folder(model, records) {
+        Some(_) => None,
+        None => model.projector_path.as_deref(),
+    };
+    records
+        .iter()
+        .map(|record| match linked {
+            Some(link)
+                if record.role == ModelFileRole::Projector
+                    && is_where_a_download_wrote(model, link, &record.file_path) =>
+            {
+                link.to_path_buf()
+            }
+            _ => folder.file(&record.file_path),
+        })
+        .collect()
+}
+
+/// Whether `path` ends with the names of `tail`, ASCII case ignored.
+///
+/// A repository that renames a folder or a file by case alone is written
+/// over the old name on a disk that ignores case, and the disk may keep the
+/// old spelling: the model's path then has that one, and its record the new.
+fn ends_with(path: &Path, tail: &Path) -> bool {
+    let mut names = path.components().rev();
+    tail.components().rev().all(|name| {
+        names
+            .next()
+            .is_some_and(|there| there.as_os_str().eq_ignore_ascii_case(name.as_os_str()))
+    })
+}
+
 /// The folder a model's download wrote its files in, which every one of its
 /// rows is read in.
 ///
@@ -117,8 +276,9 @@ pub struct SameFile {
 /// the folder is that file with the first row's path taken off its end:
 /// `…/owner_repo` for `…/owner_repo/BF16/X-00001-of-00002.gguf` and the row
 /// `BF16/X-00001-of-00002.gguf`, where a projector at the repository's root
-/// is. A file that does not end with that row, or a model with no rows, is
-/// read in the directory the file is in.
+/// is. ASCII case is ignored, as a disk may. A file that does not end with
+/// that row, or a model with no rows, is read in the directory the file is
+/// in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelFolder(PathBuf);
 
@@ -129,7 +289,7 @@ impl ModelFolder {
     pub fn new(weights: &Path, first_row: Option<&str>) -> Self {
         let in_repository = first_row
             .map(Path::new)
-            .filter(|row| row.is_relative() && weights.ends_with(row));
+            .filter(|row| row.is_relative() && ends_with(weights, row));
         let folder = in_repository
             .and_then(|row| weights.ancestors().nth(row.components().count()))
             .or_else(|| weights.parent())
@@ -189,6 +349,20 @@ mod tests {
         assert_eq!(
             folder.file("mmproj-BF16.gguf"),
             Path::new("/models/o_r/mmproj-BF16.gguf")
+        );
+    }
+
+    /// The disk kept the spelling of a folder the repository renamed by case
+    /// alone, and the record has the new one.
+    #[test]
+    fn a_folder_spelled_in_another_case_is_the_row_s_folder() {
+        assert_eq!(
+            folder("/models/o_r/Q8_0/X.gguf", Some("q8_0/x.gguf")),
+            Path::new("/models/o_r")
+        );
+        assert_eq!(
+            folder("/models/o_r/Q4_0/X.gguf", Some("q8_0/X.gguf")),
+            Path::new("/models/o_r/Q4_0")
         );
     }
 

@@ -1,14 +1,14 @@
 //! A file check's verdict and the words it is read in.
 //!
 //! [`OverallHealth::of`] is the one rule turning each file's health into the
-//! model's, [`ShardHealth::is_damaged`] the one rule for which files a
-//! repair fetches again, and [`OverallHealth::word`], [`ShardHealth::word`]
+//! model's, [`ShardHealth::is_damaged`] the one rule for which files are
+//! damaged, and [`OverallHealth::word`], [`ShardHealth::word`]
 //! and [`damaged_line`] the one place their words are written: `gglib model
 //! verify` prints them, the state-words test records them in
 //! `contracts/vocabulary/words.json`, and the GUI's word tables are held to
-//! that file. The damaged line is served on the report, in [`Damage`].
+//! that file. The damaged line is served on the report.
 
-use super::model_verification::{Damage, OverallHealth, ShardHealth, ShardHealthReport};
+use super::model_verification::{OverallHealth, ShardHealth};
 
 impl OverallHealth {
     /// Every verdict, in display order.
@@ -38,7 +38,7 @@ impl OverallHealth {
 }
 
 impl ShardHealth {
-    /// Whether the file is corrupt or missing: one a repair fetches again.
+    /// Whether the file is corrupt or missing: one an update fetches again.
     #[must_use]
     pub const fn is_damaged(&self) -> bool {
         matches!(self, Self::Corrupt { .. } | Self::Missing)
@@ -66,20 +66,6 @@ impl ShardHealth {
             Self::Corrupt { .. } => "Corrupt",
             Self::Missing => "Missing",
         }
-    }
-}
-
-impl Damage {
-    /// The damaged files among `shards`, or `None` when none is.
-    #[must_use]
-    pub fn of(shards: &[ShardHealthReport]) -> Option<Self> {
-        let files: Vec<usize> = shards
-            .iter()
-            .filter(|s| s.health.is_damaged())
-            .map(|s| s.index)
-            .collect();
-        let line = damaged_line(files.len())?;
-        Some(Self { files, line })
     }
 }
 

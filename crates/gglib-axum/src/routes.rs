@@ -185,7 +185,6 @@ fn model_routes() -> Router<AppState> {
             "/{id}/updates",
             get(handlers::model::verification::check_updates),
         )
-        .route("/{id}/repair", post(handlers::model::verification::repair))
         .merge(model_fetch_routes())
 }
 

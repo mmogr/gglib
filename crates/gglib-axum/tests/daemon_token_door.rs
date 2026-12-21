@@ -31,7 +31,7 @@ fn api_routes() -> Vec<(Method, String)> {
             daemon::REMOTE_FORGET_METHODS,
             daemon::remote_forget_path("dev-0a1b2c3d"),
         ),
-        (daemon::MODEL_REPAIR_METHODS, daemon::model_repair_path(1)),
+        (daemon::MODEL_UPGRADE_METHODS, daemon::model_upgrade_path(1)),
         (daemon::MODEL_EXPLAIN_METHODS, daemon::model_explain_path(1)),
         (
             daemon::BENCHMARK_TUNE_APPLY_METHODS,

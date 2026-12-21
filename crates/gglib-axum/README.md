@@ -84,7 +84,7 @@ This crate is in the **Adapter Layer** — it exposes gglib functionality via HT
 | `DELETE` | `/api/models/{id}` | Remove a model |
 | `PATCH` | `/api/models/{id}/capabilities` | Set or clear single capability flags, touching no other field |
 | `POST` | `/api/models/{id}/retag` | Run capability detection again over the model's stored metadata (`gglib model retag`) |
-| `POST` | `/api/models/{id}/upgrade` | Download the files the update check finds changed, added or gone, and rewrite the row (`gglib model upgrade`); answers the download's ID, `null` when the model is up to date |
+| `POST` | `/api/models/{id}/upgrade` | Queue the download that brings the model's files to what its repository holds now, changed, damaged or missing (`gglib model upgrade`); answers `{ "id" }`, the download's ID; 403 with type `hub_token_required` for a repository the Hub does not show without a token, 409 for a model being served, not from `HuggingFace` or downloading already |
 | `GET` | `/api/models/{id}/detail` | Every stored field of a model, for the inspector |
 | `GET` | `/api/models/{id}/explain` | The resolved sampling parameters and which layer supplied each (`gglib model explain`); `?profile=NAME` for a profile |
 | `GET` | `/api/models/{id}/projectors` | The projector files the inspector's picker offers for a model |
@@ -96,8 +96,7 @@ This crate is in the **Adapter Layer** — it exposes gglib functionality via HT
 | `DELETE` | `/api/models/{id}/tags/{tag}` | Remove a tag |
 | `GET` | `/api/models/tags` | Every tag in use |
 | `POST` | `/api/models/{id}/verify` | Verify model integrity (streams progress via SSE) |
-| `GET` | `/api/models/{id}/updates` | The update check (`gglib model check-updates`): the model's files compared with what its repository holds now, each one that differs, and the line that says how; 409 for a model not from `HuggingFace` or whose label its repository does not have |
-| `POST` | `/api/models/{id}/repair` | Delete a model's unhealthy files and queue the download that fetches them again; answers that download's id and the files |
+| `GET` | `/api/models/{id}/updates` | The update check (`gglib model check-updates`): the model's files compared with what its repository holds now, each one that differs, and the line that says how; 409 for a model not from `HuggingFace`, 404 for one whose variant or repository is not there, 403 with type `hub_token_required` for a repository the Hub does not show without a token, a missing one among them |
 | `GET` | `/api/models/downloads/queue` | Download queue snapshot |
 | `POST` | `/api/models/downloads/queue` | Queue a download; answers `{ "id" }`, the download's ID |
 | `POST` | `/api/models/downloads/{id}/cancel` | Cancel a waiting or running download, every file of it |

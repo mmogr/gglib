@@ -7,6 +7,14 @@ use gglib_core::ports::huggingface::fake_hub::{FakeHub, commit_of};
 use super::*;
 use crate::executor::native::tests::{Reply, TestServer, body_of, sha256_of};
 
+/// Where a first download of `files` from `repo` goes under `models`.
+fn planned(models: &Path, repo: &str, files: Vec<String>) -> DownloadDestination {
+    DownloadDestination {
+        model_dir: gglib_core::paths::repository_dir(models, repo),
+        files,
+    }
+}
+
 /// The file a job fetches from `repo`, at that repository's commit, of
 /// `size` bytes when it is known.
 fn job_file(repo: &str, size: Option<u64>) -> ResolvedFile {
@@ -47,13 +55,14 @@ fn a_jobs_file_is_fetched_from_the_repository_it_comes_from() {
     let (progress_tx, _) = watch::channel(ProgressUpdate::default());
     let job = DownloadJob {
         id: DownloadId::new("leejet/FLUX.1-schnell-gguf", Some("Q8_0")),
-        destination: DownloadDestination::plan(
+        destination: planned(
             std::path::Path::new("/models"),
             "unsloth/FLUX.1-schnell",
             vec!["ae.safetensors".to_string()],
         ),
         cancel: CancellationToken::new(),
         progress_tx,
+        room: None,
         file: job_file("unsloth/FLUX.1-schnell", Some(10)),
     };
     let deps = WorkerDeps {
@@ -86,13 +95,14 @@ fn a_jobs_file_is_fetched_over_the_managers_connections() {
     let (progress_tx, _) = watch::channel(ProgressUpdate::default());
     let job = DownloadJob {
         id: DownloadId::new("owner/repo", Some("Q8_0")),
-        destination: DownloadDestination::plan(
+        destination: planned(
             std::path::Path::new("/models"),
             "owner/repo",
             vec!["model.gguf".to_string()],
         ),
         cancel: CancellationToken::new(),
         progress_tx,
+        room: None,
         file: job_file("owner/repo", Some(10)),
     };
     let deps = WorkerDeps {
@@ -131,13 +141,14 @@ async fn a_cancel_is_answered_once_the_part_holds_what_arrived() {
     let (progress_tx, mut progress_rx) = watch::channel(ProgressUpdate::default());
     let job = DownloadJob {
         id: DownloadId::new("tester/stalled-GGUF", Some("Q4_0")),
-        destination: DownloadDestination::plan(
+        destination: planned(
             models.path(),
             "tester/stalled-GGUF",
             vec!["stalled.gguf".to_string()],
         ),
         cancel: CancellationToken::new(),
         progress_tx,
+        room: None,
         file: job_file("tester/stalled-GGUF", None),
     };
     let deps = WorkerDeps {
@@ -196,13 +207,14 @@ async fn a_job_run_again_carries_on_from_the_part() {
     let (progress_tx, _progress_rx) = watch::channel(ProgressUpdate::default());
     let job = DownloadJob {
         id: DownloadId::new("tester/again-GGUF", Some("Q4_0")),
-        destination: DownloadDestination::plan(
+        destination: planned(
             models.path(),
             "tester/again-GGUF",
             vec!["again.gguf".to_string()],
         ),
         cancel: CancellationToken::new(),
         progress_tx,
+        room: None,
         file: ResolvedFile {
             sha256: sha256_of(&body),
             ..job_file("tester/again-GGUF", Some(body.len() as u64))
@@ -226,10 +238,7 @@ async fn a_job_run_again_carries_on_from_the_part() {
         .expect("the fetch completes");
 
     assert_eq!(server.ranges(), [Some(format!("bytes={kept}-"))]);
-    assert_eq!(
-        std::fs::read(job.destination.model_dir.join("again.gguf")).unwrap(),
-        body
-    );
+    assert_eq!(std::fs::read(&part).unwrap(), body);
 }
 
 /// A download the Hub refused for its rate limit shows the wait on its row,
@@ -251,13 +260,14 @@ async fn a_rate_limit_wait_is_shown_on_the_row_until_bytes_arrive() {
     let (progress_tx, mut progress_rx) = watch::channel(ProgressUpdate::default());
     let job = DownloadJob {
         id: DownloadId::new("tester/limited-GGUF", Some("Q4_0")),
-        destination: DownloadDestination::plan(
+        destination: planned(
             models.path(),
             "tester/limited-GGUF",
             vec!["limited.gguf".to_string()],
         ),
         cancel: CancellationToken::new(),
         progress_tx,
+        room: None,
         file: ResolvedFile {
             sha256: sha256_of(&body),
             ..job_file("tester/limited-GGUF", Some(body.len() as u64))
@@ -317,13 +327,14 @@ async fn a_job_waits_on_the_managers_gate_before_asking() {
     let (progress_tx, mut progress_rx) = watch::channel(ProgressUpdate::default());
     let job = DownloadJob {
         id: DownloadId::new("tester/gated-GGUF", Some("Q4_0")),
-        destination: DownloadDestination::plan(
+        destination: planned(
             models.path(),
             "tester/gated-GGUF",
             vec!["gated.gguf".to_string()],
         ),
         cancel: CancellationToken::new(),
         progress_tx,
+        room: None,
         file: ResolvedFile {
             sha256: sha256_of(&body),
             ..job_file("tester/gated-GGUF", Some(body.len() as u64))

@@ -3,7 +3,7 @@
 //! `--per-shard`, in the words gglib-core writes; and when it exits 1.
 
 use gglib_core::services::{
-    Damage, OverallHealth, ShardHealth, ShardHealthReport, VerificationReport, VerifiedFileKind,
+    OverallHealth, ShardHealth, ShardHealthReport, VerificationReport, VerifiedFileKind,
 };
 
 use super::{fails, file_status, overall_line, summary, summary_row};
@@ -66,7 +66,9 @@ fn report(shards: Vec<ShardHealthReport>) -> VerificationReport {
     VerificationReport {
         model_id: 1,
         overall_health: OverallHealth::of(&healths),
-        damage: Damage::of(&shards),
+        damage: gglib_core::services::damaged_line(
+            shards.iter().filter(|s| s.health.is_damaged()).count(),
+        ),
         shards,
         verified_at: chrono::Utc::now(),
     }

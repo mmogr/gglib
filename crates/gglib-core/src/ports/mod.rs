@@ -73,9 +73,9 @@ pub use benchmark::BenchmarkRepositoryPort;
 pub use chat_history::{ChatHistoryError, ChatHistoryRepository};
 #[cfg(any(test, feature = "test-utils"))]
 pub use download::STAND_IN_REPO;
-pub use download::{Listing, QuantizationResolver, Resolution, ResolvedFile};
+pub use download::{Listing, QuantizationResolver, RecordedBytes, Resolution, ResolvedFile};
 pub use download_manager::{
-    DESKTOP_DOWNLOAD_CONNECTIONS, DownloadManagerConfig, DownloadManagerPort,
+    DESKTOP_DOWNLOAD_CONNECTIONS, DownloadManagerConfig, DownloadManagerPort, FreeBytes,
 };
 #[cfg(any(test, feature = "test-utils"))]
 pub use download_manager_fixture::AskedDownloads;
@@ -146,7 +146,7 @@ pub use usage_sink::UsageSink;
 ///
 /// // In gglib-bootstrap:
 /// let repos = gglib_db::CoreFactory::build_repos(pool);
-/// let core = AppCore::new(repos, hf_client, downloads, gguf_parser);
+/// let core = AppCore::new(repos, hf_client, downloads);
 /// ```
 #[derive(Clone)]
 pub struct Repos {

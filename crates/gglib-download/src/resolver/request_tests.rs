@@ -48,48 +48,6 @@ async fn a_request_a_model_and_a_draft_both_hold_names_the_model() {
     assert_eq!(paths, ["UD-Q4_K_M.gguf"]);
 }
 
-#[tokio::test]
-async fn a_request_two_models_hold_is_refused_with_every_label_that_holds_it() {
-    let mut files = MODEL_AND_DRAFT.to_vec();
-    files.push(("Thinking-Q4_K_M.gguf", 4_000));
-
-    let refused = resolver(&hub(&files)).resolve(REPO, "Q4_K_M").await;
-
-    let Err(DownloadError::ResolutionFailed { message }) = refused else {
-        panic!("not refused as ambiguous: {refused:?}");
-    };
-    assert_eq!(
-        message,
-        "'Q4_K_M' names several variants of owner/zeta-GGUF: \
-         Thinking-Q4_K_M, UD-Q4_K_M, dflash-zeta-Q4_K_M. Ask for one by its label."
-    );
-}
-
-/// No model among them is not one model: the request names none of them.
-#[tokio::test]
-async fn a_request_only_drafts_hold_is_refused_with_their_labels() {
-    // Three models beside two drafts: the models' names are the larger
-    // group, so the drafts are labelled by their whole names.
-    let files = [
-        ("zeta-Q5_K_M.gguf", 5_000),
-        ("zeta-Q6_K.gguf", 6_000),
-        ("zeta-Q8_0.gguf", 8_000),
-        ("dflash-zeta-Q4_K_M.gguf", 500),
-        ("dflash-zeta-mini-Q4_K_M.gguf", 300),
-    ];
-
-    let refused = resolver(&hub(&files)).resolve(REPO, "Q4_K_M").await;
-
-    let Err(DownloadError::ResolutionFailed { message }) = refused else {
-        panic!("not refused as ambiguous: {refused:?}");
-    };
-    assert_eq!(
-        message,
-        "'Q4_K_M' names several variants of owner/zeta-GGUF: \
-         dflash-zeta-Q4_K_M, dflash-zeta-mini-Q4_K_M. Ask for one by its label."
-    );
-}
-
 /// The draft's head is read once by every resolution, as the repository's
 /// projector is looked for; a request that names one variant reads it no
 /// more, and one that several labels hold reads it once more, for its role.

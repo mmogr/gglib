@@ -4,6 +4,7 @@ use std::fmt;
 use std::path::PathBuf;
 
 use gglib_core::hub_limit::OnLimit;
+use gglib_core::ports::FreeBytes;
 
 /// Configuration required to run [`crate::CoreBootstrap::build`].
 ///
@@ -22,16 +23,15 @@ pub struct BootstrapConfig {
     /// Absolute path to the `SQLite` database file.
     pub db_path: PathBuf,
     /// The directory the download manager puts every download under,
-    /// whatever is stored. A caller that resolves the directory itself, as
-    /// the app services' model upgrade does, does not see it.
+    /// whatever is stored.
     ///
     /// With `None` the download manager is handed no directory and asks
     /// `resolve_models_dir` as each download starts, so a running daemon's
     /// download goes where the directory resolves then, not where it
     /// resolved as the daemon started.
     pub models_dir: Option<PathBuf>,
-    /// The `HuggingFace` token the Hub client, the download manager and
-    /// `AppCore` are handed. It is a secret, and this config's `Debug` says
+    /// The `HuggingFace` token the Hub client and the download manager are
+    /// handed. It is a secret, and this config's `Debug` says
     /// only whether it holds one.
     ///
     /// It is read by the rule `HF_TOKEN`'s value is,
@@ -39,15 +39,18 @@ pub struct BootstrapConfig {
     /// and a blank one is no token. With `None`, or a blank one,
     /// [`crate::CoreBootstrap::build`] reads the one in the environment.
     pub hf_token: Option<String>,
-    /// What the Hub client, and `AppCore` in the Hub requests it makes
-    /// itself, do at Hugging Face's rate limit: a one-shot command waits it
-    /// out, and a daemon surfaces it.
+    /// What the Hub client does at Hugging Face's rate limit: a one-shot
+    /// command waits it out, and a daemon surfaces it.
     pub on_hub_limit: OnLimit,
     /// How many connections the download manager fetches a large file
     /// over at once: one in [`BootstrapConfig::for_db`], and
     /// `DESKTOP_DOWNLOAD_CONNECTIONS` where the daemon and the CLI ask for
-    /// it. An upgrade fetched off the queue uses the same.
+    /// it.
     pub download_connections: usize,
+    /// What tells the download manager how much room a disk has, which the
+    /// daemon and the CLI read off the machine. An update fetches its files
+    /// beside the old ones, and with this it is refused when they cannot fit.
+    pub free_bytes: Option<FreeBytes>,
     /// What opening the database does with a library an older gglib made:
     /// refuse it in [`BootstrapConfig::for_db`].
     pub on_older_library: OnOlderLibrary,
@@ -78,6 +81,7 @@ impl BootstrapConfig {
             hf_token: None,
             on_hub_limit: OnLimit::Surface,
             download_connections: 1,
+            free_bytes: None,
             on_older_library: OnOlderLibrary::Refuse,
         }
     }
@@ -91,6 +95,7 @@ impl fmt::Debug for BootstrapConfig {
             .field("has_hf_token", &self.hf_token.is_some())
             .field("on_hub_limit", &self.on_hub_limit)
             .field("download_connections", &self.download_connections)
+            .field("free_bytes", &self.free_bytes)
             .field("on_older_library", &self.on_older_library)
             .finish()
     }

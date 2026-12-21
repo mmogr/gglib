@@ -6,7 +6,7 @@ use std::path::Path;
 
 use chrono::Utc;
 
-use crate::domain::{ModelFileRole, NewModel, NewModelFile};
+use crate::domain::{ModelFile, ModelFileRole, NewModel, NewModelFile};
 use crate::ports::huggingface::fake_hub::{FakeHub, hub_file, sha256_hex};
 
 /// The repository the model came from.
@@ -44,12 +44,20 @@ pub fn model(dir: &Path) -> NewModel {
 
 /// Model `model_id`'s records, as its download wrote them.
 #[must_use]
-pub fn records(model_id: i64) -> Vec<NewModelFile> {
+pub fn records(model_id: i64) -> Vec<ModelFile> {
+    new_records()
+        .into_iter()
+        .map(|file| file.of_model(model_id))
+        .collect()
+}
+
+/// The model's records, to be written with its row.
+#[must_use]
+pub fn new_records() -> Vec<NewModelFile> {
     [(KEPT, "kept"), (CHANGED, "old")]
         .into_iter()
         .zip(0..)
         .map(|((path, sha256), index)| NewModelFile {
-            model_id,
             file_index: index,
             file_path: path.to_owned(),
             role: ModelFileRole::Weights,

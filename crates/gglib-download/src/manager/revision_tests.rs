@@ -29,9 +29,14 @@ struct Kept(StdMutex<Vec<CompletedDownload>>);
 
 #[async_trait]
 impl ModelRegistrarPort for Kept {
+    async fn library(&self) -> Result<Vec<gglib_core::domain::LibraryModel>, RepositoryError> {
+        Ok(Vec::new())
+    }
+
     async fn register_model(
         &self,
         download: &CompletedDownload,
+        _into: Option<i64>,
     ) -> Result<RegisteredDownload, RepositoryError> {
         self.0.lock().unwrap().push(download.clone());
         let new = NewModel::new(

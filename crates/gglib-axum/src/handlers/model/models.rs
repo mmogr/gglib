@@ -193,13 +193,18 @@ pub(crate) async fn retag(
     Ok(Json(state.models.retag(id, body.full).await?))
 }
 
-/// Download again the files the update check found changed, added or gone,
-/// and rewrite the row — `gglib model upgrade`, on the download queue.
-/// Answers once the download is queued and started, with its ID: a client
-/// follows it in the queue, and can cancel it there, as it does a repair's.
-/// The ID is null when the check finds the model up to date, and nothing is
-/// queued. The `model_updated` event is sent when the model's row is
-/// rewritten, as the download completes.
+/// Bring the model's files to what its repository holds now — `gglib model
+/// upgrade` ([`ModelOps::queue_upgrade`]). Answers once the download is
+/// queued and started, with its ID: a client follows it in the queue, and can
+/// cancel it there. The `model_updated` event is sent when the model's row is
+/// written, as the download completes.
+///
+/// 404 for a model that is not there, and for one whose repository or variant
+/// the Hub does not have; 409 for one that is being served, did not come from
+/// the Hub, or is being downloaded; 403 for a repository the Hub does not
+/// show without a token; 429 at the Hub's rate limit.
+///
+/// [`ModelOps::queue_upgrade`]: gglib_app_services::ModelOps::queue_upgrade
 pub(crate) async fn queue_upgrade(
     State(state): State<AppState>,
     Path(id): Path<i64>,

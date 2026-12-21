@@ -49,7 +49,11 @@ async fn register_from_hf(
         hf_tags: vec![],
         hf_file_entries: vec![],
     };
-    registrar.register_model(&download).await.unwrap().model
+    registrar
+        .register_model(&download, None)
+        .await
+        .unwrap()
+        .model
 }
 
 #[tokio::test]
@@ -116,7 +120,7 @@ async fn duplicate_names_from_distinct_repos_both_persist_and_resolve() {
             hf_tags: vec![],
             hf_file_entries: vec![],
         };
-        registrar.register_model(&download).await.unwrap();
+        registrar.register_model(&download, None).await.unwrap();
     }
 
     let all = repo.list().await.unwrap();

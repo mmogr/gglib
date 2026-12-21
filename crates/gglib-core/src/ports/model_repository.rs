@@ -8,7 +8,9 @@ use std::path::Path;
 use async_trait::async_trait;
 
 use super::RepositoryError;
-use crate::domain::{ListedModel, Model, NewModel, resolve_listed_id, split_listed_id};
+use crate::domain::{
+    ListedModel, Model, ModelRecords, NewModel, resolve_listed_id, split_listed_id,
+};
 
 /// Repository for model persistence operations.
 ///
@@ -65,7 +67,38 @@ pub trait ModelRepository: Send + Sync {
     /// "already there" *is* an error — an explicit "add this file to my
     /// library" rather than a registration — must ask [`Self::find_by_path`]
     /// first. `ModelService::import_from_file` does.
-    async fn insert(&self, model: &NewModel) -> Result<Model, RepositoryError>;
+    ///
+    /// This is [`Self::store`] with no row named and no records.
+    async fn insert(&self, model: &NewModel) -> Result<Model, RepositoryError> {
+        self.store(model, None, None).await
+    }
+
+    /// Write `model` with its component links and, when `records` is given,
+    /// its file records and other models' records of the same files: all at
+    /// once, or nothing. Answers the model as stored.
+    ///
+    /// It goes into row `row` when one is named, and otherwise into the row
+    /// that holds its key, or a new one. An existing row keeps its id, its
+    /// name, its tags, its settings, its parameter count when it has one and
+    /// every link it holds; `model`'s projector, when it names one, is the
+    /// exception. With no `records` the records the row has are left alone.
+    ///
+    /// A Hub model's key is made of its repository and its first weights
+    /// record ([`hub_model_key`](super::huggingface::hub_model_key)); a row
+    /// written without records keeps the key it has.
+    ///
+    /// # Errors
+    ///
+    /// [`RepositoryError::NotFound`] when `row` is named and is not there: a
+    /// model removed meanwhile is not made again.
+    /// [`RepositoryError::AlreadyExists`], naming the model, when another
+    /// row holds the key.
+    async fn store(
+        &self,
+        model: &NewModel,
+        row: Option<i64>,
+        records: Option<&ModelRecords>,
+    ) -> Result<Model, RepositoryError>;
 
     /// Find the model registered under `path`, if there is one.
     ///
@@ -227,7 +260,12 @@ mod tests {
                 .find(|m| m.file_path.as_path() == path))
         }
 
-        async fn insert(&self, _model: &NewModel) -> Result<Model, RepositoryError> {
+        async fn store(
+            &self,
+            _model: &NewModel,
+            _row: Option<i64>,
+            _records: Option<&crate::domain::ModelRecords>,
+        ) -> Result<Model, RepositoryError> {
             unimplemented!("not exercised by these tests")
         }
 

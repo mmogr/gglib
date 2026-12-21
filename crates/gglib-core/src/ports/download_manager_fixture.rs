@@ -8,8 +8,8 @@ use async_trait::async_trait;
 use super::DownloadManagerPort;
 use crate::download::{DownloadError, DownloadId, QueueSnapshot};
 
-/// Keeps each download it is asked to queue, an upgrade's too, as
-/// `(repository, quantization)`.
+/// Keeps each download it is asked to queue, as `(repository,
+/// quantization)`, and each model it is asked to upgrade.
 ///
 /// It answers the ID of the download as asked for, `repository:quantization`,
 /// or refuses every request when it was made with [`Self::refusing`]. A
@@ -17,10 +17,14 @@ use crate::download::{DownloadError, DownloadId, QueueSnapshot};
 #[derive(Debug, Default)]
 pub struct AskedDownloads {
     asked: Mutex<Vec<(String, Option<String>)>>,
+    upgrades: Mutex<Vec<i64>>,
     refusal: Option<DownloadError>,
 }
 
 impl AskedDownloads {
+    /// The ID every upgrade is answered with.
+    pub const UPGRADE: &'static str = "owner/upgraded-GGUF:Q8_0";
+
     /// A manager that refuses every queue request with `error`.
     #[must_use]
     pub fn refusing(error: DownloadError) -> Self {
@@ -34,6 +38,15 @@ impl AskedDownloads {
     #[must_use]
     pub fn asked(&self) -> Vec<(String, Option<String>)> {
         self.asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Every model an upgrade was asked for, oldest first, refused or not.
+    #[must_use]
+    pub fn upgrades(&self) -> Vec<i64> {
+        self.upgrades
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
@@ -56,14 +69,13 @@ impl DownloadManagerPort for AskedDownloads {
         self.refusal.clone().map_or(Ok(id), Err)
     }
 
-    /// Kept as the download it fetches, `(repository, Some(quantization))`.
-    async fn queue_upgrade(
-        self: Arc<Self>,
-        repo_id: String,
-        quantization: String,
-        _model_id: i64,
-    ) -> Result<DownloadId, DownloadError> {
-        self.queue_smart(repo_id, Some(quantization), None).await
+    async fn queue_upgrade(self: Arc<Self>, model_id: i64) -> Result<DownloadId, DownloadError> {
+        self.upgrades
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(model_id);
+        let queued = DownloadId::from(Self::UPGRADE);
+        self.refusal.clone().map_or(Ok(queued), Err)
     }
 
     async fn get_queue_snapshot(&self) -> Result<QueueSnapshot, DownloadError> {

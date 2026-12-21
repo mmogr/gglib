@@ -131,9 +131,7 @@ impl<'a> HubVariants<'a> {
                 if matches!(unread, HfPortError::RateLimited { .. })
                     && let Ok(mut limited) = self.limited.lock()
                 {
-                    limited.get_or_insert_with(|| {
-                        DownloadError::from_hub(unread, |e| DownloadError::other(e.to_string()))
-                    });
+                    limited.get_or_insert_with(|| DownloadError::from(unread));
                 }
                 None
             }

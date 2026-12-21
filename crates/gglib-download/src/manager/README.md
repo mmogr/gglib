@@ -38,7 +38,7 @@ between the worker (core download logic) and publishing (the queue snapshot).
   in the tracker, its meter and its models directory are dropped, and its
   outcome joins the queue's finished list and the run's summary, all under
   one queue guard, the one that takes its file out of `active`. One event
-  then says so. It ends when its last file is registered, when a file of it
+  then says so. It ends when its model is registered, when a file of it
   fails, or when the user stops it. A model the library refuses is a failed
   download
 - **Stopping**: A download waiting, or between two of its files, ends at once
@@ -47,7 +47,7 @@ between the worker (core download logic) and publishing (the queue snapshot).
   never registered. Cancelling and removing both do this; removing a download
   that has already ended drops its finished entry. Cancelling everything ends
   each download with its own outcome. A cancel can come too late: once the
-  download's last file has landed and its model is being registered, or once
+  download's last file is verified and they are being put in place, or once
   a file of it has failed, it ends completed or failed as it was going to,
   and the cancel is still accepted
 - **Tracker** (`shard_group_tracker.rs`): Counts a group's files in. A group
@@ -59,7 +59,7 @@ between the worker (core download logic) and publishing (the queue snapshot).
   registered from: the download's own commit and its repository's tags,
   with no request to the Hub. The runner fetches one file at a time
   (`run_loop`), so two downloads never write one destination at once. The
-  group is registered once every file is on disk (`group_completion.rs`), with
+  group is registered once every file is verified (`group_completion.rs`), with
   the weights as the model's files and the projector and companions handed to
   the registrar apart, to be linked. A projector's or a companion's bytes are
   the model's progress, and its row reads `projector` or the companion's role
@@ -67,24 +67,46 @@ between the worker (core download logic) and publishing (the queue snapshot).
   answered: a projector it did not link, the companions it linked and each it
   did not, and weights the GGUF reader refused, which are in the library
   without their details.
-- **Upgrade** (`enqueue.rs`): A model in the library fetched again at the
-  commit its repository is at as it is resolved, queued as a group like any
-  other, so its row is in the snapshot and a cancel stops it. Its files are
-  the model's own repository's, the weights and the projector; companions
-  are not fetched again. A file on disk that hashes to the listed SHA-256 is
-  kept; one of other bytes stays until its new copy is in place. Once the
-  last is in, the registrar's upgrade step rewrites the model's row,
-  recording the commit, and the model is announced as updated. The files are replaced one at a time,
-  so an upgrade stopped part-way leaves the model's files of two revisions
-  under a row that still names the old one.
+- **Update** (`update.rs`): A model in the library brought to what its
+  repository holds as it is resolved, queued as a group like any other, so
+  its row is in the snapshot and a cancel stops it. It is asked for by the
+  model's id, or by downloading a variant the library has, and is the
+  library's model whose first weights file is in that variant; one whose files
+  would be another model's is refused before anything is fetched. Its files
+  are the variant's weights, the projector, and of an image model's companions
+  each one a download brought and each one it has none of, and go where the
+  model has them. It is refused before the first fetch when it would delete a
+  file a model being served uses
+- **Beside** (`beside.rs`): A model whose file its owner pointed elsewhere
+  stays there when every weights file of the update is beside it, hashing to
+  what the Hub lists. Otherwise the whole model goes to the models directory,
+  and its old file is left
+- **Room** (`room.rs`): Before each fetch of an update, the bytes certain to
+  be still to come, less the parts already there, are compared with what the
+  disk has free, where the config says how to read it
+- **Landing** (`landing.rs`): Once every file is verified, the download's
+  files are put in place and its model is registered, both or neither. A model
+  being served that uses a file to be replaced or deleted stops it first. An
+  update then deletes what it left behind, by `gglib-core`'s closed rule:
+  files the model's old records name as its weights or projector in its own
+  folder, that no model uses, each with the copy a swap set aside of it. Each
+  is compared with the files in use as the file system tells them apart, just
+  before it is deleted: on a disk that ignores case, the old name of a renamed
+  file is the new file. Its message counts the files downloaded, already
+  matching and removed
+- **Swap** (`swap.rs`): Each old file is set aside as `<file>.replaced`, by a
+  hard link where the file system has them, and the new one renamed in, once
+  each file that was there already is found to be as it was read. A
+  rename or a registration that fails puts every old file back and stages
+  every new one again. A process killed half-way leaves both, and the next
+  download keeps the new files by their SHA-256 and clears the copies
 - **Companions**: The resolver reads the first 1 MiB of an image model's
   weights to know its family before anything is fetched, so its companions,
   and their bytes, are in the group from the start. A companion is fetched
   from its own repository into that repository's folder (`paths.rs`), one
   place whichever model's download asks, under the download's one id and
   completion key; a second model of the family finds it there and fetches
-  nothing. A file on disk is kept when it is the listed size, and a `.gguf`
-  only when it starts as one: a safetensors companion has no magic. With no
+  nothing. With no
   quantization asked, an image repository takes the largest variant whose
   weights fit, as any repository takes the largest that fits.
 - **Running download**: The group being fetched, or the one between two of its

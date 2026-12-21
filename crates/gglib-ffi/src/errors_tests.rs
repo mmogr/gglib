@@ -78,12 +78,23 @@ fn a_hub_that_cannot_be_reached_or_read_is_a_network_error_in_its_words() {
     );
 }
 
-/// The download manager keeps a transfer's HTTP status, and the status says
-/// which case it is.
+/// A download's error is the case its class is.
 #[test]
-fn a_downloads_http_status_says_which_case_it_is() {
-    assert_eq!(GglibError::from(network(401)), GglibError::AuthRequired);
-    assert_eq!(GglibError::from(network(403)), GglibError::AuthRequired);
+fn a_downloads_error_is_the_case_its_class_is() {
+    assert_eq!(
+        GglibError::from(DownloadError::token_required(REPO)),
+        GglibError::AuthRequired
+    );
+    assert_eq!(
+        GglibError::from(DownloadError::no_space(10, 5)),
+        GglibError::NoSpace
+    );
+    assert_eq!(
+        GglibError::from(DownloadError::conflict("in use")),
+        GglibError::Internal {
+            message: "in use".to_owned()
+        }
+    );
     assert_eq!(GglibError::from(network(429)), GglibError::RateLimited);
     assert_eq!(
         GglibError::from(network(503)),
@@ -93,16 +104,46 @@ fn a_downloads_http_status_says_which_case_it_is() {
     );
 }
 
+/// What the Hub answers while a download is resolved is the case it is when
+/// the Hub is asked directly: one that cannot be reached is the network, a
+/// label or a file that is not there is not found.
+#[test]
+fn a_hub_error_met_while_a_download_is_resolved_keeps_its_case() {
+    let down = || HfPortError::Network {
+        message: "dns error".to_owned(),
+    };
+    let no_label = || HfPortError::QuantizationNotFound {
+        model_id: REPO.to_owned(),
+        quantization: "Q4_K_M".to_owned(),
+    };
+    let malformed = || HfPortError::InvalidModelId {
+        model_id: "foo".to_owned(),
+    };
+    for (asked, resolved) in [
+        (down(), down()),
+        (no_label(), no_label()),
+        (malformed(), malformed()),
+    ] {
+        assert_eq!(
+            GglibError::from(DownloadError::from(resolved)),
+            GglibError::from(asked)
+        );
+    }
+    assert_eq!(
+        GglibError::from(malformed()),
+        GglibError::Network {
+            message: "Invalid model ID format: foo".to_owned()
+        }
+    );
+}
+
 /// A rate limit met while a download was resolved is the app's rate limit.
 #[test]
 fn a_download_refused_for_the_hubs_rate_limit_is_rate_limited() {
-    let limited = DownloadError::from_hub(
-        HfPortError::RateLimited {
-            bucket: HubBucket::Api,
-            resets_in: Duration::from_secs(10),
-        },
-        |_| unreachable!("a rate limit"),
-    );
+    let limited = DownloadError::from(HfPortError::RateLimited {
+        bucket: HubBucket::Api,
+        resets_in: Duration::from_secs(10),
+    });
     assert_eq!(GglibError::from(limited), GglibError::RateLimited);
 }
 
@@ -118,7 +159,7 @@ fn a_download_with_nothing_to_fetch_is_not_found() {
 /// text; the OS's own words for it are what is read.
 #[test]
 fn a_write_to_a_full_disk_is_no_space() {
-    let full = std::io::Error::from_raw_os_error(DISK_FULL);
+    let full = std::io::Error::from_raw_os_error(if cfg!(windows) { 112 } else { 28 });
     let failed_write = DownloadError::io("write", full.to_string());
 
     assert_eq!(GglibError::from(failed_write), GglibError::NoSpace);

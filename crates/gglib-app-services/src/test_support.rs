@@ -57,6 +57,9 @@ impl AppEventEmitter for RecordingEmitter {
 // MockDownloadManager
 // ---------------------------------------------------------------------------
 
+/// The ID [`MockDownloadManager`] answers every upgrade with.
+pub(crate) const QUEUED_UPGRADE: &str = "owner/zeta-GGUF:Q8_0";
+
 /// A controllable stub for `DownloadManagerPort`.
 ///
 /// - `fail_cancel = true` → `cancel_download` returns `DownloadError::NotFound`
@@ -116,20 +119,12 @@ impl DownloadManagerPort for MockDownloadManager {
         Ok(DownloadId::new("mock/model", Some("Q8_0")))
     }
 
-    async fn queue_upgrade(
-        self: Arc<Self>,
-        repo_id: String,
-        quantization: String,
-        model_id: i64,
-    ) -> Result<DownloadId, DownloadError> {
-        self.record(format!("queue_upgrade {repo_id} {quantization} {model_id}"));
+    async fn queue_upgrade(self: Arc<Self>, model_id: i64) -> Result<DownloadId, DownloadError> {
+        self.record(format!("queue_upgrade {model_id}"));
         if let Some(refused) = &self.queue_refusal {
             return Err(refused.clone());
         }
-        Ok(DownloadId::new(
-            repo_id.as_str(),
-            Some(quantization.as_str()),
-        ))
+        Ok(DownloadId::from(QUEUED_UPGRADE))
     }
 
     async fn get_queue_snapshot(&self) -> Result<QueueSnapshot, DownloadError> {

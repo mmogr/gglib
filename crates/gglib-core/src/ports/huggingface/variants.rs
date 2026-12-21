@@ -101,7 +101,7 @@ pub fn variants_of<'a>(files: impl IntoIterator<Item = (&'a str, u64)>) -> Vec<H
     // shard total stays, so sets of different totals are not one variant.
     let mut groups: BTreeMap<String, Group<'a>> = BTreeMap::new();
     for (path, size) in files {
-        if let Some((key, stem)) = variant_key(path) {
+        if let Some((key, stem)) = key_and_stem(path) {
             let group = groups.entry(key).or_insert_with(|| (stem, Vec::new()));
             group.1.push((path, size));
         }
@@ -129,14 +129,35 @@ pub fn variants_of<'a>(files: impl IntoIterator<Item = (&'a str, u64)>) -> Vec<H
     variants
 }
 
-/// One variant's stem, as [`variant_key`] gives it, and its files, each a
+/// One variant's stem, as [`key_and_stem`] gives it, and its files, each a
 /// path and a size.
 type Group<'a> = (String, Vec<(&'a str, u64)>);
 
-/// What a `.gguf` path's variant is keyed by, and its stem: the path less
-/// the extension, and less a shard's index (`-00001`) while keeping its
-/// total (`-of-00003`) in the key alone. `None` for any other file.
-fn variant_key(path: &str) -> Option<(String, String)> {
+/// What the variant holding the `.gguf` at `path` is known by in its
+/// repository; `None` for any other file.
+///
+/// It is the path less the extension and a shard's index (`-00001`), with
+/// the shard total (`-of-00003`) kept. Every file of a variant has its key, and no two variants of a repository
+/// share one: `X.gguf` and a split `X` beside it are two.
+#[must_use]
+pub fn variant_key(path: &str) -> Option<String> {
+    key_and_stem(path).map(|(key, _)| key)
+}
+
+/// The key of the library's model of the variant that holds `weights`, a
+/// path in repository `repo`: the repository and [`variant_key`].
+///
+/// It names the model by its files, so a label the repository words
+/// otherwise later changes nothing.
+#[must_use]
+pub fn hub_model_key(repo: &str, weights: &str) -> String {
+    let variant = variant_key(weights).unwrap_or_else(|| weights.to_owned());
+    format!("hf:{repo}#{variant}")
+}
+
+/// A `.gguf` path's [`variant_key`], and its stem: the key less the shard
+/// total.
+pub(super) fn key_and_stem(path: &str) -> Option<(String, String)> {
     let extension = path.len().checked_sub(".gguf".len())?;
     if !path.is_char_boundary(extension) || !path[extension..].eq_ignore_ascii_case(".gguf") {
         return None;

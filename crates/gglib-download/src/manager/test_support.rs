@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use gglib_core::download::QueueSnapshot;
 
+use super::swap::LandedFile;
 use super::worker::CompletedJob;
 use super::*;
 use crate::executor::FileProgress;
@@ -118,8 +119,7 @@ pub(super) async fn end_started(
             let size = size_of(&item);
             manager.observe(&item.id, &reading(size, size), Instant::now());
             Ok(CompletedJob {
-                primary_path: path.clone(),
-                all_paths: vec![path],
+                file: LandedFile::in_place(path),
                 repo_id: item.id.model_id().to_string(),
                 variant_label: Some("Q8_0".to_owned()),
             })

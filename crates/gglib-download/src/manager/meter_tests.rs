@@ -227,3 +227,19 @@ fn a_lone_files_meter_takes_the_size_the_transfer_reports() {
         assert_eq!(meter.reading().total, Some(100));
     }
 }
+
+/// A file fetched counts a byte short of its size until its download is in
+/// place, and the download is whole once every file is.
+#[test]
+fn a_download_is_whole_once_its_files_are_in_place() {
+    let start = Instant::now();
+    let mut meter = GroupMeter::new(Some(200), false, start);
+    for _ in 0..2 {
+        meter.observe(at(99, 99, 100), None, start + TICK);
+        meter.file_done();
+    }
+    assert_eq!(meter.reading().bytes, 198);
+
+    meter.all_in_place();
+    assert_eq!(meter.reading().bytes, 200);
+}

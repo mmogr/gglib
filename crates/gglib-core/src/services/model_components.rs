@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 
 use super::ModelService;
 use super::model_links::{LinkError, LinkRole, checked_link, in_recipe, resolved_or_literal};
-use crate::domain::{ComponentRole, ImageFamily, Model, ModelComponent, NewModel};
-use crate::ports::{GgufParserPort, ModelRepository};
+use crate::domain::{ComponentRole, ImageFamily, Model, ModelComponent};
+use crate::ports::GgufParserPort;
 
 impl ModelService {
     /// Link model `id`'s `role` to the file at `path`, or unlink the role
@@ -25,8 +25,8 @@ impl ModelService {
     /// names are the role's for the family, and stored under its canonical
     /// path, so two spellings of one file are one link. Linking replaces the
     /// role's link, if it had one; the update that unlinks or replaces a link
-    /// drops the `model_files` row a download recorded for the old file, so a
-    /// repair never takes that shared file for one of the model's own.
+    /// drops the `model_files` row a download recorded for the old file, so
+    /// that shared file is never taken for one of the model's own.
     ///
     /// # Errors
     ///
@@ -60,46 +60,12 @@ impl ModelService {
     }
 }
 
-/// Links `model`, a download about to be registered, to the `components`
-/// that came with it. Answers a sentence for each one not linked.
-///
-/// The twin of `link_downloaded_projector`: each file passes the check a
-/// hand-made link passes, and a model the library already holds keeps every
-/// link it has, the answer naming the kept link when it is to another file. A
-/// refused file is named with the reason; the model is registered either way.
-pub(super) async fn link_downloaded_components(
-    repo: &dyn ModelRepository,
-    model: &mut NewModel,
-    components: &[(ComponentRole, PathBuf)],
-    gguf_parser: &dyn GgufParserPort,
-) -> Vec<String> {
-    if components.is_empty() {
-        return Vec::new();
-    }
-    // The library stores a model under its resolved path and is asked by it.
-    let stored_at = resolved_or_literal(&model.file_path);
-    let held = repo
-        .find_by_path(&stored_at)
-        .await
-        .ok()
-        .flatten()
-        .map(|held| held.components)
-        .unwrap_or_default();
-    link_components(
-        &held,
-        model.image_family,
-        &model.name,
-        &mut model.components,
-        components,
-        gguf_parser,
-    )
-}
-
-/// The rule [`link_downloaded_components`] links by, for model `name` of
-/// `family`, whose links the library holds as `held`: each of `components`
-/// that passes the check and whose role has no held link is added to
-/// `links`, and a sentence answers each one that is not. A model of no
-/// family links none of them.
+/// Links model `name` of `family`, whose links the library holds as `held`,
+/// to the `components` a download brought: each that passes the check a
+/// hand-made link passes, and whose role has no held link, is added to
+/// `links`, and a sentence answers each one that is not. A held link is
+/// kept, and named when it is to another file. A model of no family links
+/// none of them.
 pub(super) fn link_components(
     held: &[ModelComponent],
     family: Option<ImageFamily>,

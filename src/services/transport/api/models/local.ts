@@ -168,10 +168,10 @@ export async function setModelCapabilities(
 }
 
 /**
- * Download again the files the update check finds changed, added or gone
- * (`gglib model upgrade`), on the download queue. Answers once the download
- * is queued, with its id: the row to follow, and cancel, in the queue. The id
- * is null when the check finds the model up to date, and nothing was queued.
+ * Bring the model's files to what its repository holds now (`gglib model
+ * upgrade`), on the download queue: what changed there, and what is damaged
+ * or missing on disk. Answers once the download is queued, with its id: the
+ * row to follow, and cancel, in the queue.
  */
 export async function upgradeModel(modelId: number): Promise<UpgradeQueued> {
   return post<UpgradeQueued>(`/api/models/${modelId}/upgrade`, null);

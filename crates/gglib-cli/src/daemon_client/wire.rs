@@ -8,17 +8,16 @@
 //! in `gglib_axum::handlers::servers`, and carries the daemon's own
 //! `StartServerRequest`; `StartServerDto` narrows
 //! `gglib_app_services::types::StartServerResponse`, `QueueDownloadBody`
-//! pairs with `gglib_axum::handlers::model::downloads`, and `RepairBody` with
-//! `RepairRequest` in `gglib_axum::handlers::model::verification`. The tests
-//! in `wire_tests.rs` pin `StartProxyBody`, `StartServerBody` and
+//! pairs with `gglib_axum::handlers::model::downloads`, and `UpgradeQueuedDto`
+//! reads `gglib_app_services::types::UpgradeQueued`. The tests in
+//! `wire_tests.rs` pin `StartProxyBody`, `StartServerBody` and
 //! `StartServerDto`, the test of the queue request in `calls.rs` reads
-//! `QueueDownloadBody` as it was sent, and `repair_tests.rs` reads
-//! `RepairBody` so. `ProxyStatusDto` is read against the status's own key
+//! `QueueDownloadBody` as it was sent, and `upgrade_tests.rs` reads
+//! `UpgradeQueuedDto`. `ProxyStatusDto` is read against the status's own key
 //! list, `PROXY_STATUS_FIELDS`, which the daemon's test holds its struct to.
-//! The answers to a queue
-//! request and to a repair have no twin here: the CLI reads the daemon's own
-//! `gglib_app_services::types::QueueDownloadResponse` and
-//! `gglib_core::services::RepairStarted`.
+//! The answer to a queue
+//! request has no twin here: the CLI reads the daemon's own
+//! `gglib_app_services::types::QueueDownloadResponse`.
 //!
 //! The remote tunnel's shapes are not here: the CLI reads and sends
 //! `gglib_app_services`' own `RemoteStatus`, `RemoteDevice` and the rest, the
@@ -186,11 +185,11 @@ pub(crate) struct QueueDownloadBody {
     pub quantization: Option<String>,
 }
 
-/// `POST /api/models/{id}/repair` request body.
-#[derive(Debug, Clone, Serialize)]
-pub(crate) struct RepairBody {
-    /// The file indices to repair. `None` is every unhealthy file.
-    pub shards: Option<Vec<usize>>,
+/// `POST /api/models/{id}/upgrade`'s answer.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct UpgradeQueuedDto {
+    /// The download's ID.
+    pub id: String,
 }
 
 #[cfg(test)]

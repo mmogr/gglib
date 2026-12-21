@@ -5,9 +5,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use gglib_core::domain::FileType;
 use gglib_core::download::{DownloadError, GgufFileRole, HeadFacts, VariantReader};
-use gglib_core::ports::{
-    GgufMetadata, HeadMetadata, HfQuantInfo, Listing, QuantizationResolver, Resolution,
-};
+use gglib_core::ports::{GgufMetadata, HeadMetadata, HfQuantInfo, Listing, QuantizationResolver};
 
 use super::QuantizationSelector;
 use crate::variant_reader::{HubReader, VariantSource};
@@ -33,10 +31,6 @@ impl Repo {
 
 #[async_trait]
 impl QuantizationResolver for Repo {
-    async fn resolve(&self, _repo_id: &str, _label: &str) -> Result<Resolution, DownloadError> {
-        unimplemented!("not needed for selection tests")
-    }
-
     /// The listing gives no role: the pick and a request read it.
     async fn list_available(&self, _repo_id: &str) -> Result<Listing, DownloadError> {
         Ok(Listing {
@@ -278,12 +272,11 @@ impl VariantReader for LimitedRepo {
 
 impl HubReader for LimitedRepo {
     fn limited(&self) -> Option<DownloadError> {
-        Some(DownloadError::from_hub(
+        Some(DownloadError::from(
             gglib_core::ports::HfPortError::RateLimited {
                 bucket: gglib_core::hub_limit::HubBucket::Resolvers,
                 resets_in: std::time::Duration::from_mins(2),
             },
-            |_| unreachable!("a rate limit"),
         ))
     }
 }
@@ -325,10 +318,6 @@ impl Watched {
 
 #[async_trait]
 impl QuantizationResolver for Watched {
-    async fn resolve(&self, repo_id: &str, label: &str) -> Result<Resolution, DownloadError> {
-        self.repo.resolve(repo_id, label).await
-    }
-
     async fn list_available(&self, repo_id: &str) -> Result<Listing, DownloadError> {
         self.repo.list_available(repo_id).await
     }
@@ -341,12 +330,11 @@ impl QuantizationResolver for Watched {
     ) -> Result<GgufFileRole, DownloadError> {
         self.roles_read.lock().unwrap().push(variant.label.clone());
         if self.limited {
-            return Err(DownloadError::from_hub(
+            return Err(DownloadError::from(
                 gglib_core::ports::HfPortError::RateLimited {
                     bucket: gglib_core::hub_limit::HubBucket::Resolvers,
                     resets_in: std::time::Duration::from_mins(2),
                 },
-                |_| unreachable!("a rate limit"),
             ));
         }
         self.repo.role_of(repo_id, revision, variant).await

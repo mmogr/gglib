@@ -69,7 +69,7 @@ pub enum ModelAction {
     /// Have it resident now, so the first turn does not wait.
     Load,
     /// Change anything in the machine's library: add, remove, edit, tag,
-    /// verify, repair, upgrade, benchmark, set as the default.
+    /// verify, upgrade, benchmark, set as the default.
     Manage,
 }
 

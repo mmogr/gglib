@@ -16,14 +16,10 @@ pub(crate) mod executor;
 mod meter;
 pub(crate) mod queue;
 mod resolver;
-mod solo;
 mod variant_reader;
 
 // Quantization selection service
 mod quant_selector;
-
-// CLI execution module (the update check and the upgrade's download)
-pub mod cli_exec;
 
 // Public API - modular download manager
 mod manager;

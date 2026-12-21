@@ -99,11 +99,7 @@ impl DownloadOps {
         let id = Arc::clone(&self.downloads)
             .queue_smart(model_id, quantization, download_budget().await)
             .await
-            .map_err(|e| {
-                GuiError::from_download_or("Could not queue the download", e, |e| {
-                    GuiError::Internal(e.to_string())
-                })
-            })?;
+            .map_err(|e| GuiError::from(e).context("Could not queue the download"))?;
         Ok(QueueDownloadResponse { id: id.to_string() })
     }
 
@@ -212,7 +208,7 @@ impl DownloadOps {
         &self,
         model_id: &str,
     ) -> Result<HfQuantizationsResponse, GuiError> {
-        let failed = |e| GuiError::from_hub("Failed to get quantizations", e);
+        let failed = |e| GuiError::from(e).context("Failed to get quantizations");
         let snapshot = self.hf_client.snapshot(model_id).await.map_err(failed)?;
         let quants = read_heads(
             self.hf_client.as_ref(),
@@ -276,11 +272,7 @@ impl DownloadOps {
             download_budget().await,
         )
         .await
-        .map_err(|e| {
-            GuiError::from_download_or("Failed to pick a variant", e, |e| {
-                GuiError::Internal(format!("Failed to pick a variant: {e}"))
-            })
-        })?;
+        .map_err(|e| GuiError::from(e).context("Failed to pick a variant"))?;
         Ok(HfPickResponse {
             model_id: model_id.to_owned(),
             label,
@@ -295,12 +287,11 @@ impl DownloadOps {
     ///
     /// Returns an error if the model doesn't exist or has no GGUF files.
     pub async fn get_model_summary(&self, model_id: &str) -> Result<HfModelSummary, GuiError> {
-        let snapshot = self.hf_client.snapshot(model_id).await.map_err(|e| {
-            GuiError::from_hub_or("Failed to get model info", e, |e| GuiError::NotFound {
-                entity: "model",
-                id: format!("{model_id}: {e}"),
-            })
-        })?;
+        let snapshot = self
+            .hf_client
+            .snapshot(model_id)
+            .await
+            .map_err(|e| GuiError::from(e).context("Failed to get model info"))?;
         let quants = snapshot.variants();
         let (commit, info) = (snapshot.commit, snapshot.info);
 
@@ -320,7 +311,7 @@ impl DownloadOps {
             &quants,
         )
         .await
-        .map_err(|e| GuiError::from_hub(checking, e))?;
+        .map_err(|e| GuiError::from(e).context(checking))?;
         Ok(HfModelSummary {
             parameters_b,
             ..info.into()
@@ -368,7 +359,7 @@ pub async fn search_hf_hits(
 
     hf.search(&options)
         .await
-        .map_err(|e| GuiError::from_hub("HF search failed", e))
+        .map_err(|e| GuiError::from(e).context("HF search failed"))
 }
 
 #[cfg(test)]

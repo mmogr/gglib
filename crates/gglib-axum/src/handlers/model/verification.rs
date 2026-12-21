@@ -2,27 +2,19 @@
 
 use axum::Json;
 use axum::extract::{Path, State};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::error::HttpError;
 use crate::state::AppState;
 use gglib_core::Model;
 use gglib_core::ports::AppEventEmitter;
-use gglib_core::services::{RepairStarted, UpdateCheck, VerificationReport};
+use gglib_core::services::{UpdateCheck, VerificationReport};
 
 /// Response from verify endpoint.
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub(crate) struct VerifyResponse {
     pub report: VerificationReport,
-}
-
-/// Request body for repair endpoint.
-#[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
-pub(crate) struct RepairRequest {
-    /// Optional list of shard indices to repair. If None, repairs all corrupt shards.
-    pub shards: Option<Vec<usize>>,
 }
 
 /// The model a verification route is asked about, whose name its logs and
@@ -129,9 +121,10 @@ pub(crate) async fn verify(
 ///
 /// GET /api/models/{id}/updates
 ///
-/// 404 for a model that is not there; 409 for one that did not come from
-/// the Hub, or whose label its repository does not have; 429 at the Hub's
-/// rate limit.
+/// 404 for a model that is not there, and for one whose repository or
+/// variant the Hub does not have; 409 for one that did not come from the
+/// Hub; 403 for a repository the Hub does not show without a token; 429 at
+/// the Hub's rate limit.
 ///
 /// [`ModelOps::check_update`]: gglib_app_services::ModelOps::check_update
 pub(crate) async fn check_updates(
@@ -155,47 +148,6 @@ pub(crate) async fn check_updates(
         "Update check complete",
     );
     Ok(Json(check))
-}
-
-/// Repair model by re-downloading corrupt shards.
-///
-/// POST /api/models/{id}/repair
-///
-/// Answers once the unhealthy files are deleted and their download is queued
-/// and started: the download's ID, and the files it is to bring back. A
-/// client follows the download in the queue, as it does one it queued.
-pub(crate) async fn repair(
-    State(state): State<AppState>,
-    Path(id): Path<i64>,
-    Json(req): Json<RepairRequest>,
-) -> Result<Json<RepairStarted>, HttpError> {
-    let model = model_named(&state, id).await?;
-
-    tracing::info!(
-        target: "gglib.verification",
-        model_id = id,
-        model_name = %model.name,
-        shards = ?req.shards,
-        "Starting model repair",
-    );
-
-    // Repair model
-    let started = state
-        .core
-        .verification()
-        .repair_model(id, req.shards)
-        .await
-        .map_err(|e| HttpError::Internal(format!("Failed to repair model: {e}")))?;
-
-    tracing::info!(
-        target: "gglib.verification",
-        model_id = id,
-        download = %started.id,
-        files = started.files.len(),
-        "Repair initiated successfully",
-    );
-
-    Ok(Json(started))
 }
 
 #[cfg(test)]

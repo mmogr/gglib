@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use gglib_core::RepositoryError;
 use gglib_core::domain::ModelComponent;
-use sqlx::{Row, SqliteConnection, SqlitePool};
+use sqlx::{Row, SqliteConnection, SqliteExecutor, SqlitePool};
 
 use super::row_mappers::normalized_file_path_string;
 
@@ -29,12 +29,12 @@ fn component(row: &sqlx::sqlite::SqliteRow) -> Result<Option<ModelComponent>, Re
 
 /// The components of model `model_id`, in role order.
 pub(super) async fn of_model(
-    pool: &SqlitePool,
+    db: impl SqliteExecutor<'_>,
     model_id: i64,
 ) -> Result<Vec<ModelComponent>, RepositoryError> {
     let rows = sqlx::query("SELECT role, path FROM model_components WHERE model_id = ?")
         .bind(model_id)
-        .fetch_all(pool)
+        .fetch_all(db)
         .await
         .map_err(|e| storage(&e))?;
     let mut components = Vec::with_capacity(rows.len());
@@ -67,10 +67,10 @@ pub(super) async fn by_model(
 }
 
 /// Write `components` for model `model_id`, keeping any role it already
-/// links: a re-registration never overwrites a link, as the projector's
-/// upsert coalesces.
+/// links: a re-registration never overwrites a link. On `conn`, which holds
+/// the transaction the model's own row is written in.
 pub(super) async fn insert_keeping(
-    pool: &SqlitePool,
+    conn: &mut SqliteConnection,
     model_id: i64,
     components: &[ModelComponent],
 ) -> Result<(), RepositoryError> {
@@ -81,7 +81,7 @@ pub(super) async fn insert_keeping(
         .bind(model_id)
         .bind(component.role.as_str())
         .bind(normalized_file_path_string(&component.path))
-        .execute(pool)
+        .execute(&mut *conn)
         .await
         .map_err(|e| storage(&e))?;
     }
@@ -92,10 +92,8 @@ pub(super) async fn insert_keeping(
 /// holds the transaction the model's own row is updated in.
 ///
 /// A link the update removes or points elsewhere takes its `model_files` row
-/// with it. The registrar records a companion there, by the absolute path
-/// the link holds, only while the model links it; left behind, the row would
-/// read as one of the model's own files, and a repair would delete a file
-/// other models draw with.
+/// with it: a companion is recorded there, by the absolute path the link
+/// holds, only while the model links it.
 pub(super) async fn replace(
     conn: &mut SqliteConnection,
     model_id: i64,

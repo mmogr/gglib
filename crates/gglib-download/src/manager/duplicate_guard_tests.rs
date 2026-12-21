@@ -22,9 +22,14 @@ pub(super) struct NoRegistrar;
 
 #[async_trait]
 impl ModelRegistrarPort for NoRegistrar {
+    async fn library(&self) -> Result<Vec<gglib_core::domain::LibraryModel>, RepositoryError> {
+        Ok(Vec::new())
+    }
+
     async fn register_model(
         &self,
         _download: &CompletedDownload,
+        _into: Option<i64>,
     ) -> Result<RegisteredDownload, RepositoryError> {
         unimplemented!("nothing completes in these tests")
     }
@@ -113,8 +118,7 @@ async fn repeat_request_while_pending_attaches_instead_of_duplicating() {
     );
 }
 
-/// A repeat request, a repair of a model already being fetched among them,
-/// attaches while the download is pending and while it is active, and
+/// A repeat request attaches while the download is pending and while it is active, and
 /// leaves the download its files carry, which the model is registered from,
 /// as the first request resolved it.
 #[tokio::test]

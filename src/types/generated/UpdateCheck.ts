@@ -11,7 +11,8 @@ export type UpdateCheck = {
  */
 model_id: number, 
 /**
- * Whether no file differs: an upgrade then downloads nothing.
+ * Whether no file's record differs from what the repository holds. The
+ * files on disk are not read here: an upgrade checks those too.
  */
 up_to_date: boolean, 
 /**

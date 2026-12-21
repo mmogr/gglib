@@ -14,7 +14,6 @@ workspace = true
 [dependencies]
 # Internal crates
 gglib-core.workspace = true
-gglib-hf.workspace = true
 
 # Async runtime
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "rt", "sync", "time"] }
@@ -30,7 +29,6 @@ uuid = { workspace = true, features = ["v4", "serde"] }
 
 # Error handling
 thiserror.workspace = true
-anyhow.workspace = true
 
 # Logging
 tracing.workspace = true

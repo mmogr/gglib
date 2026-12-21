@@ -4,30 +4,32 @@ use async_trait::async_trait;
 use sqlx::SqlitePool;
 use std::path::Path;
 
-use gglib_core::domain::{ImageFamily, ModelCapabilities};
+use gglib_core::domain::{ImageFamily, ModelCapabilities, ModelRecords};
+use gglib_core::ports::huggingface::hub_model_key;
 use gglib_core::services::first_shard_path;
 use gglib_core::{Model, ModelRepository, NewModel, RepositoryError};
 
 use super::model_component_rows;
+use super::model_file_rows;
 use super::row_mappers::{
     BENCHMARK_SUMMARY_COLUMNS, MODEL_SELECT_COLUMNS, context_length_column,
     normalized_file_path_string, row_to_model,
 };
 
-/// Compute a canonical model key for deduplication.
+/// The key `model` is stored under when its row holds `held`, or no row does.
 ///
-/// For a model from the Hub: `hf:<repo_id>#<variant_label>`, its
-/// repository and the label of its variant there, so downloading the same
-/// variant again finds its row, and two variants of one repository are two
-/// models whatever their files are called.
-/// For any other model: `local:<file_path_hash>`
+/// For a model from the Hub: `hf:<repo_id>#<variant>` ([`hub_model_key`]),
+/// its repository and the path of `weights`, its first weights record there,
+/// less the shard's index. So the same variant downloaded again finds its
+/// row whatever it is labelled, and two variants of one repository are two
+/// models. Written with no records, a row keeps the key it has.
 ///
-/// The local key hashes the *canonical* path — the very value bound to the
-/// `file_path` column a few lines below — rather than the raw path it was
-/// handed. A key over the raw path disagrees with the column:
-/// `gglib model add model.gguf`, run in two directories over two different
-/// files, gives one key and two stored paths, and `ON CONFLICT(model_key)`
-/// merges them under the first model's `name`, `param_count_b` and
+/// For any other model: `local:<file_path_hash>`. The local key hashes the
+/// *canonical* path — the very value bound to the `file_path` column —
+/// rather than the raw path it was handed. A key over the raw path disagrees
+/// with the column: `gglib model add model.gguf`, run in two directories
+/// over two different files, gives one key and two stored paths, and the
+/// two are merged under the first model's `name`, `param_count_b` and
 /// `architecture`.
 ///
 /// It hashes a [`Path`], not the `String`, and that is load-bearing rather
@@ -38,13 +40,18 @@ use super::row_mappers::{
 ///
 /// `canonical_path` is the already-resolved string the caller is about to bind
 /// to `file_path`, passed in rather than recomputed. Resolving is a blocking
-/// syscall and this runs inside an async `insert`; taking it as an argument
+/// syscall and this runs inside an async write; taking it as an argument
 /// also makes it impossible for the key and the column to be derived from two
 /// different resolutions of the same path.
-fn compute_model_key(model: &NewModel, canonical_path: &str) -> String {
-    match (&model.hf_repo_id, &model.variant_label) {
-        (Some(repo), Some(label)) => format!("hf:{repo}#{label}"),
-        _ => local_model_key_for(canonical_path),
+fn compute_model_key(
+    model: &NewModel,
+    canonical_path: &str,
+    weights: Option<&str>,
+    held: Option<String>,
+) -> String {
+    match (&model.hf_repo_id, weights) {
+        (Some(repo), Some(weights)) => hub_model_key(repo, weights),
+        _ => held.unwrap_or_else(|| local_model_key_for(canonical_path)),
     }
 }
 
@@ -84,16 +91,18 @@ impl SqliteModelRepository {
     }
 }
 
-/// The statement `insert` registers a model by: an upsert on its key, so a
-/// registration can be retried. What a re-registration keeps of the row
-/// and what it replaces is said beside each column.
+/// The statement every registration writes a row by: a new one, or the row
+/// of the id bound first. What a registration keeps of a row that is there
+/// and what it replaces is said beside each column; a name, its tags and its
+/// `server_defaults` are never replaced.
 const UPSERT_MODEL: &str = concat!(
     r"INSERT INTO models (
         id, name, file_path, projector_path, param_count_b, architecture,
         variant_label, file_type, bits_per_weight, context_length, expert_count, expert_used_count, expert_shared_count,
         metadata, added_at, hf_repo_id, tags, model_key, capabilities, inference_defaults, defaults_origin, server_defaults, image_family
-    ) VALUES ((SELECT id FROM models WHERE model_key = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(model_key) DO UPDATE SET
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+        model_key = excluded.model_key,
         file_path = excluded.file_path,
         projector_path = COALESCE(excluded.projector_path, models.projector_path),
         -- Coalesced as the projector is: a re-registration whose
@@ -114,7 +123,6 @@ const UPSERT_MODEL: &str = concat!(
         -- added (`model update --metadata`) stays. An empty map, from a
         -- download whose header the reader refused, changes nothing.
         metadata = json_patch(COALESCE(models.metadata, '{}'), excluded.metadata),
-        tags = excluded.tags,
         -- Re-guessed, but for the tool bit (the two binds after the
         -- values) when the row holds llama-server's own answer,
         -- `template_caps.supports_tool_calls` (ADR 0007): the bit is that
@@ -241,7 +249,12 @@ impl ModelRepository for SqliteModelRepository {
     /// A re-registration whose header gave its type or its bits per weight
     /// replaces both, so an old type is never paired with new bits; one that
     /// gave neither keeps the pair stored.
-    async fn insert(&self, model: &NewModel) -> Result<Model, RepositoryError> {
+    async fn store(
+        &self,
+        model: &NewModel,
+        row: Option<i64>,
+        records: Option<&ModelRecords>,
+    ) -> Result<Model, RepositoryError> {
         let metadata_json = serde_json::to_string(&model.metadata)
             .map_err(|e| RepositoryError::Serialization(e.to_string()))?;
 
@@ -264,47 +277,43 @@ impl ModelRepository for SqliteModelRepository {
             .as_ref()
             .and_then(|cfg| serde_json::to_string(cfg).ok());
 
-        // Compute model key for deduplication
-        let model_key = compute_model_key(model, &file_path_string);
-
         // The bit the upsert keeps when the row holds llama-server's answer.
         let tool_bit = i64::from(ModelCapabilities::SUPPORTS_TOOL_CALLS.bits());
 
-        // The relabel, the upsert and the read back are one transaction.
+        // The row, its links, its records and the read back are one
+        // transaction.
         let mut tx = self
             .pool
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(|e| RepositoryError::Storage(e.to_string()))?;
 
-        // A variant's label is derived from its repository's whole file set,
-        // so it can change under a model whose files did not (a second quant
-        // uploaded cuts the prefix the two share). A registration from the
-        // same repository at the same file that finds no row at its key is
-        // that model: its row takes the new label and key, and the upsert
-        // lands on it, keeping its id, name and settings. Two variants of one
-        // repository never share a file path, and a model added from disk has
-        // no repository, so neither is touched.
-        if let (Some(repo_id), Some(label)) = (&model.hf_repo_id, &model.variant_label) {
-            sqlx::query(
-                "UPDATE models SET variant_label = ?1, model_key = ?2 \
-                 WHERE id = (SELECT MIN(id) FROM models \
-                             WHERE hf_repo_id = ?3 AND file_path = ?4 AND model_key <> ?2) \
-                   AND NOT EXISTS (SELECT 1 FROM models WHERE model_key = ?2)",
-            )
-            .bind(label)
-            .bind(&model_key)
-            .bind(repo_id)
-            .bind(&file_path_string)
-            .execute(&mut *tx)
-            .await
-            .map_err(|e| RepositoryError::Storage(e.to_string()))?;
-        }
+        let held_key = match row {
+            Some(id) => Some(held_row(&mut tx, id).await?.model_key),
+            None => None,
+        };
+        let weights = records.and_then(ModelRecords::first_weights);
+        let model_key = compute_model_key(model, &file_path_string, weights, held_key);
+        let holder: Option<(i64, String)> =
+            sqlx::query_as("SELECT id, name FROM models WHERE model_key = ?")
+                .bind(&model_key)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(|e| RepositoryError::Storage(e.to_string()))?;
+        let row = match (row, holder) {
+            (Some(row), Some((id, name))) if id != row => {
+                return Err(RepositoryError::AlreadyExists(format!(
+                    "the library already holds these files as \"{name}\" (ID {id})"
+                )));
+            }
+            (Some(row), _) => Some(row),
+            (None, holder) => holder.map(|(id, _)| id),
+        };
 
-        // Use UPSERT to make registration idempotent. The row's own id is
-        // bound when it has one, so an update takes no id from the sequence.
-        let _result = sqlx::query(UPSERT_MODEL)
-            .bind(&model_key)
+        // The row's own id is bound when it has one, so an update takes no id
+        // from the sequence.
+        let written = sqlx::query(UPSERT_MODEL)
+            .bind(row)
             .bind(&model.name)
             .bind(&file_path_string)
             .bind(
@@ -338,21 +347,18 @@ impl ModelRepository for SqliteModelRepository {
             .await
             .map_err(|e| RepositoryError::Storage(e.to_string()))?;
 
-        // Get the model by model_key (works for both insert and update)
-        let row = sqlx::query(&format!(
-            "SELECT {MODEL_SELECT_COLUMNS} FROM models WHERE model_key = ? LIMIT 1"
-        ))
-        .bind(&model_key)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(|e| RepositoryError::Storage(e.to_string()))?;
+        let id = row.unwrap_or_else(|| written.last_insert_rowid());
+        model_component_rows::insert_keeping(&mut tx, id, &model.components).await?;
+        if let Some(records) = records {
+            model_file_rows::replace(&mut tx, id, records).await?;
+        }
+        // Read here too, so nothing can fail once the registration stands.
+        let mut stored = held_row(&mut tx, id).await?;
+        stored.components = model_component_rows::of_model(&mut *tx, id).await?;
         tx.commit()
             .await
             .map_err(|e| RepositoryError::Storage(e.to_string()))?;
-
-        let stored = row_to_model(&row)?;
-        model_component_rows::insert_keeping(&self.pool, stored.id, &model.components).await?;
-        self.with_components(stored).await
+        Ok(stored)
     }
 
     /// Five of the columns read leniently, `inference_defaults`,
@@ -382,7 +388,7 @@ impl ModelRepository for SqliteModelRepository {
             .as_ref()
             .and_then(|cfg| serde_json::to_string(cfg).ok());
 
-        // Written by `update` only: `insert` takes a `NewModel`, which has no
+        // Written by `update` only: `store` takes a `NewModel`, which has no
         // caps to carry — the observation exists only after a launch (ADR
         // 0007), and the upsert leaves the stored column alone so a re-import
         // cannot erase what a launch recorded.
@@ -404,7 +410,7 @@ impl ModelRepository for SqliteModelRepository {
             "UPDATE models SET name = ?, file_path = ?, projector_path = ?, param_count_b = ?, architecture = ?, variant_label = ?, file_type = ?, bits_per_weight = ?, context_length = ?, metadata = ?, hf_repo_id = ?, tags = ?, capabilities = ?, inference_defaults = IIF(?, ?, inference_defaults), defaults_origin = IIF(?, ?, defaults_origin), server_defaults = IIF(?, ?, server_defaults), template_caps = IIF(?, ?, template_caps), image_family = IIF(?, ?, image_family) WHERE id = ?"
         )
             .bind(&model.name)
-            // Normalised exactly as `insert` does. `find_by_path` is a plain
+            // Normalised exactly as `store` does. `find_by_path` is a plain
             // equality test against this column, so a writer that stores an
             // unresolved path here silently makes the row unfindable — and
             // `PATCH /api/models/{id}` reaches this with a caller-supplied
@@ -459,7 +465,7 @@ impl ModelRepository for SqliteModelRepository {
     }
 }
 
-/// The stored row `update` rewrites, read on its transaction.
+/// The row `id` as it is on a write's transaction.
 async fn held_row(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     id: i64,
@@ -481,6 +487,7 @@ mod tests {
     use std::path::PathBuf;
 
     use chrono::Utc;
+    use gglib_core::domain::{ModelFileRole, NewModelFile};
     use gglib_core::{NewModel, RepositoryError};
 
     use crate::setup::setup_test_database;
@@ -507,127 +514,146 @@ mod tests {
 
     // ── Tests ─────────────────────────────────────────────────────────────────
 
-    /// `name` downloaded from `owner/zeta-GGUF` as `label`, its file in
-    /// that label's folder.
-    fn downloaded(name: &str, label: &str) -> NewModel {
+    /// `name` downloaded from `owner/zeta-GGUF`, labelled `label`, its first
+    /// file at `path` there.
+    fn downloaded(name: &str, label: &str, path: &str) -> (NewModel, ModelRecords) {
         let mut model = NewModel::new(
             name.to_owned(),
-            PathBuf::from(format!("/models/owner_zeta-GGUF/{label}/model.gguf")),
+            PathBuf::from("/models/owner_zeta-GGUF").join(path),
             Some(7.0),
             Utc::now(),
         );
         model.hf_repo_id = Some("owner/zeta-GGUF".to_owned());
         model.variant_label = Some(label.to_owned());
-        model
+        let records = ModelRecords {
+            files: vec![NewModelFile {
+                file_index: 0,
+                file_path: path.to_owned(),
+                role: ModelFileRole::Weights,
+                size: 1,
+                sha256: "0".repeat(64),
+            }],
+            ..ModelRecords::default()
+        };
+        (model, records)
     }
 
-    /// A model's key is its repository and its label: the same variant
-    /// downloaded again is its one row, and two variants whose files share
-    /// a name in two folders are two models.
+    /// `repo` with `downloaded` registered, in `row` when one is named.
+    async fn register(
+        repo: &SqliteModelRepository,
+        downloaded: (NewModel, ModelRecords),
+        row: Option<i64>,
+    ) -> Result<Model, RepositoryError> {
+        let (model, records) = downloaded;
+        repo.store(&model, row, Some(&records)).await
+    }
+
+    /// A model's key is its repository and its files: the same variant
+    /// downloaded again is its one row, whatever it is labelled by then.
     #[tokio::test]
-    async fn a_hub_model_is_keyed_by_its_repository_and_label() {
+    async fn a_hub_model_is_keyed_by_its_repository_and_its_files() {
         let repo = repo().await;
 
-        let first = repo.insert(&downloaded("Zeta", "Q8_0")).await.unwrap();
-        let again = repo.insert(&downloaded("Zeta", "Q8_0")).await.unwrap();
-        let other = repo.insert(&downloaded("Zeta", "Q4_K_M")).await.unwrap();
-
-        assert_eq!(again.id, first.id);
-        assert_ne!(other.id, first.id);
-        assert_eq!(first.model_key, "hf:owner/zeta-GGUF#Q8_0");
-        assert_eq!(repo.list().await.unwrap().len(), 2);
-    }
-
-    /// `name` from `owner/zeta-GGUF` labelled `label`, its file at `path`.
-    fn downloaded_at(name: &str, label: &str, path: &str) -> NewModel {
-        let mut model = downloaded(name, label);
-        model.file_path = PathBuf::from(path);
-        model
-    }
-
-    /// A model whose label the repository changed (a second quant uploaded
-    /// cut the prefix they share) is the same model when it is downloaded
-    /// again: one row, with its id and name, and the new label and key.
-    #[tokio::test]
-    async fn a_model_registered_again_under_a_new_label_keeps_its_row() {
-        let repo = repo().await;
-        let path = "/models/owner_zeta-GGUF/zeta-Q8_0.gguf";
-
-        let first = repo
-            .insert(&downloaded_at("Zeta", "zeta-Q8_0", path))
-            .await
-            .unwrap();
-        let again = repo
-            .insert(&downloaded_at("Zeta again", "Q8_0", path))
+        let first = register(
+            &repo,
+            downloaded("Zeta", "zeta-Q8_0", "zeta-Q8_0.gguf"),
+            None,
+        )
+        .await
+        .unwrap();
+        let again = register(&repo, downloaded("Again", "Q8_0", "zeta-Q8_0.gguf"), None)
             .await
             .unwrap();
 
-        assert_eq!(again.id, first.id);
-        assert_eq!(again.name, "Zeta");
+        assert_eq!(first.model_key, "hf:owner/zeta-GGUF#zeta-Q8_0");
+        assert_eq!(again.model_key, first.model_key);
+        assert_eq!((again.id, again.name.as_str()), (first.id, "Zeta"));
         assert_eq!(again.variant_label.as_deref(), Some("Q8_0"));
-        assert_eq!(again.model_key, "hf:owner/zeta-GGUF#Q8_0");
         assert_eq!(repo.list().await.unwrap().len(), 1);
     }
 
-    /// Two variants of one repository whose files share a name in two
-    /// folders are two models, at two paths.
+    /// `X.gguf` and a split `X` in one repository are two models, and so are
+    /// two variants whose files share a name in two folders.
     #[tokio::test]
-    async fn two_variants_with_one_file_name_in_two_folders_are_two_rows() {
+    async fn variants_of_other_files_are_other_rows() {
         let repo = repo().await;
+        let mut ids = Vec::new();
+        for path in [
+            "X.gguf",
+            "X-00001-of-00002.gguf",
+            "X-00001-of-00003.gguf",
+            "a/zeta.gguf",
+            "b/zeta.gguf",
+        ] {
+            // One label for all of them: it tells none from another.
+            let row = register(&repo, downloaded("Zeta", "X", path), None).await;
+            ids.push(row.unwrap().id);
+        }
 
-        let a = repo
-            .insert(&downloaded_at(
-                "Zeta",
-                "a",
-                "/models/owner_zeta-GGUF/a/zeta.gguf",
-            ))
-            .await
-            .unwrap();
-        let b = repo
-            .insert(&downloaded_at(
-                "Zeta",
-                "b",
-                "/models/owner_zeta-GGUF/b/zeta.gguf",
-            ))
-            .await
-            .unwrap();
-
-        assert_ne!(a.id, b.id);
-        assert_eq!(
-            [a.variant_label.as_deref(), b.variant_label.as_deref()],
-            [Some("a"), Some("b")]
-        );
-        assert_eq!(repo.list().await.unwrap().len(), 2);
+        ids.dedup();
+        assert_eq!(ids.len(), 5);
+        assert_eq!(repo.list().await.unwrap().len(), 5);
     }
 
-    /// A registration under a label another row already holds moves no row:
-    /// it lands on the row that holds it.
+    /// An update's new files give the row it names a new key, and the row
+    /// keeps its id, its name and its tags.
     #[tokio::test]
-    async fn a_label_another_row_holds_moves_nothing() {
+    async fn a_row_named_takes_the_new_files_key_and_keeps_its_own() {
         let repo = repo().await;
-        let path = "/models/owner_zeta-GGUF/zeta-Q8_0.gguf";
-        let at_path = repo
-            .insert(&downloaded_at("Here", "old", path))
+        let (mut model, records) = downloaded("Zeta", "X", "X.gguf");
+        model.tags = vec!["mine".to_owned()];
+        let id = repo.store(&model, None, Some(&records)).await.unwrap().id;
+
+        let (mut split, records) = downloaded("Other", "X", "X-00001-of-00002.gguf");
+        split.tags = vec!["detected".to_owned()];
+        let updated = repo.store(&split, Some(id), Some(&records)).await.unwrap();
+
+        assert_eq!((updated.id, updated.name.as_str()), (id, "Zeta"));
+        assert_eq!(updated.tags, ["mine"]);
+        assert_eq!(updated.model_key, "hf:owner/zeta-GGUF#X-of-00002");
+        assert_eq!(repo.list().await.unwrap().len(), 1);
+    }
+
+    /// Another row that holds the files is named, and neither changes.
+    #[tokio::test]
+    async fn files_another_row_holds_are_refused_and_nothing_moves() {
+        let repo = repo().await;
+        let first = register(&repo, downloaded("Here", "old", "old.gguf"), None)
             .await
             .unwrap();
-        let holder = repo
-            .insert(&downloaded_at(
-                "Holder",
-                "Q8_0",
-                "/models/owner_zeta-GGUF/other.gguf",
-            ))
+        register(&repo, downloaded("Holder", "Q8_0", "new.gguf"), None)
             .await
             .unwrap();
 
-        let landed = repo
-            .insert(&downloaded_at("Here", "Q8_0", path))
-            .await
-            .unwrap();
+        let refused = register(
+            &repo,
+            downloaded("Here", "Q8_0", "new.gguf"),
+            Some(first.id),
+        )
+        .await;
 
-        assert_eq!(landed.id, holder.id);
-        let kept = repo.get_by_id(at_path.id).await.unwrap();
+        assert!(
+            matches!(&refused, Err(RepositoryError::AlreadyExists(why))
+                if why == "the library already holds these files as \"Holder\" (ID 2)"),
+            "{refused:?}"
+        );
+        let kept = repo.get_by_id(first.id).await.unwrap();
         assert_eq!(kept.variant_label.as_deref(), Some("old"));
         assert_eq!(kept.model_key, "hf:owner/zeta-GGUF#old");
+    }
+
+    /// A row that is gone is not made again.
+    #[tokio::test]
+    async fn a_named_row_that_is_gone_is_not_found_and_not_made() {
+        let repo = repo().await;
+
+        let refused = register(&repo, downloaded("Zeta", "X", "X.gguf"), Some(7)).await;
+
+        assert!(
+            matches!(&refused, Err(RepositoryError::NotFound(_))),
+            "{refused:?}"
+        );
+        assert!(repo.list().await.unwrap().is_empty());
     }
 
     /// A model added from disk has no repository, so a download that lands
@@ -635,13 +661,11 @@ mod tests {
     #[tokio::test]
     async fn a_model_added_from_disk_at_that_path_is_not_taken_over() {
         let repo = repo().await;
-        let path = "/models/owner_zeta-GGUF/zeta-Q8_0.gguf";
         let mut from_disk = make_model("From disk");
-        from_disk.file_path = PathBuf::from(path);
+        from_disk.file_path = PathBuf::from("/models/owner_zeta-GGUF/zeta-Q8_0.gguf");
         let added = repo.insert(&from_disk).await.unwrap();
 
-        let landed = repo
-            .insert(&downloaded_at("Zeta", "Q8_0", path))
+        let landed = register(&repo, downloaded("Zeta", "Q8_0", "zeta-Q8_0.gguf"), None)
             .await
             .unwrap();
 
@@ -652,12 +676,37 @@ mod tests {
         assert_eq!(repo.list().await.unwrap().len(), 2);
     }
 
+    /// A row written again with no records keeps its key and the records it
+    /// has, as a re-read of its header does.
+    #[tokio::test]
+    async fn a_write_with_no_records_keeps_the_key_and_the_records() {
+        let repo = repo().await;
+        let (model, records) = downloaded("Zeta", "X", "X.gguf");
+        let first = repo.store(&model, None, Some(&records)).await.unwrap();
+
+        let mut from_disk = make_model("Reread");
+        from_disk.file_path = model.file_path.clone();
+        let again = repo.store(&from_disk, Some(first.id), None).await.unwrap();
+
+        assert_eq!(again.model_key, first.model_key);
+        assert_eq!(again.hf_repo_id, first.hf_repo_id);
+        let kept: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM model_files WHERE model_id = ?")
+            .bind(first.id)
+            .fetch_one(repo.pool())
+            .await
+            .unwrap();
+        assert_eq!(kept, 1);
+    }
+
     /// A row with a repository and no label, or an empty one, is refused by
     /// the schema: the label is how a Hub model is found again.
     #[tokio::test]
     async fn the_schema_refuses_a_hub_row_without_a_label() {
         let repo = repo().await;
-        let id = repo.insert(&downloaded("Zeta", "Q8_0")).await.unwrap().id;
+        let id = register(&repo, downloaded("Zeta", "Q8_0", "X.gguf"), None)
+            .await
+            .unwrap()
+            .id;
 
         let mut unlabelled = make_model("Unlabelled");
         unlabelled.hf_repo_id = Some("owner/zeta-GGUF".to_owned());
@@ -759,7 +808,7 @@ mod tests {
     /// The key a previous build computed for an already-canonical path must
     /// not move: a library outlives the build that made it, and nothing
     /// re-keys its rows. If this value shifts, every local row in such a
-    /// library becomes unreachable by `ON CONFLICT(model_key)` and the next
+    /// library becomes unreachable by its key and the next
     /// registration of that file silently appends a second row.
     ///
     /// The expectation is recomputed by hashing the `PathBuf` rather than
@@ -796,7 +845,12 @@ mod tests {
 
         let model = NewModel::new("Qwen3-8B-Q4_K_M".to_string(), path, Some(7.0), Utc::now());
         assert_eq!(
-            compute_model_key(&model, &normalized_file_path_string(&model.file_path)),
+            compute_model_key(
+                &model,
+                &normalized_file_path_string(&model.file_path),
+                None,
+                None
+            ),
             previous,
             "changing the local key strands every existing local row"
         );
@@ -806,9 +860,9 @@ mod tests {
     ///
     /// The local `model_key` hashes the stored, resolved path. A key over the
     /// *raw* path would make two spellings of one file two rows, and one raw
-    /// spelling reaching two different files one row: `ON CONFLICT(model_key)`
-    /// merges them, and because `name`, `param_count_b` and `architecture` are
-    /// absent from the `DO UPDATE SET` list while `file_path` is present, the
+    /// spelling reaching two different files one row: a registration goes into
+    /// the row that holds its key, and because `name`, `param_count_b` and
+    /// `architecture` stay a row's own while its `file_path` is replaced, the
     /// survivor wears the first model's identity over the second model's file.
     ///
     /// This test pins the spelling direction, the one reachable without

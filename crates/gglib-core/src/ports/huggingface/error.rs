@@ -6,6 +6,22 @@ use thiserror::Error;
 
 use crate::hub_limit::{HubBucket, clock};
 
+/// The sentence a repository the Hub answers only to a token is refused
+/// with: which one, and where the token goes.
+///
+/// The Hub gives the same refusal for a repository that does not exist,
+/// asked without a token, so the sentence says that too. A read a command
+/// makes itself goes out with its own token, and a download with the
+/// service's, so the sentence names both places.
+#[must_use]
+pub fn token_required_sentence(repo: &str) -> String {
+    format!(
+        "Hugging Face does not show {repo}: it is gated or private, or does not exist. Set \
+         HF_TOKEN, to a token that may read it, for the command that asks and where gglib's \
+         service is started."
+    )
+}
+
 /// Errors from `HuggingFace` port operations.
 ///
 /// These are domain-level errors that consumers can handle.
@@ -13,7 +29,7 @@ use crate::hub_limit::{HubBucket, clock};
 #[derive(Debug, Error)]
 pub enum HfPortError {
     /// The requested model was not found.
-    #[error("Model not found: {model_id}")]
+    #[error("{model_id} is not a repository on Hugging Face")]
     ModelNotFound {
         /// The model ID that wasn't found
         model_id: String,
@@ -48,7 +64,7 @@ pub enum HfPortError {
     },
 
     /// Authentication required or failed.
-    #[error("Authentication required for private model: {model_id}")]
+    #[error("{}", token_required_sentence(model_id))]
     AuthRequired {
         /// The model ID that requires auth
         model_id: String,
@@ -59,6 +75,13 @@ pub enum HfPortError {
     Network {
         /// Description of the network error
         message: String,
+    },
+
+    /// What was asked for is no repository ID: the Hub was not asked.
+    #[error("Invalid model ID format: {model_id}")]
+    InvalidModelId {
+        /// What was given as one.
+        model_id: String,
     },
 
     /// Invalid response from the API.

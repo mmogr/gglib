@@ -25,7 +25,7 @@ use sqlx::SqliteConnection;
 /// column or an index, and whenever the form of what a row stores changes.
 /// Then rewrite the snapshot with
 /// `GGLIB_UPDATE_SCHEMA_SNAPSHOT=1 cargo test -p gglib-db schema_snapshot`.
-pub const SCHEMA_GENERATION: i64 = 14;
+pub const SCHEMA_GENERATION: i64 = 15;
 
 /// What a database file holds, as an open reads it before writing anything.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

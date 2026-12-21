@@ -2,6 +2,7 @@
 //! failed, a cancel that the worker's answer cannot undo, a cancel that came
 //! too late, and a model the library refused.
 
+use crate::manager::swap::LandedFile;
 use std::sync::{Mutex as StdMutex, OnceLock};
 
 use async_trait::async_trait;
@@ -20,9 +21,14 @@ struct FailingRegistrar;
 
 #[async_trait]
 impl ModelRegistrarPort for FailingRegistrar {
+    async fn library(&self) -> Result<Vec<gglib_core::domain::LibraryModel>, RepositoryError> {
+        Ok(Vec::new())
+    }
+
     async fn register_model(
         &self,
         _download: &CompletedDownload,
+        _into: Option<i64>,
     ) -> Result<RegisteredDownload, RepositoryError> {
         Err(RepositoryError::Storage("disk full".to_string()))
     }
@@ -40,14 +46,19 @@ struct CancelsWhileRegistering {
 
 #[async_trait]
 impl ModelRegistrarPort for CancelsWhileRegistering {
+    async fn library(&self) -> Result<Vec<gglib_core::domain::LibraryModel>, RepositoryError> {
+        Ok(Vec::new())
+    }
+
     async fn register_model(
         &self,
         download: &CompletedDownload,
+        _into: Option<i64>,
     ) -> Result<RegisteredDownload, RepositoryError> {
         let manager = self.manager.get().expect("the test gave the manager");
         let answer = manager.cancel_download(&id()).await;
         *self.cancel_accepted.lock().unwrap() = Some(answer.is_ok());
-        self.library.register_model(download).await
+        self.library.register_model(download, None).await
     }
 }
 
@@ -112,7 +123,13 @@ async fn a_cancel_after_ok_is_cancelled_and_the_group_stays_closed() {
     };
     let mut tracker = f.manager.shard_tracker.lock().await;
     let open_at_the_end = tracker.has_open_groups();
-    let late = tracker.on_shard_done(&group, 1, "mmproj-F16.gguf".into(), 2, &metadata);
+    let late = tracker.on_shard_done(
+        &group,
+        1,
+        LandedFile::in_place("mmproj-F16.gguf"),
+        2,
+        &metadata,
+    );
     let open_after_a_late_file = tracker.has_open_groups();
     drop(tracker);
     assert!(!open_at_the_end);
@@ -243,7 +260,7 @@ async fn the_outcome_is_recorded_under_the_guard_that_empties_active() {
         let download = download.clone();
         async move {
             let outcome = failed("connection reset");
-            manager.settle(&download, Some(outcome)).await;
+            manager.settle(&download, Some(outcome.into())).await;
         }
     });
     tokio::task::yield_now().await;

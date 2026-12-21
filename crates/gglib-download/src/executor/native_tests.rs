@@ -17,7 +17,7 @@ use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
 use super::*;
-use crate::executor::RawProgress;
+use crate::executor::progress::RawProgress;
 use reqwest::header::ETAG;
 
 // ============================================================================
@@ -511,7 +511,6 @@ pub(crate) fn request<'a>(
         url,
         dest,
         sha256: String::new(),
-        replace_guard: None,
         token: None,
         expected_size,
         progress,
@@ -1013,7 +1012,6 @@ async fn a_download_cancelled_before_it_starts_asks_the_server_nothing() {
             url: &url,
             dest: &fx.dest,
             sha256: String::new(),
-            replace_guard: None,
             token: None,
             expected_size: None,
             progress: None,
@@ -1046,7 +1044,6 @@ async fn a_cancel_while_the_server_is_silent_ends_the_transfer_at_once() {
         url: &url,
         dest: &fx.dest,
         sha256: String::new(),
-        replace_guard: None,
         token: None,
         expected_size: None,
         progress: None,

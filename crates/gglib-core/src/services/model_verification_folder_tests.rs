@@ -1,6 +1,6 @@
-//! Tests that verify and repair read a model's files where its download
-//! wrote them, when its weights sit in a repository subdirectory, and that
-//! each file is named by what it is.
+//! Tests that verify reads a model's files where its download wrote them,
+//! when its weights sit in a repository subdirectory, that each file is named
+//! by what it is, and that a model is verified once at a time.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -11,7 +11,6 @@ use super::tests::{REPO, Rows, row, sha256};
 use crate::domain::{ComponentRole, ModelFileRole};
 use crate::domain::{Model, ModelFile, NewModel};
 use crate::ports::huggingface::fake_hub::{FakeHub, hub_file};
-use crate::ports::{AskedDownloads, FirstBytesParser};
 use crate::services::model_projector::tests::OneModelRepo;
 use crate::services::{
     ModelVerificationService, OverallHealth, ShardHealth, ShardProgress, VerifiedFileKind,
@@ -39,11 +38,7 @@ fn downloaded_into(dir: &Path) -> Vec<ModelFile> {
 
 /// The service for model 1, whose file is the first shard in `dir`, over
 /// `rows`.
-fn service(
-    dir: &Path,
-    rows: Vec<ModelFile>,
-    queued: Arc<AskedDownloads>,
-) -> ModelVerificationService {
+fn service(dir: &Path, rows: Vec<ModelFile>) -> ModelVerificationService {
     let mut new = NewModel::new("zeta".to_owned(), dir.join(FIRST), Some(27.0), Utc::now());
     new.hf_repo_id = Some(REPO.to_owned());
     new.variant_label = Some("BF16".to_owned());
@@ -60,8 +55,6 @@ fn service(
         Arc::new(OneModelRepo(Mutex::new(Model::stored(1, &new)))),
         Arc::new(Rows(rows)),
         Arc::new(hub),
-        queued,
-        Arc::new(FirstBytesParser),
     )
 }
 
@@ -69,7 +62,7 @@ fn service(
 async fn shards_in_a_subdirectory_and_a_projector_at_the_root_are_healthy() {
     let dir = tempfile::tempdir().unwrap();
     let rows = downloaded_into(dir.path());
-    let service = service(dir.path(), rows, Arc::default());
+    let service = service(dir.path(), rows);
 
     let (mut progress, handle) = service.verify_model_integrity(1).await.unwrap();
     let mut started = Vec::new();
@@ -112,23 +105,25 @@ async fn shards_in_a_subdirectory_and_a_projector_at_the_root_are_healthy() {
     assert_eq!(started, ["Shard 1/2", "Shard 2/2", "Projector"]);
 }
 
-/// A repair finds the corrupt shard where the download wrote it, deletes
-/// that file and leaves the healthy ones.
+/// A model is being verified until its last file is read. Nobody takes the
+/// progress here, so the verification stands in the middle of its files:
+/// another is refused then, and not once it is over.
 #[tokio::test]
-async fn a_repair_deletes_the_corrupt_shard_from_the_subdirectory() {
+async fn a_model_is_being_verified_until_its_last_file_is_read() {
     let dir = tempfile::tempdir().unwrap();
-    let rows = downloaded_into(dir.path());
-    std::fs::write(dir.path().join(SECOND), "damaged").unwrap();
-    let queued = Arc::new(AskedDownloads::default());
-    let service = service(dir.path(), rows, Arc::clone(&queued));
+    let gone = (0..200).map(|index| row(index, &format!("{index}.gguf"), "a"));
+    let service = service(dir.path(), gone.collect());
 
-    let started = service.repair_model(1, None).await.unwrap();
+    let (mut progress, handle) = service.verify_model_integrity(1).await.unwrap();
+    while progress.len() < progress.max_capacity() {
+        tokio::task::yield_now().await;
+    }
+    let refused = service.verify_model_integrity(1).await.map(|_| ());
+    assert_eq!(refused, Err("Model 1 is already being verified".to_owned()));
 
-    assert_eq!(started.files, [SECOND]);
-    assert!(!dir.path().join(SECOND).exists());
-    assert!(dir.path().join(FIRST).exists());
-    assert!(dir.path().join(PROJECTOR).exists());
-    assert_eq!(queued.asked(), [(REPO.to_owned(), Some("BF16".to_owned()))]);
+    while progress.recv().await.is_some() {}
+    handle.await.unwrap().unwrap();
+    assert!(service.verify_model_integrity(1).await.is_ok());
 }
 
 #[test]

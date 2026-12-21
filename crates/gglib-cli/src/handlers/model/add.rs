@@ -169,7 +169,8 @@ pub(crate) async fn execute(
         // the name shown above is the stored one — announcing a blanket
         // "refreshed" over it would tell the user something the database did
         // not do.
-        println!("Replaced: tags, capabilities.");
+        println!("Replaced: capabilities.");
+        println!("Added where newly detected: tags. None is removed.");
         println!("Updated where newly detected: quantization, context length, expert counts.");
         println!("Unchanged: name, parameter count, architecture.");
     } else {

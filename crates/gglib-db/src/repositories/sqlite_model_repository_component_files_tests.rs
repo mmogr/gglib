@@ -1,16 +1,16 @@
 //! A companion's `model_files` row, which the registrar records by the
 //! absolute path the model links, goes with the link: an update that unlinks
-//! the role or links another file drops it, so a repair never takes the
-//! shared file for one of the model's own.
+//! the role or links another file drops it, so the shared file is never taken
+//! for one of the model's own.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use chrono::Utc;
-use gglib_core::domain::{ComponentRole, ImageFamily, ModelComponent, ModelFileRole, NewModelFile};
-use gglib_core::ports::huggingface::fake_hub::{FakeHub, hub_file};
-use gglib_core::ports::{AskedDownloads, ModelFilesRepositoryPort, NoopGgufParser};
-use gglib_core::services::{ModelService, ModelVerificationService};
+use gglib_core::domain::{
+    ComponentRole, ImageFamily, ModelComponent, ModelFileRole, ModelRecords, NewModelFile,
+};
+use gglib_core::ports::ModelFilesRepositoryPort;
 use gglib_core::{NewModel, paths::canonical_model_path};
 
 use super::*;
@@ -52,8 +52,7 @@ async fn library(
         role: ComponentRole::Vae,
         path: linked.clone(),
     }];
-    let id = repo.insert(&new).await.unwrap().id;
-    let records: Vec<NewModelFile> = [
+    let files_written: Vec<NewModelFile> = [
         (0, PathBuf::from(WEIGHTS), "weights", ModelFileRole::Weights),
         (
             1,
@@ -64,7 +63,6 @@ async fn library(
     ]
     .into_iter()
     .map(|(index, path, content, role)| NewModelFile {
-        model_id: id,
         file_index: index,
         file_path: path.to_string_lossy().into_owned(),
         role,
@@ -72,7 +70,11 @@ async fn library(
         sha256: sha256(content),
     })
     .collect();
-    files.record(id, &records, &[]).await.unwrap();
+    let records = ModelRecords {
+        files: files_written,
+        ..ModelRecords::default()
+    };
+    let id = repo.store(&new, None, Some(&records)).await.unwrap().id;
     (repo, files, id)
 }
 
@@ -122,32 +124,4 @@ async fn unlinking_or_relinking_a_component_drops_its_row_and_keeps_the_rest() {
     model.name = "renamed".to_owned();
     repo.update(&model).await.unwrap();
     assert_eq!(rows(&files, id).await.len(), 2);
-}
-
-/// `gglib model update <id> --no-component vae`, then a repair: the VAE the
-/// model no longer links is not its file, and nothing in the VAE's folder is
-/// touched.
-#[tokio::test]
-async fn a_repair_after_an_unlink_deletes_nothing_in_the_companions_folder() {
-    let models = tempfile::tempdir().unwrap();
-    let vae = damaged_vae(models.path());
-    let (repo, files, id) = library(models.path(), &vae).await;
-    ModelService::new(repo.clone())
-        .set_component(id, ComponentRole::Vae, None, &NoopGgufParser)
-        .await
-        .unwrap();
-    let hub = FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 7, "w-oid")]);
-    let queued = Arc::new(AskedDownloads::default());
-    let service = ModelVerificationService::new(
-        repo,
-        files,
-        Arc::new(hub),
-        queued.clone(),
-        Arc::new(NoopGgufParser),
-    );
-
-    let _ = service.repair_model(id, None).await;
-
-    assert_eq!(std::fs::read_to_string(&vae).unwrap(), "damaged");
-    assert!(queued.asked().is_empty());
 }

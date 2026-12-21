@@ -200,7 +200,12 @@ impl ModelRepository for Unreadable {
     async fn get_by_name(&self, _name: &str) -> Result<Model, RepositoryError> {
         locked()
     }
-    async fn insert(&self, _model: &NewModel) -> Result<Model, RepositoryError> {
+    async fn store(
+        &self,
+        _model: &NewModel,
+        _row: Option<i64>,
+        _records: Option<&gglib_core::domain::ModelRecords>,
+    ) -> Result<Model, RepositoryError> {
         locked()
     }
     async fn find_by_path(&self, _path: &Path) -> Result<Option<Model>, RepositoryError> {
@@ -222,8 +227,7 @@ pub(crate) async fn with_unreadable_catalogue(dir: &tempfile::TempDir) -> CliCon
     let mut repos = gglib_db::CoreFactory::build_repos(pool);
     repos.models = Arc::new(Unreadable);
     let (hf, downloads) = (Arc::clone(&ctx.hf_client), Arc::clone(&ctx.downloads));
-    let parser = Arc::clone(&ctx.gguf_parser);
-    ctx.app = Arc::new(AppCore::new(repos, hf, downloads, parser));
+    ctx.app = Arc::new(AppCore::new(repos, hf, downloads));
     ctx
 }
 

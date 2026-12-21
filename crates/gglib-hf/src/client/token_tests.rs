@@ -96,6 +96,6 @@ async fn a_refused_token_is_in_no_error_text() {
 
     assert!(authorization(&served.join().unwrap()).is_some());
     let text = format!("{refused} {refused:?}");
-    assert!(text.contains("Authentication required"), "{text}");
+    assert!(text.contains("Set HF_TOKEN"), "{text}");
     assert!(!text.contains(FAKE_TOKEN), "{text}");
 }

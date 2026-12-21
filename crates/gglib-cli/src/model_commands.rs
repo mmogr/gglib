@@ -16,7 +16,7 @@ use crate::remote_flag::RemoteFlag;
 ///
 /// Covers the full lifecycle of GGUF models: adding, listing, removing,
 /// updating metadata, downloading from `HuggingFace`, verifying integrity,
-/// and repairing corrupt files.
+/// and bringing files up to date.
 // `Update` carries one optional flag per inference parameter and dwarfs the
 // other variants. That is fine here: exactly one value of this enum ever
 // exists, parsed once at startup and consumed immediately, so the size
@@ -33,12 +33,12 @@ pub enum ModelCommand {
         /// Re-import a file already in the library, re-deriving its detected
         /// metadata from the file
         ///
-        /// Replaces tags and capabilities — including with nothing, so these
-        /// can be cleared. Updates quantization, context
-        /// length and the expert counts only where a value is newly detected;
-        /// a stored one is never emptied. Re-reads each key of the file's
+        /// Adds the tags the file gives now and removes none. Replaces
+        /// capabilities, including with nothing, so they can be cleared.
+        /// Updates quantization, context length and the expert counts only
+        /// where a value is newly detected; a stored one is never emptied. Re-reads each key of the file's
         /// header, keeping keys added with `model update --metadata`.
-        /// `gglib model retag` rebuilds only tags, so this is the wider of the
+        /// `gglib model retag` touches only tags, so this is the wider of the
         /// two.
         ///
         /// The model keeps its id, and its name, parameter count and
@@ -229,18 +229,6 @@ pub enum ModelCommand {
         per_shard: bool,
     },
 
-    /// Repair a corrupt model by re-downloading failed shards
-    Repair {
-        /// Name or ID of the model to repair
-        identifier: String,
-        /// Specific file indices to repair, as verify lists them (comma-separated, e.g., "0,2,5")
-        #[arg(long)]
-        shards: Option<String>,
-        /// Answer yes to the confirmation, so nothing is asked
-        #[arg(short = 'y', long)]
-        yes: bool,
-    },
-
     /// Download a GGUF model from `HuggingFace` Hub.
     ///
     /// Routes through the shared download queue (same path as the GUI), so
@@ -269,9 +257,9 @@ pub enum ModelCommand {
         quantization: Option<String>,
         /// List available quantizations for the model, and download nothing.
         ///
-        /// A private repository needs `HF_TOKEN` set in this shell. A download
-        /// runs on the daemon, which reads `HF_TOKEN` where it started, once,
-        /// as it starts.
+        /// A private or gated repository needs `HF_TOKEN`, a token that may
+        /// read it: set in this shell for the list, and where gglib's service
+        /// is started for a download, which the service runs.
         #[arg(long)]
         list_quants: bool,
     },
@@ -286,7 +274,8 @@ pub enum ModelCommand {
         all: bool,
     },
 
-    /// Upgrade a model to the latest version
+    /// Bring a model's files to what its repository holds now: what changed
+    /// there, and what is damaged or missing here
     Upgrade {
         /// Name or ID of the model to upgrade
         identifier: String,

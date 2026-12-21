@@ -55,13 +55,15 @@ fn make(target: &Path, link: &Path) -> Result<(), String> {
 }
 
 /// `mklink /J`, which needs no privilege. It is a command of `cmd.exe` and
-/// not a program, so it is run through one.
+/// not a program, so it is run through one, which reads a `/` in a path as
+/// the start of a switch: each path is put together again with `\`.
 #[cfg(windows)]
 fn make(target: &Path, link: &Path) -> Result<(), String> {
+    let spelled = |path: &Path| path.components().collect::<std::path::PathBuf>();
     let ran = crate::utils::process::cmd("cmd")
         .args(["/C", "mklink", "/J"])
-        .arg(link)
-        .arg(target)
+        .arg(spelled(link))
+        .arg(spelled(target))
         .output()
         .map_err(|e| format!("cmd.exe did not start: {e}"))?;
     if ran.status.success() {

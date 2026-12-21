@@ -120,7 +120,11 @@ async fn an_image_models_companions_are_queued_under_its_one_id() {
         .iter()
         .map(|file| {
             let place = file.shard_info.as_ref().unwrap();
-            (place.filename.as_str(), file.repo(), place.place())
+            (
+                place.filename.as_str(),
+                file.file.repo.as_str(),
+                place.place(),
+            )
         })
         .collect();
     assert_eq!(

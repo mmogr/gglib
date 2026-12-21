@@ -1,5 +1,5 @@
 //! A large file fetched as ranges at once, through the real
-//! `download_gated`, against the stand-in Hub and CDN (`hub_pair.rs`).
+//! `download_into_place`, against the stand-in Hub and CDN (`hub_pair.rs`).
 //!
 //! The quiet time is real, as in `address_tests.rs`: the servers are real
 //! sockets. Every value is small, so no test waits long.
@@ -11,13 +11,14 @@ use gglib_core::hub_limit::{HubBucket, HubGate};
 use tokio_util::sync::CancellationToken;
 
 use super::RangePlan;
+use crate::executor::NoticeCallback;
 use crate::executor::feed::tests::slow_disk_for;
 use crate::executor::hub_pair::{Fault, HubPair, Options, Refusal, Rule};
 use crate::executor::native::tests::{Fixture, body_of, request};
 use crate::executor::native::{
-    NativeDownload, NativeError, build_client, download_file, download_gated,
+    NativeDownload, NativeError, build_client, download_file, download_into_place,
 };
-use crate::executor::{NoticeCallback, RawProgress};
+use crate::executor::progress::RawProgress;
 
 /// Bytes in a chunk.
 const CHUNK: usize = 64 * 1024;
@@ -383,7 +384,7 @@ async fn a_429_from_the_cdn_for_a_chunk_reconnects_and_leaves_the_gate_open() {
     };
     let gate = HubGate::new();
 
-    tokio::time::timeout(HUNG, download_gated(&build_client(), &req, &gate))
+    tokio::time::timeout(HUNG, download_into_place(&build_client(), &req, &gate))
         .await
         .expect("the download is not held at the gate")
         .expect("the file arrives after a reconnect");
@@ -780,11 +781,11 @@ async fn chunks_finished_behind_a_slow_write_are_kept_when_the_pass_ends() {
 }
 
 /// The last chunk's first request slow but sound, and its second met by a
-/// lapse whose lookup finds the Hub serving other bytes: the first request
-/// brings the download's own bytes, and the download ends with them, never
-/// with the other file's.
+/// lapse whose lookup finds the Hub serving other bytes: the file is not the
+/// download's any more, so the pass ends there, and the first request is not
+/// waited for.
 #[tokio::test]
-async fn a_changed_file_met_by_the_heads_twin_is_not_taken() {
+async fn other_bytes_met_by_the_heads_twin_end_the_download() {
     let new: Vec<u8> = body_of(LEN + 500).into_iter().rev().collect();
     let options = Options {
         change: Some((1, new.clone())),
@@ -806,9 +807,13 @@ async fn a_changed_file_met_by_the_heads_twin_is_not_taken() {
         ..ranged(&url, &fx, None).checked(pair.sha256())
     };
 
-    run(&req).await.expect("the download's own file arrives");
+    let refused = run(&req).await;
 
-    assert_eq!(std::fs::read(&fx.dest).unwrap(), body_of(LEN));
+    assert!(
+        matches!(&refused, Err(NativeError::OtherBytes { .. })),
+        "{refused:?}"
+    );
+    assert!(!fx.dest.exists());
     assert_eq!(pair.resolves(), 2);
     let notes = notes.lock().unwrap().clone();
     assert!(

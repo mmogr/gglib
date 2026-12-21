@@ -6,7 +6,7 @@
 use std::fmt;
 use std::time::Duration;
 
-use gglib_core::download::DownloadError;
+use gglib_core::download::{DownloadError, ErrorClass};
 use gglib_core::hub_limit::HubBucket;
 use gglib_core::paths::{LLAMA_INSTALL_COMMAND, llama_server_path};
 use gglib_core::ports::HfPortError;
@@ -64,6 +64,14 @@ pub enum GuiError {
         message: String,
     },
 
+    /// Hugging Face answers the repository only to a token that may read it
+    /// (403-ish), as the sentence says.
+    TokenRequired(String),
+
+    /// The disk has no room for what was to be written (507-ish), as the
+    /// sentence says.
+    NoSpace(String),
+
     /// A model did not load, and why: the runtime's
     /// [`LoadFailure`](gglib_core::ports::LoadFailure) in its own words,
     /// which every surface shows as they stand.
@@ -91,6 +99,8 @@ impl fmt::Display for GuiError {
                 )
             }
             Self::Missing(message)
+            | Self::TokenRequired(message)
+            | Self::NoSpace(message)
             | Self::HubLimited { message, .. }
             | Self::LoadFailed(message) => f.write_str(message),
             Self::Internal(msg) => write!(f, "internal error: {msg}"),
@@ -104,33 +114,49 @@ impl std::error::Error for GuiError {}
 // Conversions from core errors
 // ============================================================================
 
+impl GuiError {
+    /// The error of `class`, said as `message`; `limit` is the allowance a
+    /// rate limit names and the time until it lifts. The one table a
+    /// download's errors and the Hub's are answered by.
+    fn of_class(class: ErrorClass, limit: Option<(HubBucket, Duration)>, message: String) -> Self {
+        match class {
+            ErrorClass::NotFound => Self::Missing(message),
+            ErrorClass::Invalid => Self::ValidationFailed(message),
+            ErrorClass::TokenRequired => Self::TokenRequired(message),
+            ErrorClass::RateLimited => match limit {
+                Some((bucket, retry_after)) => Self::HubLimited {
+                    bucket,
+                    retry_after,
+                    message,
+                },
+                // The Hub kept refusing a transfer it named no reset for, so
+                // there is no wait to tell a caller: unavailable for now.
+                None => Self::Unavailable(message),
+            },
+            ErrorClass::Conflict => Self::Conflict(message),
+            ErrorClass::NoSpace => Self::NoSpace(message),
+            ErrorClass::Network | ErrorClass::Internal => Self::Internal(message),
+        }
+    }
+}
+
 impl From<DownloadError> for GuiError {
     fn from(err: DownloadError) -> Self {
-        if let Some((bucket, retry_after)) = err.hub_limit() {
-            return Self::HubLimited {
-                bucket,
-                retry_after,
-                message: err.to_string(),
-            };
-        }
-        match err {
-            DownloadError::NotFound { message } => Self::NotFound {
-                entity: "download",
-                id: message,
-            },
-            DownloadError::NotInQueue { id } => Self::NotFound {
-                entity: "download",
-                id,
-            },
-            DownloadError::AlreadyQueued { id } => {
-                Self::Conflict(format!("download already queued: {id}"))
-            }
-            DownloadError::Cancelled => Self::Conflict("download cancelled".to_string()),
-            DownloadError::QueueFull { max_size } => {
-                Self::Conflict(format!("queue full: max {max_size} downloads"))
-            }
-            _ => Self::Internal(err.to_string()),
-        }
+        let message = match err {
+            DownloadError::NotFound { .. } => err.detail(),
+            _ => err.to_string(),
+        };
+        Self::of_class(err.class(), err.hub_limit(), message)
+    }
+}
+
+impl From<HfPortError> for GuiError {
+    fn from(err: HfPortError) -> Self {
+        let limit = match &err {
+            HfPortError::RateLimited { bucket, resets_in } => Some((*bucket, *resets_in)),
+            _ => None,
+        };
+        Self::of_class(err.class(), limit, err.to_string())
     }
 }
 
@@ -194,6 +220,7 @@ impl GuiError {
             Self::Conflict(msg) => Self::Conflict(led(msg)),
             Self::Unavailable(msg) => Self::Unavailable(led(msg)),
             Self::Internal(msg) => Self::Internal(led(msg)),
+            Self::NoSpace(msg) => Self::NoSpace(led(msg)),
             Self::HubLimited {
                 bucket,
                 retry_after,
@@ -203,57 +230,13 @@ impl GuiError {
                 retry_after,
                 message: led(message),
             },
-            // A failed load is its own sentence, which already says what.
+            // A failed load is its own sentence, which already says what, and
+            // so is a repository that wants a token.
             named @ (Self::NotFound { .. }
             | Self::Missing(_)
+            | Self::TokenRequired(_)
             | Self::LlamaServerNotInstalled { .. }
             | Self::LoadFailed(_)) => named,
-        }
-    }
-}
-
-/// The Hub's errors as an operation that asked it answers them: its rate
-/// limit is [`GuiError::HubLimited`], which a caller can wait out and ask
-/// again, and any other is what it has always been.
-impl GuiError {
-    /// `error`, which the Hub answered while `doing`, led by `doing`: its
-    /// rate limit is [`Self::HubLimited`], and any other error is internal.
-    pub(crate) fn from_hub(doing: &str, error: HfPortError) -> Self {
-        Self::from_hub_or(doing, error, |e| Self::Internal(format!("{doing}: {e}")))
-    }
-
-    /// [`Self::from_hub`], with any error that is not the rate limit made
-    /// by `otherwise`.
-    pub(crate) fn from_hub_or(
-        doing: &str,
-        error: HfPortError,
-        otherwise: impl FnOnce(HfPortError) -> Self,
-    ) -> Self {
-        match error {
-            HfPortError::RateLimited { bucket, resets_in } => Self::HubLimited {
-                bucket,
-                retry_after: resets_in,
-                message: format!("{doing}: {error}"),
-            },
-            other => otherwise(other),
-        }
-    }
-
-    /// `error`, a download's, met while `doing`: the Hub's rate limit is
-    /// [`Self::HubLimited`] and a full queue a conflict, each led by
-    /// `doing`; a repository or label that does not exist is
-    /// [`Self::Missing`], in the resolver's own sentence; and any other
-    /// error is what `otherwise` makes of it.
-    pub(crate) fn from_download_or(
-        doing: &str,
-        error: DownloadError,
-        otherwise: impl FnOnce(DownloadError) -> Self,
-    ) -> Self {
-        match error {
-            limited if limited.hub_limit().is_some() => Self::from(limited).context(doing),
-            DownloadError::NotFound { message } => Self::Missing(message),
-            full @ DownloadError::QueueFull { .. } => Self::Conflict(format!("{doing}: {full}")),
-            other => otherwise(other),
         }
     }
 }

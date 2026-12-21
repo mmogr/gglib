@@ -131,7 +131,7 @@ async fn fetched_into(manager: &DownloadManagerImpl, started: &Started) -> PathB
         .fetch(&started.item, started.cancel.clone(), progress)
         .await
         .expect("fetched");
-    let folder = fetched.primary_path.parent().expect("a folder");
+    let folder = fetched.file.path.parent().expect("a folder");
     folder.to_path_buf()
 }
 

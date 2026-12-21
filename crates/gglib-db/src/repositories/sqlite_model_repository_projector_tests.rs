@@ -144,8 +144,8 @@ mod through_a_linked_folder {
     }
 
     /// The models directory is reached through a link. The model's owner
-    /// linked another projector by hand; downloading the model again, as a
-    /// repair does, finds the model it already holds and keeps that link.
+    /// linked another projector by hand; an update of the model keeps that
+    /// link.
     #[tokio::test]
     async fn a_model_downloaded_again_through_a_linked_folder_keeps_its_chosen_link() {
         let dir = tempfile::tempdir().unwrap();
@@ -173,7 +173,11 @@ mod through_a_linked_folder {
         let pool = setup_test_database().await.unwrap();
         let repo = SqliteModelRepository::new(pool.clone());
         let registrar = CoreFactory::model_registrar_for_test(pool, Arc::new(ProjectorHeader));
-        let mut model = registrar.register_model(&download).await.unwrap().model;
+        let mut model = registrar
+            .register_model(&download, None)
+            .await
+            .unwrap()
+            .model;
         assert_eq!(
             model.projector_path,
             Some(gglib_core::paths::canonical(real.join("mmproj-F16.gguf")).unwrap())
@@ -182,7 +186,10 @@ mod through_a_linked_folder {
         model.projector_path = Some(chosen.clone());
         repo.update(&model).await.unwrap();
 
-        let again = registrar.register_model(&download).await.unwrap();
+        let again = registrar
+            .register_model(&download, Some(model.id))
+            .await
+            .unwrap();
 
         assert_eq!(again.model.id, model.id);
         let stored = repo.get_by_id(model.id).await.unwrap();

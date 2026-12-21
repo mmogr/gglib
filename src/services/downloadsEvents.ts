@@ -116,19 +116,19 @@ export function onDownloadEndings(listener: DownloadEndings): () => void {
  * Face's rate limit lifts, `queued` settling once it is sent again: with
  * the id, or `null` if it was dropped or then failed (told as a failure).
  */
-export type Queued<Id = string> = { held: false; id: Id } | { held: true; queued: Promise<Id | null> };
+export type Queued = { held: false; id: string } | { held: true; queued: Promise<string | null> };
 
 /** The requests out or held, by their download's id: a second click joins the first. */
-const sending = new Map<string, Promise<Queued<unknown>>>();
+const sending = new Map<string, Promise<Queued>>();
 
 /**
  * Send `send` until the Hub's limit lets it through, then read the queue.
  * Answers at once once it is held; until then, as `send` does.
  */
-function sendWhenAllowed<Id>(held: Omit<HeldDownload, 'liftsAt'>, send: () => Promise<Id>): Promise<Queued<Id>> {
-  const already = sending.get(held.id) as Promise<Queued<Id>> | undefined;
+function sendWhenAllowed(held: Omit<HeldDownload, 'liftsAt'>, send: () => Promise<string>): Promise<Queued> {
+  const already = sending.get(held.id);
   if (already) return already;
-  const answer = new Promise<Queued<Id>>((resolve, reject) => {
+  const answer = new Promise<Queued>((resolve, reject) => {
     const stop = new AbortController();
     let wasHeld = false;
     const queued = whenHubAllows(send, {
@@ -154,7 +154,7 @@ function sendWhenAllowed<Id>(held: Omit<HeldDownload, 'liftsAt'>, send: () => Pr
           if (isAbortError(err)) return null;
           if (TransportError.hasCode(err, 'CONFLICT')) {
             await bridge.refresh();
-            if (isInQueue(held.id)) return held.id as Id;
+            if (isInQueue(held.id)) return held.id;
           }
           listeners.forEach((l) => l.failed({ id: held.id, text: `${held.id} was not queued: ${formatError(err)}` }));
           return null;
@@ -165,7 +165,7 @@ function sendWhenAllowed<Id>(held: Omit<HeldDownload, 'liftsAt'>, send: () => Pr
         if (wasHeld) releaseHeld(held.id);
       });
     queued.then(
-      (id) => !wasHeld && resolve({ held: false, id: id as Id }),
+      (id) => !wasHeld && resolve({ held: false, id: id as string }),
       (err: unknown) => reject(err),
     );
   });
@@ -205,11 +205,11 @@ export async function cancelDownload(id: string): Promise<void> {
 
 /**
  * Upgrade library model `modelId` again, as a failed upgrade (`ended`) is
- * tried again: queueing its repository instead would find the old copy on
- * disk and fetch nothing. Then read the queue. Held, like a download, under
+ * tried again: it is asked for by the model, whatever its repository calls
+ * it now. Then read the queue. Held, like a download, under
  * `ended`'s id while the Hub's limit holds it.
  */
-export function upgradeAgain(ended: FinishedDownload, modelId: number): Promise<Queued<string | null>> {
+export function upgradeAgain(ended: FinishedDownload, modelId: number): Promise<Queued> {
   const held = { id: ended.id, repo: ended.model_id, quantization: ended.quantization };
   return sendWhenAllowed(held, async () => (await getTransport().upgradeModel(modelId)).id);
 }

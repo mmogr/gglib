@@ -58,8 +58,8 @@ fn map_error(err: HfError) -> HfPortError {
 /// `model_id` as a repository reference, or the error every method here
 /// answers a malformed ID with.
 fn parse_repo(model_id: &str) -> HfPortResult<HfRepoRef> {
-    HfRepoRef::parse(model_id).ok_or_else(|| HfPortError::InvalidResponse {
-        message: format!("Invalid model ID format: {model_id}"),
+    HfRepoRef::parse(model_id).ok_or_else(|| HfPortError::InvalidModelId {
+        model_id: model_id.to_owned(),
     })
 }
 

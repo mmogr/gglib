@@ -10,7 +10,7 @@ use std::path::Path;
 
 use super::RepositoryError;
 use super::download::ResolvedFile;
-use crate::domain::{ComponentRole, Model};
+use crate::domain::{ComponentRole, LibraryModel, Model};
 
 /// Information about a completed download for model registration.
 ///
@@ -78,62 +78,46 @@ impl CompletedDownload {
     }
 }
 
-/// Port for registering downloaded models in the database.
+/// Port for registering downloaded models in the library.
 ///
-/// This trait is implemented by core services and injected into
-/// the download manager, allowing model registration without
-/// coupling to `AppCore` directly.
-///
-/// # Usage
-///
-/// ```ignore
-/// let registrar: Arc<dyn ModelRegistrarPort> = /* ... */;
-/// let download = CompletedDownload { ... };
-/// let model = registrar.register_model(&download).await?.model;
-/// ```
+/// This trait is implemented by core services and injected into the download
+/// manager, which reads what the library holds through it and registers what
+/// it downloads, without coupling to `AppCore`.
 #[async_trait]
 pub trait ModelRegistrarPort: Send + Sync {
-    /// Register a downloaded model in the database.
+    /// Every model in the library, with the records of its files.
     ///
-    /// Parses GGUF metadata from the downloaded file and creates a database entry.
-    /// A file the reader refuses is registered all the same, without the
-    /// details its header would have given, and the answer carries the
+    /// # Errors
+    ///
+    /// When the rows or the records cannot be read.
+    async fn library(&self) -> Result<Vec<LibraryModel>, RepositoryError>;
+
+    /// Register a finished download: as a new model, or, with `into`, in the
+    /// row of the model it was downloaded for.
+    ///
+    /// The details come from the header of the primary file, which for a
+    /// sharded model is its first shard. A file the reader refuses is
+    /// registered all the same, without them, and the answer carries the
     /// reader's words.
-    /// For sharded models, the primary (first shard) path is used for registration.
-    /// A projector downloaded with the weights is linked to the model when its
-    /// header says it is one; when it does not, the model is registered
-    /// without the link and the answer says why. A model already linked to
-    /// another file keeps that link, and the answer says so. An image
-    /// model's companions are linked the same way, each by the check a
-    /// hand-made link passes, and each one not linked is named with why.
     ///
-    /// # Arguments
+    /// The projector and an image model's companions are linked when each
+    /// passes the check a hand-made link passes, and the answer says why one
+    /// was not. A link the model holds is kept. The one that gives way is a
+    /// projector an earlier download brought, when the repository has it no
+    /// more and this download brought its successor.
     ///
-    /// * `download` - The completed download information
+    /// The row, its links, the records of its files, and other models'
+    /// records of the same files are written together, or none of them is. A
+    /// model's id, name, tags and settings are its owner's and stay.
     ///
-    /// # Returns
+    /// # Errors
     ///
-    /// Returns the created `Model`, why its metadata was not read and why its
-    /// projector was not linked, on success.
+    /// [`RepositoryError::NotFound`] when the model `into` names is gone,
+    /// [`RepositoryError::AlreadyExists`] when another model holds the same
+    /// files, and a failure of the store.
     async fn register_model(
         &self,
         download: &CompletedDownload,
+        into: Option<i64>,
     ) -> Result<RegisteredDownload, RepositoryError>;
-
-    /// Record `download`, model `model_id`'s files fetched again at a newer
-    /// revision, on the model the library holds, and answer it as stored.
-    ///
-    /// The model keeps its id and every field its owner set, and its row is
-    /// rewritten in place, whatever its key.
-    ///
-    /// A registrar that keeps no library refuses, and records nothing.
-    async fn upgrade_model(
-        &self,
-        model_id: i64,
-        _download: &CompletedDownload,
-    ) -> Result<RegisteredDownload, RepositoryError> {
-        Err(RepositoryError::Storage(format!(
-            "this registrar cannot upgrade model {model_id}"
-        )))
-    }
 }

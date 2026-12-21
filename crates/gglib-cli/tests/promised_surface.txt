@@ -287,9 +287,6 @@ gglib model load
   --yes -y
 gglib model remove
   --yes -y
-gglib model repair
-  --shards
-  --yes -y
 gglib model retag
   --all
   --full

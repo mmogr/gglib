@@ -8,16 +8,19 @@ Download execution: the layer that actually moves bytes, given a plan.
 destination directory, one file, and the file's size and SHA-256 at that
 commit. [`download_file`] takes it with the address the file's bytes are
 read from, which the Hub the download was resolved on gives
-(`HfClientPort::file_url`), and says whether it kept the file already
-there ([`Landed::Adopted`]) or fetched it ([`Landed::Fetched`]). A file at
-the destination is hashed first, on a blocking thread with a note on the
-row, and kept when it hashes to the plan's SHA-256. Otherwise the native
+(`HfClientPort::file_url`), and says where the verified bytes are: in place
+already ([`Landed::Adopted`], or [`Landed::AsRecorded`] for a component that
+is as its record has it), or staged beside the destination
+([`Landed::Staged`]). One in place comes with its size and modification time
+as it was read ([`Seen`]), so the manager can tell later whether it is still
+that file. It puts nothing in place: the manager does, for all of
+a download's files together. A file at the destination is hashed first, on a
+blocking thread with a note on the row, and kept when it hashes to the plan's
+SHA-256. Otherwise the native
 transport (`native.rs`) fetches it: `reqwest`, over one connection or,
 where the plan asks for more, as ranges at once (`ranges.rs`). It needs
-nothing installed. A file of other bytes stays in place until the verified
-copy is renamed over it; the plan's replace guard is asked before it is
-fetched again and before the rename, and a refusal at the rename keeps the
-verified part.
+nothing installed. The plan's replace guard is asked before a file of other
+bytes is fetched again, and its room check before any fetch.
 
 The caller is shown one count for the file. The transport reports readings
 (`RawProgress`): bytes of the file on disk, and bytes received from the
@@ -27,8 +30,8 @@ a slow chunk holds the rest. `FileCounter` (`progress.rs`) turns the readings
 into the file's [`FileProgress`]:
 
 - `bytes` follows the bytes on disk and never falls. It stops one byte short
-  of the size until [`download_file`] has the finished file in place, so a
-  bar reaches 100% only for a file that is there. A file already on disk goes
+  of the size for a file staged, so a bar reaches 100% only once the
+  download's files are in place. A file already on disk goes
   straight to it.
 - `wire` is the network bytes, and never falls. Bytes found on disk are not
   in it, which is what makes it the number to take a speed from.
@@ -41,7 +44,7 @@ The native path (`native.rs`) is responsible for:
   `<dest>.<first 16 hex digits of the SHA-256>.part`, every other part of that
   file being removed first, so only a fetch of the same bytes carries a part
   on, whatever commit it is at. A part already as long as the file is hashed
-  first, with no request, and renamed into place when it is the file. A
+  first, with no request, and answered as it is when it is the file. A
   restart sends `Range: bytes=<n>-` and appends. A `200` answer to a ranged request means the server ignored the
   range, so the partial file is discarded and the transfer starts over. A
   `206` is placed only when its `Content-Range` says it starts at the byte

@@ -109,8 +109,7 @@ async fn a_listing_whose_heads_were_refused_is_the_limit() {
 }
 
 /// A download the Hub's rate limit kept the manager from choosing is the
-/// limit, led by the queueing; the manager's other refusals keep their
-/// words. (The manager's own answer is the bootstrap's test.)
+/// limit, led by the queueing, and so is any other refusal. (The manager's own answer is the bootstrap's test.)
 #[tokio::test]
 async fn a_queue_the_hub_refuses_is_the_limit() {
     let refusing = |refused| {
@@ -125,7 +124,7 @@ async fn a_queue_the_hub_refuses_is_the_limit() {
             core: None,
         })
     };
-    let limited = DownloadError::from_hub(limited(), |_| unreachable!("a rate limit"));
+    let limited = DownloadError::from(limited());
 
     let queued = refusing(limited)
         .queue_download("owner/repo".to_owned(), Some("Q8_0".to_owned()))
@@ -144,7 +143,7 @@ async fn a_queue_the_hub_refuses_is_the_limit() {
     );
     assert!(
         matches!(&unresolved, Err(GuiError::Internal(said))
-            if said == "Resolution failed: no such variant"),
+            if said == "Could not queue the download: Resolution failed: no such variant"),
         "{unresolved:?}"
     );
 }

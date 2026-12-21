@@ -48,9 +48,8 @@ pub(super) async fn ended(manager: &DownloadManagerImpl, id: &DownloadId) -> Fin
         .expect("the download was never taken off the queue")
 }
 
-/// What a repair met: its download was queued where nothing had started the
-/// runner, and waited there until some other download was queued. Queueing
-/// through the port starts the runner itself.
+/// Queueing through the port starts the runner itself: a download is not left
+/// waiting until some other one is queued.
 #[tokio::test]
 async fn a_download_queued_through_the_port_is_run_with_nothing_else_queued() {
     let dir = tempfile::tempdir().unwrap();
@@ -68,26 +67,6 @@ async fn a_download_queued_through_the_port_is_run_with_nothing_else_queued() {
     assert!(error.starts_with("I/O error (create_dir)"), "{error}");
 }
 
-/// An upgrade queued through the port starts the runner the same way: it
-/// is run, and ends where the worker fails, with nothing else queued.
-#[tokio::test]
-async fn an_upgrade_queued_through_the_port_is_run_with_nothing_else_queued() {
-    let dir = tempfile::tempdir().unwrap();
-    let manager = manager_that_cannot_write(dir.path());
-
-    let id = Arc::clone(&manager)
-        .queue_upgrade(REPO.to_string(), "Q8_0".to_string(), 42)
-        .await
-        .unwrap();
-
-    let ended = ended(&manager, &id).await;
-    let DownloadOutcome::Failed { error } = &ended.outcome else {
-        panic!("the worker cannot make its folder, yet {:?}", ended.outcome);
-    };
-    assert!(error.starts_with("I/O error (create_dir)"), "{error}");
-}
-
-/// A repair asks for a quantization by the name the model was stored with.
 /// Each name queues that quantization's own file: `UD-Q6_K` is not `Q6_K`,
 /// and none of them becomes another.
 #[tokio::test]

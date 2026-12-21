@@ -155,3 +155,87 @@ fn the_install_prompt_names_the_managed_path_and_the_install_command() {
     assert_eq!(suggested_command, gglib_core::paths::LLAMA_INSTALL_COMMAND);
     assert_eq!(reason, "not found");
 }
+
+/// Each class of a download's error is one answer, in the error's own words
+/// and led by what was being done, but for a missing thing and a gated
+/// repository, whose sentences say it all.
+#[test]
+fn each_class_of_a_downloads_error_is_one_answer() {
+    use gglib_core::download::DownloadError;
+
+    let said = |error: DownloadError| GuiError::from(error).context("Could not queue");
+
+    let missing = said(DownloadError::not_found("no such label"));
+    assert!(matches!(&missing, GuiError::Missing(m) if m == "no such label"));
+    let gated = said(DownloadError::token_required("owner/gated"));
+    assert!(
+        matches!(&gated, GuiError::TokenRequired(m)
+            if m.contains("owner/gated: it is gated or private") && m.contains("HF_TOKEN")),
+        "{gated:?}"
+    );
+    for conflict in [
+        DownloadError::conflict("in use"),
+        DownloadError::queue_full(3),
+        DownloadError::already_queued("a:b"),
+    ] {
+        let conflict = said(conflict);
+        assert!(
+            matches!(&conflict, GuiError::Conflict(m) if m.starts_with("Could not queue: ")),
+            "{conflict:?}"
+        );
+    }
+    assert!(matches!(
+        said(DownloadError::no_space(10, 5)),
+        GuiError::NoSpace(_)
+    ));
+    assert!(matches!(
+        said(DownloadError::network("down")),
+        GuiError::Internal(_)
+    ));
+}
+
+/// A rate limit that names no allowance and no reset is no answer a caller
+/// can time its next try by: it is unavailable for now.
+#[test]
+fn a_rate_limit_with_no_reset_is_unavailable() {
+    use gglib_core::download::DownloadError;
+
+    let limited = GuiError::from(DownloadError::network_with_status("kept limiting", 429));
+
+    assert!(
+        matches!(&limited, GuiError::Unavailable(m) if m.contains("kept limiting")),
+        "{limited:?}"
+    );
+}
+
+/// What the Hub refuses is answered by the same classes.
+#[test]
+fn the_hubs_own_errors_are_answered_by_the_same_classes() {
+    use gglib_core::ports::HfPortError;
+
+    let model_id = || "owner/repo".to_owned();
+    assert!(matches!(
+        GuiError::from(HfPortError::ModelNotFound {
+            model_id: model_id()
+        }),
+        GuiError::Missing(_)
+    ));
+    assert!(matches!(
+        GuiError::from(HfPortError::AuthRequired {
+            model_id: model_id()
+        }),
+        GuiError::TokenRequired(_)
+    ));
+    assert!(matches!(
+        GuiError::from(HfPortError::InvalidModelId {
+            model_id: "foo".to_owned()
+        }),
+        GuiError::ValidationFailed(_)
+    ));
+    assert!(matches!(
+        GuiError::from(HfPortError::Network {
+            message: "down".to_owned()
+        }),
+        GuiError::Internal(_)
+    ));
+}

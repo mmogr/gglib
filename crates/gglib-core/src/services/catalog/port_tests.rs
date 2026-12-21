@@ -79,7 +79,12 @@ impl ModelRepository for OneModelRepo {
             .find(|m| m.file_path.as_path() == path))
     }
 
-    async fn insert(&self, _m: &NewModel) -> Result<Model, RepositoryError> {
+    async fn store(
+        &self,
+        _m: &NewModel,
+        _row: Option<i64>,
+        _records: Option<&crate::domain::ModelRecords>,
+    ) -> Result<Model, RepositoryError> {
         unimplemented!("not exercised by these tests")
     }
 
@@ -210,7 +215,12 @@ impl ModelRepository for RecordingRepo {
         Ok(None)
     }
 
-    async fn insert(&self, _m: &NewModel) -> Result<Model, RepositoryError> {
+    async fn store(
+        &self,
+        _m: &NewModel,
+        _row: Option<i64>,
+        _records: Option<&crate::domain::ModelRecords>,
+    ) -> Result<Model, RepositoryError> {
         unimplemented!("not exercised by these tests")
     }
 

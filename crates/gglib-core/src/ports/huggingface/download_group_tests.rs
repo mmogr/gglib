@@ -1,7 +1,6 @@
 //! Tests for [`download_group`] and [`largest_projector`].
 
 use super::*;
-use crate::ports::huggingface::HfPortError;
 use crate::ports::huggingface::fake_hub::{FakeHub, RoleParser, commit_of, hub_file};
 
 /// The snapshot `hub` holds of `o/r`, taken without a request.
@@ -15,6 +14,13 @@ fn held(hub: &FakeHub) -> RepoSnapshot {
 
 fn paths(group: &DownloadGroup) -> Vec<&str> {
     group.files().map(|f| f.path.as_str()).collect()
+}
+
+/// The variant of `snapshot` a request for `label` names.
+fn labelled(snapshot: &RepoSnapshot, label: &str) -> HfQuantInfo {
+    let variants = snapshot.variants();
+    let found = crate::ports::huggingface::match_variant(&variants, label);
+    found.expect("the variant").clone()
 }
 
 /// The projector is the largest file whose head says it is one, whatever
@@ -31,9 +37,14 @@ async fn the_group_is_the_weights_then_the_largest_projector() {
     .with_projector("o/r", hub_file("mmproj-F16.gguf", 2, "pf"))
     .with_projector("o/r", hub_file("vision-BF16.gguf", 3, "pb"));
 
-    let group = download_group(&hub, &RoleParser, &held(&hub), "Q8_0")
-        .await
-        .unwrap();
+    let group = download_group(
+        &hub,
+        &RoleParser,
+        &held(&hub),
+        &labelled(&held(&hub), "Q8_0"),
+    )
+    .await
+    .unwrap();
 
     assert_eq!(
         paths(&group),
@@ -60,9 +71,14 @@ async fn a_file_named_as_a_projector_is_one_only_if_its_head_says_so() {
     )
     .with_head("mmproj-lookalike.gguf", b"weights");
 
-    let group = download_group(&hub, &RoleParser, &held(&hub), "Q8_0")
-        .await
-        .unwrap();
+    let group = download_group(
+        &hub,
+        &RoleParser,
+        &held(&hub),
+        &labelled(&held(&hub), "Q8_0"),
+    )
+    .await
+    .unwrap();
 
     assert!(group.projector.is_none());
 }
@@ -71,9 +87,14 @@ async fn a_file_named_as_a_projector_is_one_only_if_its_head_says_so() {
 async fn a_repository_without_projectors_gives_the_weights_alone() {
     let hub = FakeHub::repo("o/r", vec![hub_file("m-Q8_0.gguf", 10, "w")]);
 
-    let group = download_group(&hub, &RoleParser, &held(&hub), "Q8_0")
-        .await
-        .unwrap();
+    let group = download_group(
+        &hub,
+        &RoleParser,
+        &held(&hub),
+        &labelled(&held(&hub), "Q8_0"),
+    )
+    .await
+    .unwrap();
 
     assert_eq!(paths(&group), ["m-Q8_0.gguf"]);
     assert!(group.projector.is_none());
@@ -87,9 +108,14 @@ async fn a_group_asks_the_hub_for_heads_alone_at_the_snapshots_commit() {
     let hub = FakeHub::repo("o/r", vec![hub_file("m-Q8_0.gguf", 10, "w")])
         .with_projector("o/r", hub_file("mmproj-F16.gguf", 2, "pf"));
 
-    let group = download_group(&hub, &RoleParser, &held(&hub), "Q8_0")
-        .await
-        .unwrap();
+    let group = download_group(
+        &hub,
+        &RoleParser,
+        &held(&hub),
+        &labelled(&held(&hub), "Q8_0"),
+    )
+    .await
+    .unwrap();
 
     assert_eq!(paths(&group), ["m-Q8_0.gguf", "mmproj-F16.gguf"]);
     assert_eq!(
@@ -109,20 +135,6 @@ async fn a_group_asks_the_hub_for_heads_alone_at_the_snapshots_commit() {
         [commit_of("o/r"), commit_of("o/r")],
         "each head is read at the snapshot's commit"
     );
-}
-
-/// Projectors alone are not a download: the missing variant is the answer,
-/// not a group of one projector.
-#[tokio::test]
-async fn a_variant_the_repository_lacks_is_not_found() {
-    let hub = FakeHub::default().with_projector("o/r", hub_file("mmproj-F16.gguf", 2, "pf"));
-
-    let refused = download_group(&hub, &RoleParser, &held(&hub), "Q8_0").await;
-
-    assert!(matches!(
-        refused,
-        Err(HfPortError::QuantizationNotFound { .. })
-    ));
 }
 
 fn variant(label: &str, role: GgufFileRole, total_size: u64) -> HfQuantInfo {

@@ -256,11 +256,12 @@ becomes a live monitor:
   already here and the bytes to fetch, and its last line says which were
   linked.
 - `search --images` and `browse --images` look for image models.
-- Private and gated repositories need `HF_TOKEN` in the environment. A
-  command and the daemon each read it once, as they start: `search`,
+- Private and gated repositories need `HF_TOKEN`, a token that may read them,
+  in the environment: for the command that asks, and where gglib's service is
+  started. A command and the daemon each read it once, as they start: `search`,
   `browse`, `check-updates`, `upgrade` and `download --list-quants` ask the
-  Hub with the command's own, while a queued download, a repair's among them,
-  runs on the daemon and uses the daemon's, so the daemon must have been
+  Hub with the command's own, while a queued download, an `upgrade`'s among
+  them, runs on the daemon and uses the daemon's, so the daemon must have been
   started with it.
 
 The transfer engine is described in the
@@ -273,35 +274,59 @@ downloaded model with what its repository holds now, in one request to the
 Hub, and prints the same line the app shows: `Up to date`, or how many files
 changed, were added or are gone (`2 files changed, 1 added`), then each of
 those files and the `upgrade` command. A commit that touches none of the
-model's files, a README edit say, is no update. `upgrade <model>` makes the
-same check, and when the model is not up to date, lists the files, asks, and
-downloads them; a file on disk is replaced once its new copy is in.
+model's files, a README edit say, is no update. It reads no file on disk.
 
-- The model's stored label is compared with the repository's labels as it
-  is, case ignored: a variant that only holds it as a token (`UD-Q4_K_M` for
-  `Q4_K_M`) is not the model. A model whose label its repository does not
-  have is told so by both, and by `repair`: download it again to check or
-  update it. Downloaded again, it keeps its row, its name and its settings,
-  under the label the repository gives it now.
+`upgrade <model>` brings a model's files to what its repository holds now: a
+file that changed there, one that is damaged on disk and one that is missing
+are put right alike. It makes the same check, and when files differ it lists
+them and asks. The download is the daemon's, as `gglib model download`'s is:
+it checks every file on disk, keeps each one that matches and fetches the
+rest. It shows on the service, can be cancelled there, and Ctrl-C leaves it
+running. On a model that is up to date nothing is asked, and when every file
+on disk matches too, nothing is fetched.
+
+- Nothing is replaced until every new file is in and checked. An upgrade that
+  is cancelled or fails part-way leaves the model as it was, and the next one
+  carries on from what was fetched.
+- The new files are stored beside the old ones until then, so the disk needs
+  room for both. Each file is fetched only when there is room for it and for
+  the later ones sure to be fetched; an upgrade that runs out of room stops
+  there, and the model is as it was.
+- An old file the repository has no more is deleted once the new ones are in:
+  only one that was downloaded as the model's weights or its projector, and
+  that no model uses. A projector you linked by hand stays, and so do an
+  image model's companions.
+- A model whose file you pointed somewhere else stays there when its weights
+  are beside that file as the repository has them, and nothing is fetched for
+  them. Otherwise the whole model is brought to the models folder, and the
+  finished line says where your file was left. Nothing in the folder you chose
+  is replaced or deleted either way.
+- An image model gets the companions its recipe draws with and it has none
+  of, as a first download brings them.
+- The model is found by its files. Another size added to the repository
+  changes what gglib calls yours, and nothing else. A model whose file was
+  renamed is found by its label, compared as it is, case ignored: a variant
+  that only holds it as a token (`UD-Q4_K_M` for `Q4_K_M`) is not the model. A
+  model the repository does not have at all is told so by both commands, and
+  nothing is touched.
+- `gglib model download` of a variant you already have is the same operation:
+  the model keeps its row, its name, its tags and its settings.
 - Like `remove`, `upgrade` refuses a model that is being served under the
   same data root, before it asks the Hub anything; `-y` skips the
   confirmation and stops nothing.
 - `update --quantization` is refused for a model that came from the Hub:
   there its label names its variant.
 
-## `verify`, `repair`
+## `verify`
 
 `verify` computes SHA-256 over a model's files and compares them with what
-was recorded. `repair` re-downloads the shards that fail.
+was recorded.
 
-- `verify` ends with one verdict, the one the app's inspector shows too:
-  `Unhealthy`, with how many files are damaged (`✗ Unhealthy · 2 files
-  damaged`), and exit status 1 when any file is corrupt or missing;
-  else `Healthy`, every file having matched the SHA-256 recorded for it.
-- `repair` runs on the daemon, as a download does: the daemon deletes the
-  model's unhealthy files and queues their download, and the command watches
-  it to its end. It fails when the download does, naming the files still
-  missing and the `gglib model download` command that fetches them.
+It ends with one verdict, the one the app's inspector shows too:
+`Unhealthy`, with how many files are damaged (`✗ Unhealthy · 2 files
+damaged`), and exit status 1 when any file is corrupt or missing; else
+`Healthy`, every file having matched the SHA-256 recorded for it. `gglib model
+upgrade` puts a damaged file right.
 
 ## `retag`, `capabilities`
 

@@ -11,7 +11,8 @@
 //! - Consistent with other ports (`HfClientPort`, `McpServerRepository`)
 
 use async_trait::async_trait;
-use std::path::PathBuf;
+use std::fmt;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::download::{DownloadError, DownloadId, QueueSnapshot};
@@ -25,6 +26,33 @@ use crate::ports::ServedFilesPort;
 /// fast as Hugging Face's Xet client, where one connection ran at 13 to
 /// 22 MB/s.
 pub const DESKTOP_DOWNLOAD_CONNECTIONS: usize = 16;
+
+/// Reads the bytes free on the disk a path is on.
+type ReadFree = dyn Fn(&Path) -> Option<u64> + Send + Sync;
+
+/// Answers the bytes free on the disk a path is on; `None` when that cannot
+/// be read.
+#[derive(Clone)]
+pub struct FreeBytes(Arc<ReadFree>);
+
+impl FreeBytes {
+    /// What `read` answers for a path.
+    pub fn new(read: impl Fn(&Path) -> Option<u64> + Send + Sync + 'static) -> Self {
+        Self(Arc::new(read))
+    }
+
+    /// The bytes free on the disk `path` is on.
+    #[must_use]
+    pub fn on_disk_of(&self, path: &Path) -> Option<u64> {
+        (self.0)(path)
+    }
+}
+
+impl fmt::Debug for FreeBytes {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("FreeBytes")
+    }
+}
 
 /// Configuration for creating a download manager.
 ///
@@ -55,6 +83,10 @@ pub struct DownloadManagerConfig {
     /// default, fetches it over one connection; the daemon and the CLI ask
     /// for [`DESKTOP_DOWNLOAD_CONNECTIONS`]. Zero is taken for one.
     pub download_connections: usize,
+    /// What says how much room a disk has, which an update asks before it
+    /// fetches a file beside the one it is to replace. `None`, the default,
+    /// asks nothing and fetches.
+    pub free_bytes: Option<FreeBytes>,
 }
 
 impl Default for DownloadManagerConfig {
@@ -65,6 +97,7 @@ impl Default for DownloadManagerConfig {
             hf_token: None,
             hub_gate: Arc::default(),
             download_connections: 1,
+            free_bytes: None,
         }
     }
 }
@@ -104,8 +137,9 @@ impl DownloadManagerConfig {
 pub trait DownloadManagerPort: Send + Sync {
     /// Queue a download, choosing its variant when none is named.
     ///
-    /// How a user and a repair queue a download; an upgrade has
-    /// [`Self::queue_upgrade`].
+    /// A variant the library holds is brought up to date in its own row, as
+    /// [`Self::queue_upgrade`] does: it is the library's when the model's
+    /// first weights file is still in the repository, in that variant.
     ///
     /// A named variant is looked up by its label. With none named, the
     /// largest quantized variant that fits `budget_bytes` is taken
@@ -133,27 +167,35 @@ pub trait DownloadManagerPort: Send + Sync {
         budget_bytes: Option<u64>,
     ) -> Result<DownloadId, DownloadError>;
 
-    /// Queue the upgrade of model `model_id`: its files from `repo_id` at
-    /// `quantization`, at the commit the repository is at as it is resolved,
-    /// and the model's row rewritten to them once every file is in, rather
-    /// than a model added.
+    /// Queue the download that brings model `model_id`'s files to what its
+    /// repository holds now, in the model's own row, and in the folder its
+    /// download made when the model's file is still there.
+    ///
+    /// The variant is found by the model's files, and by its stored label
+    /// where they are gone
+    /// ([`RepoSnapshot::stored_variant`](super::huggingface::RepoSnapshot::stored_variant)).
+    /// A file on disk that is as the Hub lists it is kept, and so is an image
+    /// model's component that is as it was recorded; the rest is fetched.
+    /// Nothing is replaced until every file is in and verified, and then the
+    /// files are replaced together. The model's old weights and projector
+    /// that the repository has no more are deleted, unless a model uses them.
     ///
     /// It is a download like any other: its row is in the queue snapshot,
-    /// and [`Self::cancel_download`] stops it. Each file on disk is kept
-    /// until its new copy is in place, and replaced then, one file at a
-    /// time; the model's row names the commit once the last is in.
+    /// and [`Self::cancel_download`] stops it.
     ///
-    /// Returns the download's ID. A download of the same files already
-    /// waiting or running is an error, and nothing is queued.
-    async fn queue_upgrade(
-        self: Arc<Self>,
-        repo_id: String,
-        quantization: String,
-        model_id: i64,
-    ) -> Result<DownloadId, DownloadError>;
+    /// Returns the download's ID.
+    ///
+    /// # Errors
+    ///
+    /// Before anything is queued: not found for a model that is not there and
+    /// for a variant the repository does not have, and a conflict for a model
+    /// that did not come from the Hub, for one whose files are another
+    /// model's by now, and for a download of the same files already waiting
+    /// or running ([`DownloadError::AlreadyQueued`]).
+    async fn queue_upgrade(self: Arc<Self>, model_id: i64) -> Result<DownloadId, DownloadError>;
 
     /// Hand over what tells whether a model being served uses a file, which
-    /// a download asks before it replaces one. Once, where the runtime that
+    /// a download asks before it replaces or deletes one. Once, where the runtime that
     /// serves models is built; until then nothing is served. A manager that
     /// replaces no file ignores it.
     fn bind_served_files(&self, served: Arc<dyn ServedFilesPort>) {

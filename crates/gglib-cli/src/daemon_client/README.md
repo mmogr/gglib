@@ -42,7 +42,7 @@ the limit lasts, so a one-shot command's call waits here; the queue of
 `gglib model download` goes through it. A 429 of any other type is the
 call's own.
 
-`repair.rs` holds the call that has the daemon repair a model, and
+`upgrade.rs` holds the call that has the daemon bring a model up to date, and
 `explain.rs` the one that asks it for a model's launch explained over the
 models it has loaded, which `gglib model explain` prints while it runs.
 `settings.rs` the one that sends it a download queue size a command

@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 /// How far one file has got.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct FileProgress {
+pub(crate) struct FileProgress {
     /// Bytes of the file on disk. Never falls. Reaches `size` only when the
     /// file is complete.
     pub bytes: u64,
@@ -20,11 +20,11 @@ pub struct FileProgress {
 }
 
 /// Sink for a file's progress.
-pub type ProgressCallback = Arc<dyn Fn(FileProgress) + Send + Sync>;
+pub(crate) type ProgressCallback = Arc<dyn Fn(FileProgress) + Send + Sync>;
 
 /// One reading from a transport.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RawProgress {
+pub(crate) struct RawProgress {
     /// Bytes of the file on disk, counting any an earlier run left there.
     pub written: u64,
     /// Bytes this attempt has received from the network.
@@ -36,7 +36,7 @@ pub struct RawProgress {
 impl RawProgress {
     /// A reading of `written` bytes on disk and `received` off the network.
     #[must_use]
-    pub const fn new(written: u64, received: u64, total: Option<u64>) -> Self {
+    pub(crate) const fn new(written: u64, received: u64, total: Option<u64>) -> Self {
         Self {
             written,
             received,
@@ -46,11 +46,11 @@ impl RawProgress {
 }
 
 /// Sink a transport reports its readings to.
-pub type RawCallback = Arc<dyn Fn(RawProgress) + Send + Sync>;
+pub(crate) type RawCallback = Arc<dyn Fn(RawProgress) + Send + Sync>;
 
 /// Callback for a transient note about a download, shown in place of its
 /// byte counts.
-pub type NoticeCallback = Arc<dyn Fn(&str) + Send + Sync>;
+pub(crate) type NoticeCallback = Arc<dyn Fn(&str) + Send + Sync>;
 
 /// A size of zero is a size nobody knows: `HuggingFace` metadata that carries
 /// no size arrives as 0.

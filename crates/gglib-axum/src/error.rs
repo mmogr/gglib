@@ -23,6 +23,13 @@ pub const ENDPOINT_DIFFERS: &str = gglib_core::contracts::http::daemon::ENDPOINT
 /// The `type` of [`HttpError::HubLimited`]'s body.
 pub(crate) const HUB_LIMITED: &str = gglib_core::contracts::http::daemon::HUB_LIMITED_TYPE;
 
+/// The `type` of the body for a repository Hugging Face answers only to a
+/// token.
+const HUB_TOKEN_REQUIRED: &str = gglib_core::contracts::http::daemon::HUB_TOKEN_REQUIRED_TYPE;
+
+/// The `type` of the body when the disk has no room.
+const NO_SPACE: &str = gglib_core::contracts::http::daemon::NO_SPACE_TYPE;
+
 /// Axum-specific error type.
 #[derive(Debug, Error)]
 pub enum HttpError {
@@ -69,6 +76,17 @@ pub enum HttpError {
         retry_after: Duration,
         message: String,
     },
+
+    /// Hugging Face answers the repository only to a token that may read it
+    /// (403, type [`HUB_TOKEN_REQUIRED`]). Never a 401, which a caller reads
+    /// as its own key refused.
+    #[error("{0}")]
+    HubTokenRequired(String),
+
+    /// The disk has no room for what was to be written (507, type
+    /// [`NO_SPACE`]).
+    #[error("{0}")]
+    NoSpace(String),
 
     /// Internal server error.
     #[error("Internal error: {0}")]
@@ -152,6 +170,18 @@ impl IntoResponse for HttpError {
                     "bucket": bucket.name(),
                     "retry_after_secs": retry_after,
                 })),
+            ),
+            Self::HubTokenRequired(msg) => (
+                StatusCode::FORBIDDEN,
+                msg.clone(),
+                Some(HUB_TOKEN_REQUIRED.to_owned()),
+                None,
+            ),
+            Self::NoSpace(msg) => (
+                StatusCode::INSUFFICIENT_STORAGE,
+                msg.clone(),
+                Some(NO_SPACE.to_owned()),
+                None,
             ),
             Self::EndpointDiffers(change) => (
                 StatusCode::CONFLICT,
@@ -246,6 +276,8 @@ impl From<GuiError> for HttpError {
                 retry_after,
                 message,
             },
+            GuiError::TokenRequired(msg) => Self::HubTokenRequired(msg),
+            GuiError::NoSpace(msg) => Self::NoSpace(msg),
             GuiError::Internal(msg) => Self::Internal(msg),
         }
     }
@@ -489,6 +521,60 @@ mod tests {
                 "metadata": { "bucket": "api", "retry_after_secs": 10 },
             })
         );
+    }
+
+    /// A gated repository is a 403 of its own type, never the 401 a caller
+    /// reads as its own key refused; a full disk is a 507.
+    #[tokio::test]
+    async fn a_gated_repository_and_a_full_disk_each_have_a_type() {
+        use gglib_core::download::DownloadError;
+
+        let cases = [
+            (
+                DownloadError::token_required("owner/gated"),
+                403,
+                "hub_token_required",
+                "Hugging Face does not show owner/gated: it is gated or private, or does not \
+                 exist. Set HF_TOKEN, to a token that may read it, for the command that asks \
+                 and where gglib's service is started.",
+            ),
+            (
+                DownloadError::no_space(2048, 1024),
+                507,
+                "no_space",
+                "There is not enough room on the disk: 2.00 KiB are still to be downloaded, and \
+                 1.00 KiB are free.",
+            ),
+        ];
+        for (error, status, code, said) in cases {
+            let refused = HttpError::from(GuiError::from(error)).into_response();
+            assert_eq!(refused.status().as_u16(), status);
+            let body = axum::body::to_bytes(refused.into_body(), usize::MAX)
+                .await
+                .expect("the body");
+            let body: serde_json::Value = serde_json::from_slice(&body).expect("JSON");
+            assert_eq!(
+                body,
+                serde_json::json!({ "error": said, "status": status, "type": code })
+            );
+        }
+    }
+
+    /// A malformed repository ID is the caller's mistake, and a rate limit
+    /// with no reset is a service that is unavailable for now.
+    #[tokio::test]
+    async fn a_malformed_id_is_a_400_and_a_limit_with_no_reset_a_503() {
+        use gglib_core::download::DownloadError;
+        use gglib_core::ports::HfPortError;
+
+        let malformed = HfPortError::InvalidModelId {
+            model_id: "foo".to_owned(),
+        };
+        let limited = DownloadError::network_with_status("kept limiting", 429);
+        for (error, status) in [(malformed.into(), 400), (limited, 503)] {
+            let refused = HttpError::from(GuiError::from(error)).into_response();
+            assert_eq!(refused.status().as_u16(), status);
+        }
     }
 
     /// Another 429 is not the Hub's limit: it carries no such type.

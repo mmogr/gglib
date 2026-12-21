@@ -13,9 +13,13 @@ as a token. Where several hold it, `requested_variant` reads the role of
 each of those variants from the head of its first file and sets aside a
 draft, a helper or a projector: when exactly one model is left, the request
 names it (`Q4_K_M` names `UD-Q4_K_M` beside the draft `dflash-X-Q4_K_M`);
-otherwise it is refused with every label that holds it. The resolver and the selector both
-ask it; it reads no role for a request that names one variant, or none. A
-rate limit on one of those reads is the error, not a refusal.
+otherwise it is refused with every label that holds it. The selector asks it;
+it reads no role for a request that names one variant, or none. A rate limit
+on one of those reads is the error, not a refusal.
+
+Resolving takes the variant already found, never a label: `resolve_new` the
+files a first download brings, and `resolve_update` the files an update of a
+model in the library does.
 
 A resolution is a download group: the variant's weights first, in shard
 order, then the projector fetched with them when the repository has one (the
@@ -32,9 +36,11 @@ refuses the whole resolution before anything is queued: its bytes could not
 be checked. A file not chosen, such as a README, needs none.
 
 An image model is known by the head of its first weights file, read before
-anything is fetched (`image_companions`). The resolver of an upgrade, and of
-the re-download of `update_model` (`own_files`), reads heads for the
-projector and brings no companion: those are in their own folders and linked
-already.
+anything is fetched (`image_companions`). An update goes by the model's
+records instead: it takes the projector they name while the repository has it,
+with no head read, and the companions they name, each with its recorded bytes,
+which keep it as it is. A companion of the recipe's in a role the model has no
+file in comes as a first download brings it, and a role linked by hand is left
+alone.
 
 <!-- module-docs:end -->

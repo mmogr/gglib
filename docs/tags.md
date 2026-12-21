@@ -136,11 +136,10 @@ gglib model retag --all --full
 gglib model retag qwen3-30b
 ```
 
-Re-registering a model also re-derives its tags, replacing the stored ones.
-Re-downloading does this implicitly;
-re-importing a file already in the library needs `--reimport`, because adding
-a file that is already there is otherwise a conflict rather than a silent
-overwrite:
+Re-importing a file adds the tags it now reads from it and removes none.
+Downloading a model again leaves its tags as they are. A file already in the
+library needs `--reimport`, because adding a file that is already there is
+otherwise a conflict rather than a silent overwrite:
 
 ```bash
 # Re-derive the detected metadata: tags, plus the columns `retag` does not
@@ -156,7 +155,8 @@ it touches do not all behave alike:
 
 | Column | On refresh |
 |---|---|
-| `tags`, `capabilities` | Replaced — including with nothing, so these **can** be cleared; the tool flag is kept once a launch has read llama-server's answer |
+| `tags` | Added to where newly detected; none is removed |
+| `capabilities` | Replaced — including with nothing, so they **can** be cleared; the tool flag is kept once a launch has read llama-server's answer |
 | `quantization`, `context_length`, expert counts | Replaced only when newly detected; a stored value is never emptied |
 | `name`, parameter count, `architecture` | Untouched — a name you chose yourself survives |
 

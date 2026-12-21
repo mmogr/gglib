@@ -3,9 +3,9 @@
 //! Streams a file over HTTPS with `reqwest`, over one connection or, for a
 //! large file on the Hub's CDN when the plan allows, as several ranges at
 //! once (`ranges.rs`); resumes an interrupted transfer with a ranged GET,
-//! hashes as it goes, and renames into place only once the bytes have been
-//! verified against the SHA-256 the download was resolved with. This is the default download path — it needs nothing on the
-//! machine beyond the gglib binary itself.
+//! hashes as it goes, and answers the part only once its bytes have been
+//! verified against the SHA-256 the download was resolved with. It needs
+//! nothing on the machine beyond the gglib binary itself.
 
 use std::io::{BufRead, Read};
 use std::path::{Path, PathBuf};
@@ -31,6 +31,9 @@ use gglib_core::ports::DESKTOP_DOWNLOAD_CONNECTIONS;
 
 /// Suffix for the in-progress file that sits beside the final destination.
 const PART_SUFFIX: &str = ".part";
+
+/// How many hex digits of a file's SHA-256 its part is named with.
+const PART_TAG_LEN: usize = 16;
 
 /// The only header that carries the file's SHA-256.
 ///
@@ -148,11 +151,6 @@ pub(crate) enum NativeError {
     #[error("download cancelled by user")]
     Cancelled,
 
-    /// The file at the destination may not be replaced now, as this says:
-    /// a model being served uses it. The verified part is kept.
-    #[error("{0}")]
-    InUse(String),
-
     /// A server on another origin than the one asked, a CDN, refused a
     /// request for now (429), or failed a request for a range (5xx), one of
     /// thousands a large file is asked in. It is not the Hub's rate limit:
@@ -218,16 +216,13 @@ impl NativeError {
 pub(crate) struct NativeDownload<'a> {
     /// Fully-qualified URL of the file's bytes.
     pub url: &'a str,
-    /// Final path. Bytes land at `<dest>.<first 16 of the SHA-256>.part`
-    /// ([`part_path_for`]) until they are verified, so a part is carried on
-    /// from only by a fetch of the same bytes.
+    /// Where the file is to go. Its bytes land at
+    /// `<dest>.<first 16 of the SHA-256>.part` ([`part_path_for`]), so a part
+    /// is carried on from only by a fetch of the same bytes.
     pub dest: &'a Path,
     /// The file's SHA-256, as the download was resolved with it: every byte
     /// is checked against it.
     pub sha256: String,
-    /// Asked just before the verified part is renamed over a file already
-    /// at `dest`; a refusal keeps the part.
-    pub replace_guard: Option<super::ReplaceGuard>,
     /// Bearer token for private repositories.
     pub token: Option<&'a str>,
     /// Expected size from `HuggingFace` metadata, when known.
@@ -247,18 +242,31 @@ pub(crate) struct NativeDownload<'a> {
     pub ranges: RangePlan,
 }
 
-/// [`download_gated`] with a gate of its own, for a test that meets no
+/// [`download_into_place`] with a gate of its own, for a test that meets no
 /// rate limit.
 #[cfg(test)]
 pub(crate) async fn download_file(
     client: &Client,
     req: &NativeDownload<'_>,
 ) -> Result<(), NativeError> {
-    download_gated(client, req, &HubGate::new()).await
+    download_into_place(client, req, &HubGate::new()).await
 }
 
-/// Download one file, resuming if a previous attempt left bytes behind, and
-/// keeping the Hub's rate limit in `gate`.
+/// [`download_gated`] and the part renamed to its destination, for a test
+/// with nothing there.
+#[cfg(test)]
+pub(crate) async fn download_into_place(
+    client: &Client,
+    req: &NativeDownload<'_>,
+    gate: &HubGate,
+) -> Result<(), NativeError> {
+    let part = download_gated(client, req, gate).await?;
+    std::fs::rename(part, req.dest).map_err(|e| NativeError::io("rename", &e))
+}
+
+/// Download one file to its part, resuming if a previous attempt left bytes
+/// behind, and keeping the Hub's rate limit in `gate`. Answers the part,
+/// whole and verified.
 ///
 /// A connection that sends nothing for `req.stall_after` is dropped, and the
 /// transfer carries on from the bytes on disk over a new one, up to
@@ -281,17 +289,17 @@ pub(crate) async fn download_file(
 /// (see [`Limited`]).
 ///
 /// A part already as long as the file is checked first, with no request:
-/// a fetch that ended verified but was not renamed into place is finished
-/// by the rename alone.
+/// one an earlier fetch verified, and whose download then failed, is
+/// answered as it is.
 ///
-/// On success the file exists at `req.dest` and no `.part` file remains. On a
-/// verification failure the `.part` file is removed, because resuming onto
-/// corrupt bytes would fail the same way forever.
+/// Nothing at `req.dest` is touched. On a verification failure the `.part`
+/// file is removed, because resuming onto corrupt bytes would fail the same
+/// way forever.
 pub(crate) async fn download_gated(
     client: &Client,
     req: &NativeDownload<'_>,
     gate: &HubGate,
-) -> Result<(), NativeError> {
+) -> Result<PathBuf, NativeError> {
     let part_path = part_path_for(req.dest, &req.sha256);
 
     if let Some(parent) = req.dest.parent() {
@@ -299,7 +307,7 @@ pub(crate) async fn download_gated(
     }
 
     if whole_and_verified(req, &part_path).await? {
-        return put_in_place(req, &part_path).await;
+        return Ok(part_path);
     }
 
     let mut carry = Carry {
@@ -387,18 +395,7 @@ pub(crate) async fn download_gated(
 
     verify(&part_path, req.expected_size, &req.sha256, &outcome.actual)?;
 
-    put_in_place(req, &part_path).await
-}
-
-/// Rename the verified part over `req.dest`, after asking the replace guard
-/// when a file is there already. A refusal leaves the part where it is.
-async fn put_in_place(req: &NativeDownload<'_>, part_path: &Path) -> Result<(), NativeError> {
-    if req.dest.exists() {
-        super::may_replace(req.replace_guard.as_ref(), req.dest)
-            .await
-            .map_err(NativeError::InUse)?;
-    }
-    std::fs::rename(part_path, req.dest).map_err(|e| NativeError::io("rename", &e))
+    Ok(part_path)
 }
 
 /// Whether the part at `part_path` holds the whole file, verified: as long
@@ -835,7 +832,7 @@ pub(super) fn part_path_for(dest: &Path, sha256: &str) -> PathBuf {
     let tag: String = sha256
         .chars()
         .filter(char::is_ascii_hexdigit)
-        .take(16)
+        .take(PART_TAG_LEN)
         .collect::<String>()
         .to_ascii_lowercase();
     let mut name = dest.as_os_str().to_os_string();
@@ -847,25 +844,35 @@ pub(super) fn part_path_for(dest: &Path, sha256: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// Remove every part of `dest` but `keep`: `<dest>.part` and any
-/// `<dest>.<tag>.part`. A fetch carries on from the part of its own bytes
-/// only; another file's bytes are no start for it.
+/// Remove every part of `dest` but `keep`: `<dest>.part`, and
+/// `<dest>.<tag>.part` where the tag is 16 hex digits, as [`part_path_for`]
+/// names one. Any other name is not a part of it. A fetch carries on from
+/// the part of its own bytes only; another file's bytes are no start for it.
 pub(super) fn remove_other_parts(dest: &Path, keep: &Path) {
     let (Some(dir), Some(name)) = (dest.parent(), dest.file_name()) else {
         return;
     };
-    let prefix = format!("{}.", name.to_string_lossy());
+    let name = name.to_string_lossy();
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
         let entry_name = entry.file_name();
         let entry_name = entry_name.to_string_lossy();
-        let ours = entry_name.starts_with(&prefix) && entry_name.ends_with(PART_SUFFIX);
+        let tag = entry_name
+            .strip_prefix(&*name)
+            .and_then(|rest| rest.strip_suffix(PART_SUFFIX));
+        let ours =
+            tag.is_some_and(|tag| tag.is_empty() || tag.strip_prefix('.').is_some_and(is_part_tag));
         if ours && entry.path() != keep {
             let _ = std::fs::remove_file(entry.path());
         }
     }
+}
+
+/// Whether `tag` is what [`part_path_for`] puts in a part's name.
+fn is_part_tag(tag: &str) -> bool {
+    tag.len() == PART_TAG_LEN && tag.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// Length of a file, or 0 if it is missing or unreadable.

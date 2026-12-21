@@ -4,11 +4,11 @@
 //! events and signals when all shards in a group have been downloaded.
 
 use std::collections::{HashMap, VecDeque};
-use std::path::PathBuf;
 use std::time::Instant;
 
 use gglib_core::ports::ResolvedFile;
 
+use super::swap::LandedFile;
 use crate::queue::ShardGroupId;
 
 /// Metadata needed to register a completed model.
@@ -31,8 +31,8 @@ pub(crate) struct GroupMetadata {
 /// State for a shard group being tracked.
 #[derive(Debug)]
 struct ShardGroupState {
-    /// Downloaded paths indexed by shard number.
-    paths_by_index: Vec<Option<PathBuf>>,
+    /// The files verified so far, indexed by shard number.
+    files_by_index: Vec<Option<LandedFile>>,
     /// Total number of shards expected.
     expected_total: u32,
     /// Metadata for model registration.
@@ -45,7 +45,7 @@ impl ShardGroupState {
     /// Create a new shard group state.
     fn new(expected_total: u32, metadata: GroupMetadata) -> Self {
         Self {
-            paths_by_index: vec![None; expected_total as usize],
+            files_by_index: vec![None; expected_total as usize],
             expected_total,
             metadata,
             last_updated: Instant::now(),
@@ -54,12 +54,12 @@ impl ShardGroupState {
 
     /// Record a shard completion (idempotent per index).
     ///
-    /// If a path is already recorded for this index, it is kept (first-wins).
-    fn record_shard(&mut self, index: u32, path: PathBuf) {
-        if (index as usize) < self.paths_by_index.len() {
-            let slot = &mut self.paths_by_index[index as usize];
+    /// If a file is already recorded for this index, it is kept (first-wins).
+    fn record_shard(&mut self, index: u32, file: LandedFile) {
+        if (index as usize) < self.files_by_index.len() {
+            let slot = &mut self.files_by_index[index as usize];
             if slot.is_none() {
-                *slot = Some(path);
+                *slot = Some(file);
             }
             self.last_updated = Instant::now();
         }
@@ -67,13 +67,13 @@ impl ShardGroupState {
 
     /// Check if all shards have been downloaded.
     fn is_complete(&self) -> bool {
-        self.paths_by_index.len() == self.expected_total as usize
-            && self.paths_by_index.iter().all(Option::is_some)
+        self.files_by_index.len() == self.expected_total as usize
+            && self.files_by_index.iter().all(Option::is_some)
     }
 
-    /// Extract ordered paths (only call if `is_complete`).
-    fn ordered_paths(&self) -> Vec<PathBuf> {
-        self.paths_by_index
+    /// The files in order (only call if `is_complete`).
+    fn ordered_files(&self) -> Vec<LandedFile> {
+        self.files_by_index
             .iter()
             .filter_map(Clone::clone)
             .collect()
@@ -83,8 +83,8 @@ impl ShardGroupState {
 /// Complete shard group ready for registration.
 #[derive(Debug)]
 pub(crate) struct GroupComplete {
-    /// All shard paths in order.
-    pub ordered_paths: Vec<PathBuf>,
+    /// Every file of the group in order, verified.
+    pub files: Vec<LandedFile>,
     /// Metadata for model registration.
     pub metadata: GroupMetadata,
 }
@@ -128,7 +128,7 @@ impl ShardGroupTracker {
     ///
     /// * `group_id` - The shard group identifier
     /// * `index` - Zero-based shard index
-    /// * `path` - Path to the downloaded shard file
+    /// * `file` - The shard's file, verified
     /// * `expected_total` - Total number of shards in the group
     /// * `metadata` - Metadata for the model (used on first call)
     ///
@@ -140,7 +140,7 @@ impl ShardGroupTracker {
         &mut self,
         group_id: &ShardGroupId,
         index: u32,
-        path: PathBuf,
+        file: LandedFile,
         expected_total: u32,
         metadata: &GroupMetadata,
     ) -> Option<GroupComplete> {
@@ -163,14 +163,14 @@ impl ShardGroupTracker {
         );
 
         // Record this shard (idempotent)
-        state.record_shard(index, path);
+        state.record_shard(index, file);
 
         // Check if complete
         if state.is_complete() {
             // Remove from tracking and return complete group
             if let Some(state) = self.groups.remove(group_id) {
                 return Some(GroupComplete {
-                    ordered_paths: state.ordered_paths(),
+                    files: state.ordered_files(),
                     metadata: state.metadata,
                 });
             }

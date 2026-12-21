@@ -3,26 +3,24 @@
 //! This service provides:
 //! - Integrity verification via SHA-256 hash comparison against the SHA-256
 //!   each file's record holds, as the Hub listed it
-//! - Update detection and repair, in `model_verification_remote`
-//! - Concurrency control to prevent conflicting operations on the same model
+//! - Update detection, in `model_verification_remote`
+//! - One verification of a model at a time
 
-use std::collections::HashMap;
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tokio::sync::{RwLock, mpsc};
+use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use crate::domain::{ModelFile, ModelFileRole, ModelFolder};
-use crate::ports::{
-    DownloadManagerPort, GgufParserPort, HfClientPort, ModelFilesRepositoryPort, ModelRepository,
-    RepositoryError,
-};
+use super::model_verification_health::damaged_line;
+use crate::domain::{ModelFile, ModelFileRole, recorded_files};
+use crate::ports::{HfClientPort, ModelFilesRepositoryPort, ModelRepository, RepositoryError};
 
 // ============================================================================
 // Domain Types
@@ -147,22 +145,12 @@ pub struct VerificationReport {
     pub overall_health: OverallHealth,
     /// Health status for each shard.
     pub shards: Vec<ShardHealthReport>,
-    /// The files a repair fetches again and the line saying how many;
-    /// `None` when no file is corrupt or missing.
-    pub damage: Option<Damage>,
+    /// How many files are corrupt or missing, as a person reads it
+    /// ([`damaged_line`]): `2 files damaged`. `None`
+    /// when none is.
+    pub damage: Option<String>,
     /// When the verification was performed.
     pub verified_at: chrono::DateTime<Utc>,
-}
-
-/// The corrupt and missing files of a check, as [`Damage::of`] finds them.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
-pub struct Damage {
-    /// Each damaged file's index among the model's files, which a repair
-    /// names it by.
-    pub files: Vec<usize>,
-    /// How many there are, as a person reads it: `2 files damaged`.
-    pub line: String,
 }
 
 /// A model's verdict after a file check, as [`OverallHealth::of`] gives
@@ -181,7 +169,7 @@ pub enum OverallHealth {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct ShardHealthReport {
-    /// The file's index among the model's files, which a repair names it by.
+    /// The file's index among the model's files.
     pub index: usize,
     /// What the file is.
     pub kind: VerifiedFileKind,
@@ -193,13 +181,13 @@ pub struct ShardHealthReport {
 
 /// Where a file being verified stands among its model's files.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct FilePlace {
+struct FilePlace {
     /// Its index among the model's files.
-    pub(super) index: usize,
+    index: usize,
     /// How many files the model has.
-    pub(super) total: usize,
+    total: usize,
     /// What it is.
-    pub(super) kind: VerifiedFileKind,
+    kind: VerifiedFileKind,
 }
 
 impl FilePlace {
@@ -215,83 +203,43 @@ impl FilePlace {
     }
 }
 
-/// Type of operation being performed on a model.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum OperationType {
-    /// Model is being verified.
-    Verifying,
-    /// Model is being downloaded/repaired.
-    Downloading,
-}
-
 // ============================================================================
-// Concurrency Control
+// One at a time
 // ============================================================================
 
-/// RAII guard that automatically releases the operation lock when dropped.
-pub(super) struct OperationGuard {
+/// The models being verified.
+#[derive(Clone, Default)]
+pub(super) struct Verifying(Arc<Mutex<HashSet<i64>>>);
+
+/// A model's verification under way: it is over when this is dropped.
+pub(super) struct VerifyingModel {
     model_id: i64,
-    lock_map: Arc<RwLock<HashMap<i64, OperationType>>>,
+    all: Verifying,
 }
 
-impl Drop for OperationGuard {
-    fn drop(&mut self) {
-        let model_id = self.model_id;
-        let lock_map: Arc<RwLock<HashMap<i64, OperationType>>> = Arc::clone(&self.lock_map);
-
-        // Spawn a task to release the lock asynchronously
-        tokio::spawn(async move {
-            let mut map = lock_map.write().await;
-            map.remove(&model_id);
-        });
-    }
-}
-
-/// Concurrency control for model operations.
-///
-/// Ensures only one operation of each type can run on a model at a time.
-pub(super) struct ModelOperationLock {
-    locks: Arc<RwLock<HashMap<i64, OperationType>>>,
-}
-
-impl ModelOperationLock {
-    /// Create a new operation lock manager.
-    pub(super) fn new() -> Self {
-        Self {
-            locks: Arc::new(RwLock::new(HashMap::new())),
-        }
-    }
-
-    /// Try to acquire a lock for the specified operation.
+impl Verifying {
+    /// Begin verifying model `model_id`.
     ///
-    /// Returns `Ok(guard)` if the lock was acquired, or `Err` if another
-    /// operation is already in progress for this model.
-    pub(super) async fn try_acquire(
-        &self,
-        model_id: i64,
-        operation: OperationType,
-    ) -> Result<OperationGuard, String> {
-        let mut map = self.locks.write().await;
-
-        if let Some(existing) = map.get(&model_id) {
-            return Err(format!(
-                "Model {model_id} is already locked for {existing:?} operation"
-            ));
+    /// # Errors
+    ///
+    /// A message when it is being verified already.
+    fn begin(&self, model_id: i64) -> Result<VerifyingModel, String> {
+        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if !all.insert(model_id) {
+            return Err(format!("Model {model_id} is already being verified"));
         }
-
-        map.insert(model_id, operation);
-        drop(map);
-
-        Ok(OperationGuard {
+        drop(all);
+        Ok(VerifyingModel {
             model_id,
-            lock_map: Arc::clone(&self.locks),
+            all: self.clone(),
         })
     }
 }
 
-impl Default for ModelOperationLock {
-    fn default() -> Self {
-        Self::new()
+impl Drop for VerifyingModel {
+    fn drop(&mut self) {
+        let mut all = self.all.0.lock().unwrap_or_else(PoisonError::into_inner);
+        all.remove(&self.model_id);
     }
 }
 
@@ -307,33 +255,22 @@ pub struct ModelVerificationService {
     pub(super) model_files_repo: Arc<dyn ModelFilesRepositoryPort>,
     /// `HuggingFace` client for update checks.
     pub(super) hf_client: Arc<dyn HfClientPort>,
-    /// The download queue a repair fetches its files through.
-    pub(super) downloads: Arc<dyn DownloadManagerPort>,
-    /// What reads each file's header, which says what the file is, and the
-    /// heads of a repository's files, to know which projector a repair's
-    /// download fetches.
-    pub(super) gguf_parser: Arc<dyn GgufParserPort>,
-    /// Concurrency control.
-    pub(super) operation_lock: ModelOperationLock,
+    /// The models being verified now.
+    verifying: Verifying,
 }
 
 impl ModelVerificationService {
-    /// Create a new verification service, which reads what each of a
-    /// model's files is from its header with `gguf_parser`.
+    /// Create a new verification service.
     pub fn new(
         model_repo: Arc<dyn ModelRepository>,
         model_files_repo: Arc<dyn ModelFilesRepositoryPort>,
         hf_client: Arc<dyn HfClientPort>,
-        downloads: Arc<dyn DownloadManagerPort>,
-        gguf_parser: Arc<dyn GgufParserPort>,
     ) -> Self {
         Self {
             model_repo,
             model_files_repo,
             hf_client,
-            downloads,
-            gguf_parser,
-            operation_lock: ModelOperationLock::new(),
+            verifying: Verifying::default(),
         }
     }
 
@@ -359,11 +296,7 @@ impl ModelVerificationService {
         ),
         String,
     > {
-        // Acquire lock
-        let guard = self
-            .operation_lock
-            .try_acquire(model_id, OperationType::Verifying)
-            .await?;
+        let verifying = self.verifying.begin(model_id)?;
 
         // Get model and file metadata
         let model = self
@@ -378,8 +311,7 @@ impl ModelVerificationService {
             return Err("No model files found for verification".to_string());
         }
 
-        // The folder the download wrote the files in, where each row is read.
-        let folder = ModelFolder::of(&model.file_path, &model_files);
+        let paths = recorded_files(&model, &model_files);
         let kinds = VerifiedFileKind::of_rows(&model_files);
 
         let total_shards = model_files.len();
@@ -392,11 +324,12 @@ impl ModelVerificationService {
 
         // Spawn verification task
         let handle = tokio::spawn(async move {
-            // Hold the operation lock for the duration of the verification task
-            let _guard = guard;
+            // Held until the files are read.
+            let _verifying = verifying;
             let mut shard_reports = Vec::new();
 
-            for (index, (file, kind)) in model_files.iter().zip(kinds).enumerate() {
+            let files = model_files.iter().zip(&paths).zip(kinds);
+            for (index, ((file, path), kind)) in files.enumerate() {
                 let place = FilePlace {
                     index,
                     total: total_shards,
@@ -407,8 +340,7 @@ impl ModelVerificationService {
                     .send(place.progress(model_id, ShardProgress::Starting))
                     .await;
 
-                let resolved_path = folder.file(&file.file_path);
-                let health = Self::verify_shard(file, &resolved_path, model_id, place, &tx).await;
+                let health = Self::verify_shard(file, path, model_id, place, &tx).await;
 
                 shard_reports.push(ShardHealthReport {
                     index,
@@ -426,7 +358,12 @@ impl ModelVerificationService {
             Ok(VerificationReport {
                 model_id,
                 overall_health: OverallHealth::of(shard_reports.iter().map(|s| &s.health)),
-                damage: Damage::of(&shard_reports),
+                damage: damaged_line(
+                    shard_reports
+                        .iter()
+                        .filter(|shard| shard.health.is_damaged())
+                        .count(),
+                ),
                 shards: shard_reports,
                 verified_at: Utc::now(),
             })
@@ -438,7 +375,7 @@ impl ModelVerificationService {
     /// Verify a single shard by computing its SHA-256 and comparing it with
     /// the one its record holds.
     #[allow(clippy::cognitive_complexity)]
-    pub(super) async fn verify_shard(
+    async fn verify_shard(
         file: &ModelFile,
         resolved_path: &Path,
         model_id: i64,
@@ -548,40 +485,20 @@ impl ModelVerificationService {
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    async fn test_operation_lock_single_acquire() {
-        let lock = ModelOperationLock::new();
-        let guard = lock.try_acquire(1, OperationType::Verifying).await;
-        assert!(guard.is_ok());
-    }
+    /// A model is verified once at a time, beside any other, and again as
+    /// soon as the first is over.
+    #[test]
+    fn a_model_is_verified_once_at_a_time() {
+        let verifying = Verifying::default();
+        let first = verifying.begin(1).expect("nothing is verified");
 
-    #[tokio::test]
-    async fn test_operation_lock_double_acquire_fails() {
-        let lock = ModelOperationLock::new();
-        let _guard1 = lock.try_acquire(1, OperationType::Verifying).await.unwrap();
-        let guard2 = lock.try_acquire(1, OperationType::Downloading).await;
-        assert!(guard2.is_err());
-    }
+        assert_eq!(
+            verifying.begin(1).map(|_| ()),
+            Err("Model 1 is already being verified".to_owned())
+        );
+        assert!(verifying.begin(2).is_ok());
 
-    #[tokio::test]
-    async fn test_operation_lock_release_on_drop() {
-        let lock = ModelOperationLock::new();
-        {
-            let _guard = lock.try_acquire(1, OperationType::Verifying).await.unwrap();
-        }
-        // Give the drop task time to complete
-        tokio::time::sleep(tokio::time::Duration::from_millis(10)).await;
-
-        let guard2 = lock.try_acquire(1, OperationType::Downloading).await;
-        assert!(guard2.is_ok());
-    }
-
-    #[tokio::test]
-    async fn test_operation_lock_different_models() {
-        let lock = ModelOperationLock::new();
-        let guard1 = lock.try_acquire(1, OperationType::Verifying).await;
-        let guard2 = lock.try_acquire(2, OperationType::Verifying).await;
-        assert!(guard1.is_ok());
-        assert!(guard2.is_ok());
+        drop(first);
+        assert!(verifying.begin(1).is_ok());
     }
 }

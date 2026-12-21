@@ -98,8 +98,8 @@ impl ModelOps {
     /// the server.
     ///
     /// The one rule for what drops a model's row or replaces its file:
-    /// [`remove`](Self::remove), [`apply_upgrade`](Self::apply_upgrade) and
-    /// [`queue_upgrade`](Self::queue_upgrade) all ask here. Public for a
+    /// [`remove`](Self::remove) and [`queue_upgrade`](Self::queue_upgrade)
+    /// both ask here. Public for a
     /// surface that asks before it prompts, as `gglib model upgrade` does.
     pub async fn refuse_if_served(&self, model: &Model) -> Result<(), GuiError> {
         match self.get_server_status(model.id).await {

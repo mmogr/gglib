@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use chrono::Utc;
-use gglib_core::domain::{FileType, ModelFileRole, NewModel, NewModelFile};
+use gglib_core::domain::{FileType, ModelFileRole, ModelRecords, NewModel, NewModelFile};
 use tempfile::TempDir;
 
 use super::*;
@@ -71,7 +71,6 @@ fn record(library: &Library, id: i64, files: &[&str]) {
         .iter()
         .enumerate()
         .map(|(index, path)| NewModelFile {
-            model_id: id,
             file_index: i32::try_from(index).unwrap(),
             file_path: (*path).to_owned(),
             role: ModelFileRole::Weights,
@@ -79,7 +78,19 @@ fn record(library: &Library, id: i64, files: &[&str]) {
             sha256: "0".repeat(64),
         })
         .collect();
-    wait(library.model_files.record(id, &rows, &[])).expect("the rows are stored");
+    let stored = wait(library.composition.models.get_by_id(id)).expect("the model");
+    let records = ModelRecords {
+        files: rows,
+        ..ModelRecords::default()
+    };
+    let mut model = NewModel::new(stored.name, stored.file_path, None, Utc::now());
+    model.hf_repo_id = stored.hf_repo_id;
+    model.variant_label = stored.variant_label;
+    let written = library
+        .composition
+        .models
+        .store(&model, Some(id), Some(&records));
+    wait(written).expect("the rows are stored");
 }
 
 fn models_dir(root: &TempDir) -> PathBuf {
@@ -248,6 +259,28 @@ fn removing_a_model_keeps_a_file_another_model_names() {
         left.iter().map(|model| model.id).collect::<Vec<_>>(),
         [second]
     );
+}
+
+/// Another model uses the file under another name, which a hard link stands
+/// for: it stays. The copy an update set aside of a deleted file goes too.
+#[test]
+fn removing_a_model_keeps_a_file_another_model_has_by_another_name() {
+    let root = TempDir::new().unwrap();
+    let library = library_over(recorded_hub(), &root);
+    let folder = models_dir(&root).join("o_r");
+    let projector = file(&folder.join("mmproj-F16.gguf"), 512);
+    let same = folder.join("other-name.gguf");
+    std::fs::hard_link(&projector, &same).unwrap();
+    let q4 = file(&folder.join("X.Q4_K_M.gguf"), 1024);
+    let copy = file(&folder.join("X.Q4_K_M.gguf.replaced"), 1000);
+    let q8 = file(&folder.join("X.Q8_0.gguf"), 2048);
+    let first = store(&library, &q4, Some(&projector), &[]);
+    store(&library, &q8, Some(&same), &[]);
+
+    wait(Arc::clone(&library).remove(first)).unwrap();
+
+    assert!(!q4.exists() && !copy.exists());
+    assert!(projector.exists() && same.exists() && q8.exists());
 }
 
 #[test]

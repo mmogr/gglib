@@ -32,7 +32,6 @@ const IDENTIFIER_COMMANDS: &[&[&str]] = &[
     &["model", "update", MISSING, "--name", "x", "--yes"],
     &["model", "retag", MISSING],
     &["model", "verify", MISSING],
-    &["model", "repair", MISSING],
     &["model", "upgrade", MISSING],
     &["model", "capabilities", MISSING],
     &["model", "explain", MISSING],

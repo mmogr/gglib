@@ -5,8 +5,12 @@ use std::path::PathBuf;
 use gglib_core::ports::huggingface::fake_hub::commit_of;
 use gglib_core::ports::{ResolvedFile, STAND_IN_REPO};
 
+use gglib_core::download::CompletionKind;
+
 use super::*;
+use crate::executor::Seen;
 use crate::manager::shard_group_tracker::ShardGroupTracker;
+use crate::manager::swap::LandedFile;
 use crate::queue::ShardGroupId;
 
 fn dir() -> PathBuf {
@@ -15,8 +19,7 @@ fn dir() -> PathBuf {
 
 fn job(file: &str) -> CompletedJob {
     CompletedJob {
-        primary_path: dir().join(file),
-        all_paths: vec![dir().join(file)],
+        file: LandedFile::in_place(dir().join(file)),
         repo_id: "owner/zeta-GGUF".to_string(),
         variant_label: Some("Q8_0".to_owned()),
     }
@@ -48,7 +51,10 @@ fn complete(shards: &[&str], with_projector: bool) -> GroupComplete {
     let entries = group(shards, with_projector);
     let first = job(shards[0]);
     GroupComplete {
-        ordered_paths: entries.iter().map(|file| dir().join(&file.path)).collect(),
+        files: entries
+            .iter()
+            .map(|file| LandedFile::in_place(dir().join(&file.path)))
+            .collect(),
         metadata: GroupMetadata::of(&first, &resolution(entries, &[])),
     }
 }
@@ -100,7 +106,10 @@ fn a_group_without_a_projector_has_none() {
 fn the_tags_and_identity_are_carried_over() {
     let entries = group(&["zeta.Q8_0.gguf"], true);
     let download = GroupComplete {
-        ordered_paths: entries.iter().map(|file| dir().join(&file.path)).collect(),
+        files: entries
+            .iter()
+            .map(|file| LandedFile::in_place(dir().join(&file.path)))
+            .collect(),
         metadata: GroupMetadata::of(&job("zeta.Q8_0.gguf"), &resolution(entries, &["vision"])),
     }
     .into_completed_download();
@@ -139,12 +148,14 @@ fn a_companion_is_handed_over_apart_and_is_not_a_shard() {
         ),
     ];
     let complete = GroupComplete {
-        ordered_paths: vec![
+        files: [
             dir().join("zeta.Q8_0.gguf"),
             dir().join("mmproj-F16.gguf"),
             vae.clone(),
             t5.clone(),
-        ],
+        ]
+        .map(LandedFile::in_place)
+        .to_vec(),
         metadata: GroupMetadata::of(&job("zeta.Q8_0.gguf"), &resolution(entries, &[])),
     };
 
@@ -254,7 +265,7 @@ fn the_tracker_completes_a_group_whose_projector_finished_first() {
     let after_projector = tracker.on_shard_done(
         &group_id,
         1,
-        projector_job.primary_path,
+        projector_job.file,
         metadata.expected_files(),
         &metadata,
     );
@@ -266,7 +277,7 @@ fn the_tracker_completes_a_group_whose_projector_finished_first() {
         .on_shard_done(
             &group_id,
             0,
-            weights_job.primary_path,
+            weights_job.file,
             metadata.expected_files(),
             &metadata,
         )
@@ -362,4 +373,108 @@ fn the_message_reports_refused_weights_after_what_it_says_of_the_projector() {
         )),
         "{unlinked}"
     );
+}
+
+// ── An update's message ──────────────────────────────────────────────────
+
+/// An update is announced by what it did with its files, the counts that are
+/// not zero, and one that fetched nothing is counted as already present.
+#[test]
+fn an_update_says_what_it_did_with_its_files() {
+    let cases = [
+        ((2, 0, 0), "2 files downloaded"),
+        ((1, 2, 1), "1 file downloaded, 2 already matched, 1 removed"),
+        (
+            (0, 3, 0),
+            "Nothing to download: every file is as it should be",
+        ),
+        (
+            (0, 3, 2),
+            "Nothing to download: every file is as it should be; 2 old files removed",
+        ),
+    ];
+    for ((fetched, matched, removed), said) in cases {
+        let counts = UpdateCounts {
+            fetched,
+            matched,
+            removed,
+            ..UpdateCounts::default()
+        };
+        assert_eq!(update_line(&counts), said);
+    }
+}
+
+/// What an update could not do is said after its counts: a projector it did
+/// not link, and an old file it could not delete, by name.
+#[test]
+fn an_update_says_what_it_could_not_do() {
+    let download = complete(&["zeta.Q8_0.gguf"], true).into_completed_download();
+    let new = gglib_core::NewModel::new(
+        "zeta".to_owned(),
+        download.primary_path.clone(),
+        None,
+        chrono::Utc::now(),
+    );
+    let registered = RegisteredDownload {
+        model: Model::stored(1, &new),
+        metadata_refusal: None,
+        projector_refusal: Some("the model keeps its link to /mine.gguf".to_owned()),
+        component_refusals: Vec::new(),
+    };
+    let counts = |fetched| UpdateCounts {
+        fetched,
+        not_removed: vec!["/models/old.gguf could not be deleted: denied".to_owned()],
+        ..UpdateCounts::default()
+    };
+
+    let some = updated(&download, &registered, &counts(1));
+    let none = updated(&download, &registered, &counts(0));
+
+    let DownloadOutcome::Completed {
+        message: Some(message),
+    } = some.outcome
+    else {
+        panic!("completed: {some:?}");
+    };
+    assert_eq!(
+        message,
+        "1 file downloaded. Its projector mmproj-F16.gguf was not linked: the model keeps its \
+         link to /mine.gguf. /models/old.gguf could not be deleted: denied"
+    );
+    assert_eq!(some.kind, CompletionKind::Downloaded);
+    assert_eq!(none.kind, CompletionKind::AlreadyPresent);
+}
+
+/// A component kept for being as it was recorded is recorded as it was, not
+/// as the Hub lists it.
+#[test]
+fn a_component_kept_as_recorded_keeps_its_record() {
+    let recorded = gglib_core::ports::RecordedBytes {
+        size: 7,
+        sha256: "7".repeat(64),
+    };
+    let vae = ResolvedFile {
+        recorded: Some(recorded.clone()),
+        ..ResolvedFile::stand_in_companion(ComponentRole::Vae, "o/vae", "ae.safetensors", 10)
+    };
+    let entries = vec![ResolvedFile::stand_in("zeta.Q8_0.gguf", 1_000), vae];
+    let landed = |vae: Landed| GroupComplete {
+        files: vec![
+            LandedFile::in_place("zeta.Q8_0.gguf"),
+            LandedFile {
+                path: PathBuf::from("ae.safetensors"),
+                landed: vae,
+            },
+        ],
+        metadata: GroupMetadata::of(&job("zeta.Q8_0.gguf"), &resolution(entries.clone(), &[])),
+    };
+
+    let seen = Seen::at(&dir());
+    let kept = landed(Landed::AsRecorded(seen)).into_completed_download();
+    let fetched = landed(Landed::Adopted(seen)).into_completed_download();
+
+    let sha256 = |download: &CompletedDownload| download.hf_file_entries[1].sha256.clone();
+    assert_eq!(sha256(&kept), recorded.sha256);
+    assert_eq!(kept.hf_file_entries[1].size, 7);
+    assert_eq!(sha256(&fetched), entries[1].sha256);
 }

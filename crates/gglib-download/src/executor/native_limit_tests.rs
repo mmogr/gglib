@@ -12,7 +12,7 @@ use gglib_core::hub_limit::{HubBucket, HubGate, HubLimit, waiting_sentence};
 use tokio_util::sync::CancellationToken;
 
 use super::super::native::tests::{Fixture, Reply, TestServer, body_of, request, sha256_of};
-use super::super::native::{NativeError, build_client, download_gated};
+use super::super::native::{NativeError, build_client, download_into_place};
 
 /// Every note shown on the row, in order, each with the count of requests
 /// the server had had when it was shown.
@@ -64,7 +64,7 @@ async fn a_refused_download_waits_and_completes() {
         ..request(&url, &fx.dest, Some(body.len() as u64), None).of(&body)
     };
 
-    download_gated(&build_client(), &req, &HubGate::new())
+    download_into_place(&build_client(), &req, &HubGate::new())
         .await
         .expect("the download completes once the limit lifts");
 
@@ -101,7 +101,7 @@ async fn a_cancel_ends_the_wait() {
     // A ten-minute wait, so ending well inside a minute is the cancel's.
     let ended = tokio::time::timeout(
         Duration::from_mins(1),
-        download_gated(&build_client(), &req, &HubGate::new()),
+        download_into_place(&build_client(), &req, &HubGate::new()),
     )
     .await
     .expect("the cancel ends the wait");
@@ -123,7 +123,7 @@ async fn a_download_refused_five_times_in_a_row_gives_up() {
     let url = server.resolve_url();
     let req = request(&url, &fx.dest, None, None);
 
-    let ended = download_gated(&build_client(), &req, &HubGate::new()).await;
+    let ended = download_into_place(&build_client(), &req, &HubGate::new()).await;
 
     let Err(e @ NativeError::KeptLimited) = ended else {
         panic!("expected the give-up, got {ended:?}");
@@ -161,7 +161,7 @@ async fn a_closed_allowance_is_not_asked_while_it_is_closed() {
         ..request(&url, &fx.dest, None, None)
     };
 
-    let ended = download_gated(&build_client(), &req, &gate).await;
+    let ended = download_into_place(&build_client(), &req, &gate).await;
 
     assert!(
         matches!(ended, Err(NativeError::Cancelled)),
@@ -200,7 +200,7 @@ async fn a_refusal_on_a_redirect_is_filed_under_the_allowance_asked() {
         ..request(&url, &fx.dest, None, None).of(b"any")
     };
 
-    let ended = download_gated(&build_client(), &req, &gate).await;
+    let ended = download_into_place(&build_client(), &req, &gate).await;
 
     assert!(
         matches!(ended, Err(NativeError::Cancelled)),
@@ -233,7 +233,7 @@ async fn a_refusal_after_bytes_carries_on_from_them_and_counts_again() {
     let url = server.resolve_url();
     let req = request(&url, &fx.dest, Some(body.len() as u64), None).of(&body);
 
-    download_gated(&build_client(), &req, &HubGate::new())
+    download_into_place(&build_client(), &req, &HubGate::new())
         .await
         .expect("the download completes");
 
@@ -265,7 +265,7 @@ async fn a_refusal_closes_the_shared_gate() {
         ..request(&url, &fx.dest, None, None)
     };
 
-    let ended = download_gated(&build_client(), &req, &gate).await;
+    let ended = download_into_place(&build_client(), &req, &gate).await;
 
     assert!(
         matches!(ended, Err(NativeError::Cancelled)),

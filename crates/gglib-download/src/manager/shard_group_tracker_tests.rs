@@ -22,7 +22,7 @@ fn test_out_of_order_completion() {
     let result1 = tracker.on_shard_done(
         &group_id,
         2,
-        PathBuf::from("/path/shard-2.gguf"),
+        LandedFile::in_place("/path/shard-2.gguf"),
         3,
         &metadata,
     );
@@ -31,7 +31,7 @@ fn test_out_of_order_completion() {
     let result2 = tracker.on_shard_done(
         &group_id,
         0,
-        PathBuf::from("/path/shard-0.gguf"),
+        LandedFile::in_place("/path/shard-0.gguf"),
         3,
         &metadata,
     );
@@ -40,25 +40,25 @@ fn test_out_of_order_completion() {
     let result3 = tracker.on_shard_done(
         &group_id,
         1,
-        PathBuf::from("/path/shard-1.gguf"),
+        LandedFile::in_place("/path/shard-1.gguf"),
         3,
         &metadata,
     );
     assert!(result3.is_some(), "Should complete after shard 1");
 
     let complete = result3.unwrap();
-    assert_eq!(complete.ordered_paths.len(), 3);
+    assert_eq!(complete.files.len(), 3);
     assert_eq!(
-        complete.ordered_paths[0],
-        PathBuf::from("/path/shard-0.gguf")
+        complete.files[0],
+        LandedFile::in_place("/path/shard-0.gguf")
     );
     assert_eq!(
-        complete.ordered_paths[1],
-        PathBuf::from("/path/shard-1.gguf")
+        complete.files[1],
+        LandedFile::in_place("/path/shard-1.gguf")
     );
     assert_eq!(
-        complete.ordered_paths[2],
-        PathBuf::from("/path/shard-2.gguf")
+        complete.files[2],
+        LandedFile::in_place("/path/shard-2.gguf")
     );
 }
 
@@ -72,14 +72,14 @@ fn test_idempotent_shard_recording() {
     tracker.on_shard_done(
         &group_id,
         0,
-        PathBuf::from("/path/shard-0.gguf"),
+        LandedFile::in_place("/path/shard-0.gguf"),
         2,
         &metadata,
     );
     tracker.on_shard_done(
         &group_id,
         0,
-        PathBuf::from("/path/shard-0-duplicate.gguf"),
+        LandedFile::in_place("/path/shard-0-duplicate.gguf"),
         2,
         &metadata,
     );
@@ -88,18 +88,18 @@ fn test_idempotent_shard_recording() {
     let result = tracker.on_shard_done(
         &group_id,
         1,
-        PathBuf::from("/path/shard-1.gguf"),
+        LandedFile::in_place("/path/shard-1.gguf"),
         2,
         &metadata,
     );
 
     assert!(result.is_some());
     let complete = result.unwrap();
-    assert_eq!(complete.ordered_paths.len(), 2);
+    assert_eq!(complete.files.len(), 2);
     // First recording of shard 0 should be kept
     assert_eq!(
-        complete.ordered_paths[0],
-        PathBuf::from("/path/shard-0.gguf")
+        complete.files[0],
+        LandedFile::in_place("/path/shard-0.gguf")
     );
 }
 
@@ -113,7 +113,7 @@ fn test_close_cleanup() {
     tracker.on_shard_done(
         &group_id,
         0,
-        PathBuf::from("/path/shard-0.gguf"),
+        LandedFile::in_place("/path/shard-0.gguf"),
         3,
         &metadata,
     );
@@ -137,7 +137,7 @@ fn test_invariant_completion_removes_group() {
     let metadata = test_metadata();
 
     // Start tracking a 2-shard group
-    tracker.on_shard_done(&group_id, 0, PathBuf::from("/s0"), 2, &metadata);
+    tracker.on_shard_done(&group_id, 0, LandedFile::in_place("/s0"), 2, &metadata);
     assert!(
         tracker.has_open_groups(),
         "Group should be open after first shard"
@@ -145,7 +145,7 @@ fn test_invariant_completion_removes_group() {
     assert_eq!(tracker.active_count(), 1);
 
     // Complete the group
-    let result = tracker.on_shard_done(&group_id, 1, PathBuf::from("/s1"), 2, &metadata);
+    let result = tracker.on_shard_done(&group_id, 1, LandedFile::in_place("/s1"), 2, &metadata);
     assert!(result.is_some(), "Should return GroupComplete");
 
     // INVARIANT: completion must remove the group
@@ -163,7 +163,7 @@ fn test_invariant_failure_removes_group() {
     let metadata = test_metadata();
 
     // Start tracking a group
-    tracker.on_shard_done(&group_id, 0, PathBuf::from("/s0"), 3, &metadata);
+    tracker.on_shard_done(&group_id, 0, LandedFile::in_place("/s0"), 3, &metadata);
     assert!(tracker.has_open_groups(), "Group should be open");
     assert_eq!(tracker.active_count(), 1);
 
@@ -186,12 +186,12 @@ fn test_invariant_multiple_groups_drain_correctly() {
     let metadata = test_metadata();
 
     // Start two groups
-    tracker.on_shard_done(&group_a, 0, PathBuf::from("/a0"), 2, &metadata);
-    tracker.on_shard_done(&group_b, 0, PathBuf::from("/b0"), 2, &metadata);
+    tracker.on_shard_done(&group_a, 0, LandedFile::in_place("/a0"), 2, &metadata);
+    tracker.on_shard_done(&group_b, 0, LandedFile::in_place("/b0"), 2, &metadata);
     assert_eq!(tracker.active_count(), 2);
 
     // Complete group A
-    tracker.on_shard_done(&group_a, 1, PathBuf::from("/a1"), 2, &metadata);
+    tracker.on_shard_done(&group_a, 1, LandedFile::in_place("/a1"), 2, &metadata);
     assert_eq!(tracker.active_count(), 1, "Group A should be removed");
     assert!(tracker.has_open_groups(), "Group B still in progress");
 
@@ -221,11 +221,11 @@ fn a_group_is_open_from_its_first_file_to_its_last() {
     let metadata = test_metadata();
     assert!(!tracker.is_open(&group));
 
-    tracker.on_shard_done(&group, 0, PathBuf::from("/a0"), 2, &metadata);
+    tracker.on_shard_done(&group, 0, LandedFile::in_place("/a0"), 2, &metadata);
     assert!(tracker.is_open(&group));
     assert!(!tracker.is_open(&other));
 
-    tracker.on_shard_done(&group, 1, PathBuf::from("/a1"), 2, &metadata);
+    tracker.on_shard_done(&group, 1, LandedFile::in_place("/a1"), 2, &metadata);
     assert!(!tracker.is_open(&group));
 }
 
@@ -237,10 +237,10 @@ fn a_late_file_does_not_reopen_a_closed_group() {
     let group = ShardGroupId::new("group-a");
     let other = ShardGroupId::new("group-b");
     let metadata = test_metadata();
-    tracker.on_shard_done(&group, 0, PathBuf::from("/a0"), 2, &metadata);
+    tracker.on_shard_done(&group, 0, LandedFile::in_place("/a0"), 2, &metadata);
 
     tracker.close(&group);
-    let late = tracker.on_shard_done(&group, 1, PathBuf::from("/a1"), 2, &metadata);
+    let late = tracker.on_shard_done(&group, 1, LandedFile::in_place("/a1"), 2, &metadata);
 
     assert!(late.is_none());
     assert!(!tracker.is_open(&group));
@@ -248,7 +248,7 @@ fn a_late_file_does_not_reopen_a_closed_group() {
 
     // A group closed before any file of it landed is closed all the same.
     tracker.close(&other);
-    tracker.on_shard_done(&other, 0, PathBuf::from("/b0"), 2, &metadata);
+    tracker.on_shard_done(&other, 0, LandedFile::in_place("/b0"), 2, &metadata);
     assert!(!tracker.has_open_groups());
 }
 
@@ -265,8 +265,14 @@ fn the_closed_groups_remembered_are_bounded() {
     }
 
     assert_eq!(tracker.closed.len(), CLOSED_LIMIT);
-    tracker.on_shard_done(&group(CLOSED_LIMIT), 0, PathBuf::from("/s"), 2, &metadata);
+    tracker.on_shard_done(
+        &group(CLOSED_LIMIT),
+        0,
+        LandedFile::in_place("/s"),
+        2,
+        &metadata,
+    );
     assert!(!tracker.has_open_groups(), "the latest is remembered");
-    tracker.on_shard_done(&group(0), 0, PathBuf::from("/s"), 2, &metadata);
+    tracker.on_shard_done(&group(0), 0, LandedFile::in_place("/s"), 2, &metadata);
     assert!(tracker.is_open(&group(0)), "the oldest has made way");
 }

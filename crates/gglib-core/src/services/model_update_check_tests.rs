@@ -225,11 +225,11 @@ fn changes_are_listed_changed_then_added_then_gone_each_by_path() {
 }
 
 /// A label the repository does not have is the Hub's not-found, and its
-/// sentence names the label and says to download the model again.
+/// sentence names the label and says nothing on disk changed.
 #[test]
 fn a_label_the_repository_no_longer_has_is_refused_by_name() {
     let records = [weights(0, WEIGHTS, "w")];
-    let now = snapshot("c", vec![hub_file("zeta.Q4_K_M.gguf", 1, "w")]);
+    let now = snapshot("c", vec![hub_file("other.Q4_K_M.gguf", 1, "w")]);
 
     let refused = update_check(1, &records, &now, "Q8_0").unwrap_err();
 
@@ -244,8 +244,45 @@ fn a_label_the_repository_no_longer_has_is_refused_by_name() {
     assert_eq!(
         refused.to_string(),
         "No variant of owner/zeta-GGUF is labelled 'Q8_0' any more, so this model's files \
-         cannot be found there; download the model again to check or update it"
+         cannot be found there. The files on disk are as they were"
     );
+}
+
+/// The uploader added a second size, which cut the label the two share: the
+/// model's file is still there, so it reads up to date.
+#[test]
+fn a_model_whose_label_changed_under_it_reads_up_to_date() {
+    let records = [weights(0, WEIGHTS, "w")];
+    let now = snapshot(
+        "c",
+        vec![
+            hub_file(WEIGHTS, 1, "w"),
+            hub_file("zeta.Q4_K_M.gguf", 1, "o"),
+        ],
+    );
+
+    let check = update_check(1, &records, &now, "zeta.Q8_0").unwrap();
+
+    assert!(check.up_to_date, "{check:?}");
+    assert_eq!(now.variants()[1].label, "Q8_0", "the label did change");
+}
+
+/// The same weights split into other parts are the model's still: its file
+/// reads gone and the parts added.
+#[test]
+fn a_model_split_into_parts_reads_them_added_and_its_file_gone() {
+    let records = [weights(0, WEIGHTS, "w")];
+    let now = snapshot(
+        "c",
+        vec![
+            hub_file("zeta.Q8_0-00001-of-00002.gguf", 1, "a"),
+            hub_file("zeta.Q8_0-00002-of-00002.gguf", 1, "b"),
+        ],
+    );
+
+    let check = update_check(1, &records, &now, "gone").unwrap();
+
+    assert_eq!(check.line, "2 files added, 1 gone");
 }
 
 /// A stored label is compared with the repository's labels as it is, case

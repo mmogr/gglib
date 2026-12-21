@@ -8,8 +8,11 @@ mod chat_export;
 mod chat_history;
 mod component_choices;
 mod drawing;
+#[cfg(any(test, feature = "test-utils"))]
+pub mod memory_library_fixture;
 mod model_components;
 mod model_files_on_disk;
+mod model_files_removal;
 mod model_header_facts;
 mod model_import;
 mod model_links;
@@ -37,7 +40,10 @@ pub use catalog::{
 pub use chat_history::{ChangeError, ChatHistoryService};
 pub use component_choices::component_choices;
 pub use drawing::{drawing_availability, drawing_refusal, image_model_answer, resolve_image_model};
-pub use model_files_on_disk::{FileOnDisk, files_on_disk, uses_file};
+pub use model_files_on_disk::{FileOnDisk, files_on_disk, same_file, uses_file};
+pub use model_files_removal::{
+    InUse, delete_file, left_behind, remove_empty_folders, remove_if_there, set_aside_copy,
+};
 pub use model_header_facts::{HeaderFacts, header_facts};
 pub use model_import::{
     HfOrigin, MAX_GENERATION_CONFIG_LOOKUPS, ModelOrigin, build_new_model, fetch_published_sampling,
@@ -49,11 +55,10 @@ pub use model_update_check::{
     FileChange, FileChangeKind, UpdateCheck, UpdateCheckError, update_check, update_line,
 };
 pub use model_verification::{
-    Damage, ModelVerificationService, OverallHealth, ShardHealth, ShardHealthReport, ShardProgress,
+    ModelVerificationService, OverallHealth, ShardHealth, ShardHealthReport, ShardProgress,
     VerificationProgress, VerificationReport, VerifiedFileKind,
 };
 pub use model_verification_health::damaged_line;
-pub use model_verification_remote::{RepairStarted, missing_after_repair};
 pub use projector_choices::projector_choices;
 pub use secrets::SecretsService;
 pub use settings_cache::{DEFAULT_TTL as SETTINGS_CACHE_TTL, SettingsCache};

@@ -1,33 +1,29 @@
-//! Update model handler.
+//! `gglib model upgrade`.
 //!
-//! Brings a locally downloaded model's files up to date with its
-//! repository. The check is [`ModelOps::check_update`], shared with
-//! `check-updates` and the daemon; the download and the row rewrite live in
-//! [`ModelOps::apply_upgrade`], which only this CLI calls (the daemon
-//! queues its upgrade on the download manager instead). What stays here is
-//! what only a terminal has: the files that differ, the prompt, the printed
-//! result, and the download board the upgrade's row is drawn on.
-//!
-//! A model that is being served is refused before any of that, by the rule
-//! `apply_upgrade` refuses it by ([`ModelOps::refuse_if_served`]).
+//! Brings a model's files to what its repository holds now. What differs on
+//! the Hub is the check `check-updates` prints ([`ModelOps::check_update`]);
+//! the download is the daemon's, which compares the files on disk too, and is
+//! watched here to its end as any queued one is. What stays here is what only
+//! a terminal has: the files that differ, the prompt, and the watching.
 //!
 //! [`ModelOps::check_update`]: gglib_app_services::ModelOps::check_update
-//! [`ModelOps::apply_upgrade`]: gglib_app_services::ModelOps::apply_upgrade
-//! [`ModelOps::refuse_if_served`]: gglib_app_services::ModelOps::refuse_if_served
+
+use std::sync::Arc;
 
 use anyhow::Result;
-use gglib_core::services::update_line;
 
 use crate::bootstrap::CliContext;
+use crate::daemon_client;
 use crate::handlers::model::resolver;
+use crate::presentation::status_line::hub_wait_notice;
 use crate::utils::input::{self, Unasked};
 
-use super::board::SoloBoard;
+use super::remote;
 
-/// Execute the update-model command.
+/// Execute the upgrade command.
 ///
-/// Brings a model's files up to date with its repository. `yes` skips
-/// the confirmation prompt; everything else is identical to the GUI path.
+/// `yes` skips the confirmation asked when files differ. Ctrl-C while the
+/// download is watched detaches, and the daemon keeps downloading.
 pub(crate) async fn execute(ctx: &CliContext, identifier: &str, yes: bool) -> Result<()> {
     let model = resolver::resolve_model_identifier(ctx, identifier).await?;
 
@@ -38,7 +34,7 @@ pub(crate) async fn execute(ctx: &CliContext, identifier: &str, yes: bool) -> Re
     // refused, and nobody is asked to confirm one.
     ops.refuse_if_served(&model).await?;
 
-    println!("Updating model {} (ID: {})...", model.name, model.id);
+    println!("Upgrading model {} (ID: {})...", model.name, model.id);
     if let Some(repo) = model.hf_repo_id.as_deref() {
         println!("  Repository: {repo}");
     }
@@ -47,44 +43,39 @@ pub(crate) async fn execute(ctx: &CliContext, identifier: &str, yes: bool) -> Re
     }
 
     let check = ops.check_update(model.id).await?;
-    if check.up_to_date {
-        println!("✓ {}", check.line);
-        return Ok(());
-    }
     println!("  {}", check.line);
-    for line in super::check_updates::file_lines(&check) {
-        println!("{line}");
-    }
-
-    // Confirmation prompt unless --yes answered already: the files that
-    // differ are downloaded again and replace the ones on disk.
-    if !yes {
-        println!();
-        println!("This will:");
-        println!("  • Download the files that differ again");
-        println!("  • Replace each file once its new copy is in, and update the database row");
-        println!();
-        let refused = input::nobody_to_ask("the model was not upgraded", "--yes to upgrade it");
-        if !input::yes_no("Proceed?", false, Unasked::Refuse(refused))? {
+    if check.up_to_date {
+        println!("Checking the files on disk against Hugging Face.");
+    } else {
+        for line in super::check_updates::file_lines(&check) {
+            println!("{line}");
+        }
+        if !yes && !confirmed()? {
             println!("Upgrade cancelled.");
             return Ok(());
         }
     }
 
-    // The upgrade is not on the download queue, so it hands over its own
-    // row, and the board draws it as it draws a queued download's, until
-    // the upgrade is over.
-    let board = SoloBoard::new(std::sync::Arc::clone(&ctx.console));
-    let outcome = board
-        .during(|rows| ops.apply_upgrade(model.id, Some(rows)))
-        .await?;
-
-    if outcome.updated {
-        println!("✓ Model updated successfully");
-    } else {
-        // The files matched the Hub by the time the upgrade checked again.
-        println!("✓ {}", update_line(0, 0, 0));
-    }
-
-    Ok(())
+    let handle = daemon_client::ensure_daemon().await?;
+    // The daemon answers an upgrade the Hub's rate limit refused at once;
+    // this command waits it out on its status line and asks again.
+    let waiting = hub_wait_notice(Arc::clone(&ctx.console));
+    let queue = handle.queue_upgrade(model.id, &waiting);
+    remote::monitor(&handle, Arc::clone(&ctx.console), queue).await
 }
+
+/// Say what an upgrade of files that differ does, and ask whether to go on.
+fn confirmed() -> Result<bool> {
+    println!();
+    println!("This will:");
+    println!("  • Download the files that differ, are missing or are damaged");
+    println!("  • Replace the old files only once every new one is in and checked");
+    println!("  • Delete the model's old files that no model uses any more");
+    println!();
+    let refused = input::nobody_to_ask("the model was not upgraded", "--yes to upgrade it");
+    input::yes_no("Proceed?", false, Unasked::Refuse(refused))
+}
+
+#[cfg(test)]
+#[path = "update_model_tests.rs"]
+mod tests;

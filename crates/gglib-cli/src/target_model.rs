@@ -38,7 +38,6 @@ pub(super) const fn model_action(command: &ModelCommand) -> (&'static str, Model
         | ModelCommand::Update { .. }
         | ModelCommand::Retag { .. }
         | ModelCommand::Verify { .. }
-        | ModelCommand::Repair { .. }
         | ModelCommand::Download { .. }
         | ModelCommand::CheckUpdates { .. }
         | ModelCommand::Upgrade { .. }

@@ -253,9 +253,8 @@ pub fn build_new_model(
             model.tags = gguf_tags;
         }
         ModelOrigin::HuggingFace(hf) => {
-            // The label the download asked for names the Hub's files, which an
-            // update check, an upgrade and a repair look up again:
-            // `UD-Q4_K_XL` states `Q4_K_M` in its header.
+            // What the repository calls the variant, which its header does not
+            // say: `UD-Q4_K_XL` states `Q4_K_M` in it.
             model.variant_label.clone_from(&hf.variant_label);
             model.hf_repo_id = Some(hf.repo_id.to_string());
             model.tags = merge_tags(gguf_tags, hf.hf_tags);
