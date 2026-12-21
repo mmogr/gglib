@@ -12,7 +12,7 @@ use gglib_core::ports::{CompletedDownload, ModelRegistrarPort, RegisteredDownloa
 
 use super::test_support::{End, run_next};
 use super::*;
-use crate::test_hub::RepoHub;
+use crate::test_hub::repo_hub;
 
 const REPO: &str = "owner/zeta-GGUF";
 
@@ -91,7 +91,7 @@ async fn queued(files: &[(&str, u64)], refusal: Option<&str>) -> Fixture {
     let announced = Arc::new(Announced::default());
     let manager = DownloadManagerImpl::new(
         registrar.clone(),
-        Arc::new(RepoHub::new(files)),
+        Arc::new(repo_hub(REPO, files)),
         announced.clone(),
         DownloadManagerConfig::default(),
         Arc::new(crate::test_hub::ImageHeadParser),

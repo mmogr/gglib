@@ -25,7 +25,7 @@ use crate::errors::GglibError;
 
 /// Queue quantization `quantization` of `repo`, and watch it.
 ///
-/// The Hub is asked for the quantization's files first, so a repository or
+/// The repository's snapshot is asked for first, so a repository or
 /// quantization that does not exist, or that wants a token, is refused with
 /// the Hub's own error before anything is queued. A download already
 /// waiting or running is watched rather than queued twice.
@@ -37,8 +37,9 @@ pub(crate) async fn start(
     quantization: String,
 ) -> Result<DownloadWatch, GglibError> {
     if hub
-        .get_quantization_files(&repo, &quantization)
+        .snapshot(&repo)
         .await?
+        .variant_files(&quantization)?
         .is_empty()
     {
         return Err(GglibError::NotFound);

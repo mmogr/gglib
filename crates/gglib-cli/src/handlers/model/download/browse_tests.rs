@@ -6,8 +6,11 @@ use clap::ValueEnum as _;
 use gglib_core::ports::{HfModelKind, HfSortField};
 
 use super::super::super::test_library::run;
-use super::super::test_hub::{Hub, RULE, context, text};
+use super::super::test_hub::{
+    RULE, context, described, kinds, numbered, recorded, searches_of, text,
+};
 use super::*;
+use gglib_core::ports::huggingface::fake_hub::FakeHub;
 
 const TIPS: [&str; 2] = [
     "💡 To download a model: gglib model download <model_id>",
@@ -19,7 +22,7 @@ const TIPS: [&str; 2] = [
 /// the shared function.
 #[tokio::test]
 async fn a_browse_prints_what_it_printed_for_the_recorded_page() {
-    let hub = Hub::recorded();
+    let hub = recorded();
 
     let printed = found_text(
         &hub,
@@ -49,14 +52,14 @@ async fn a_browse_prints_what_it_printed_for_the_recorded_page() {
         ])
     );
     let asked = (None, 20, HfSortField::Downloads, true);
-    assert_eq!(hub.asked(), [asked]);
+    assert_eq!(searches_of(&hub), [asked]);
 }
 
 /// The recent models of a size are the newest of a search for that size. A
 /// description is cut to 100 characters.
 #[tokio::test]
 async fn a_browse_of_a_size_searches_for_it_and_cuts_descriptions_to_100() {
-    let hub = Hub::described();
+    let hub = described();
 
     let printed = found_text(
         &hub,
@@ -94,14 +97,14 @@ async fn a_browse_of_a_size_searches_for_it_and_cuts_descriptions_to_100() {
         ])
     );
     let asked = (Some("7B".to_string()), 5, HfSortField::Created, true);
-    assert_eq!(hub.asked(), [asked]);
+    assert_eq!(searches_of(&hub), [asked]);
 }
 
 /// A hit's number fills two columns.
 #[tokio::test]
 async fn a_tenth_hit_is_numbered_in_the_columns_of_the_first() {
     let printed = found_text(
-        &Hub::numbered(10),
+        &numbered(10),
         CliBrowseCategory::Popular,
         20,
         None,
@@ -118,7 +121,7 @@ async fn a_tenth_hit_is_numbered_in_the_columns_of_the_first() {
 #[tokio::test]
 async fn a_browse_that_finds_nothing_says_so() {
     let printed = found_text(
-        &Hub::default(),
+        &FakeHub::default(),
         CliBrowseCategory::Recent,
         20,
         None,
@@ -146,7 +149,7 @@ async fn every_category_is_asked_of_the_hub_as_its_own_order() {
     assert_eq!(printed_as, offered, "a category is printed as it is typed");
 
     let dir = tempfile::tempdir().unwrap();
-    let hub = Arc::new(Hub::recorded());
+    let hub = Arc::new(recorded());
     let ctx = context(dir.path(), &hub).await;
 
     for argv in [
@@ -158,7 +161,7 @@ async fn every_category_is_asked_of_the_hub_as_its_own_order() {
     }
 
     assert_eq!(
-        hub.asked(),
+        searches_of(&hub),
         [
             (None, 20, HfSortField::Downloads, true),
             (None, 20, HfSortField::Created, true),
@@ -173,7 +176,7 @@ async fn every_category_is_asked_of_the_hub_as_its_own_order() {
 #[tokio::test]
 async fn a_category_browse_does_not_offer_is_refused_before_the_hub_is_asked() {
     let dir = tempfile::tempdir().unwrap();
-    let hub = Arc::new(Hub::recorded());
+    let hub = Arc::new(recorded());
     let ctx = context(dir.path(), &hub).await;
 
     for category in ["trending", "nonsense"] {
@@ -191,7 +194,7 @@ async fn a_category_browse_does_not_offer_is_refused_before_the_hub_is_asked() {
             "{said}"
         );
     }
-    assert_eq!(hub.asked(), []);
+    assert_eq!(searches_of(&hub), []);
 }
 
 /// `--images` browses image models, says so in its heading, and asks the
@@ -199,7 +202,7 @@ async fn a_category_browse_does_not_offer_is_refused_before_the_hub_is_asked() {
 #[tokio::test]
 async fn images_browses_image_models() {
     let dir = tempfile::tempdir().unwrap();
-    let hub = Arc::new(Hub::recorded());
+    let hub = Arc::new(recorded());
     let ctx = context(dir.path(), &hub).await;
 
     run(&ctx, &["gglib", "model", "browse", "recent", "--images"])
@@ -209,7 +212,7 @@ async fn images_browses_image_models() {
         .await
         .expect("a browse");
 
-    assert_eq!(hub.kinds(), [HfModelKind::Image, HfModelKind::Chat]);
+    assert_eq!(kinds(&hub), [HfModelKind::Image, HfModelKind::Chat]);
 
     let printed = found_text(
         hub.as_ref(),
@@ -224,7 +227,7 @@ async fn images_browses_image_models() {
         printed.starts_with("\n🏆 POPULAR GGUF Image Models:\n"),
         "{printed}"
     );
-    let empty = Hub::default();
+    let empty = FakeHub::default();
     let none = found_text(
         &empty,
         CliBrowseCategory::Recent,

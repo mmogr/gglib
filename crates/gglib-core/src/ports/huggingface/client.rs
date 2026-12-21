@@ -1,7 +1,8 @@
 //! `HuggingFace` client port trait.
 
 use super::error::HfPortResult;
-use super::types::{HfFileInfo, HfQuantInfo, HfRepoInfo, HfSearchOptions, HfSearchResult};
+use super::snapshot::RepoSnapshot;
+use super::types::{HfSearchOptions, HfSearchResult};
 use async_trait::async_trait;
 
 /// How much of a weights file's head is read to learn what it is before it
@@ -14,14 +15,24 @@ use async_trait::async_trait;
 /// as an image model's.
 pub const SNIFF_HEAD_BYTES: u64 = 1 << 20;
 
-/// The address `huggingface.co` serves the bytes of the file at `path` in
-/// repository `model_id` from, at `revision` (a branch, tag or commit).
+/// The root of the Hub's own site, under which it serves every file.
+pub const HUB_ROOT: &str = "https://huggingface.co";
+
+/// The address the Hub at `root` ([`HUB_ROOT`] for Hugging Face's own)
+/// serves the bytes of the file at `path` in repository `model_id` from, at
+/// `revision` (a branch, tag or commit).
 ///
 /// The resolve endpoint: it answers with a redirect to the CDN for an LFS
 /// object, and the CDN honours `Range` requests.
+///
+/// A `#` or `?` in a file's name is written escaped, so the address still
+/// names the whole file where it would otherwise end at a fragment or a
+/// query.
 #[must_use]
-pub fn hub_file_url(model_id: &str, path: &str, revision: &str) -> String {
-    format!("https://huggingface.co/{model_id}/resolve/{revision}/{path}")
+pub fn hub_file_url(root: &str, model_id: &str, path: &str, revision: &str) -> String {
+    let root = root.trim_end_matches('/');
+    let path = path.replace('#', "%23").replace('?', "%3F");
+    format!("{root}/{model_id}/resolve/{revision}/{path}")
 }
 
 /// Port trait for `HuggingFace` Hub operations.
@@ -40,46 +51,17 @@ pub trait HfClientPort: Send + Sync {
     /// Search for GGUF models on `HuggingFace`.
     async fn search(&self, options: &HfSearchOptions) -> HfPortResult<HfSearchResult>;
 
-    /// List available quantizations for a model.
+    /// What repository `model_id` holds now, in one request: its commit,
+    /// its summary, and every file in every folder with its size and
+    /// SHA-256.
     ///
-    /// A quantization is made of weights files alone: a projector in the
-    /// repository is neither a quantization nor a shard of one.
+    /// # Errors
     ///
-    /// # Arguments
-    ///
-    /// * `model_id` - Full model ID (e.g., `TheBloke/Llama-2-7B-GGUF`)
-    async fn list_quantizations(&self, model_id: &str) -> HfPortResult<Vec<HfQuantInfo>>;
-
-    /// List all GGUF files in a model repository.
-    ///
-    /// # Arguments
-    ///
-    /// * `model_id` - Full model ID
-    async fn list_gguf_files(&self, model_id: &str) -> HfPortResult<Vec<HfFileInfo>>;
-
-    /// Get the weights files for a specific quantization.
-    ///
-    /// Returns file information including OIDs for all files in the quantization,
-    /// sorted for correct shard ordering.
-    ///
-    /// # Arguments
-    ///
-    /// * `model_id` - Full model ID
-    /// * `quantization` - Quantization name (e.g., `Q4_K_M`)
-    async fn get_quantization_files(
-        &self,
-        model_id: &str,
-        quantization: &str,
-    ) -> HfPortResult<Vec<HfFileInfo>>;
-
-    /// Get the current commit SHA for a model.
-    ///
-    /// Used for version tracking and update detection. Fails when the Hub
-    /// names no commit.
-    async fn get_commit_sha(&self, model_id: &str) -> HfPortResult<String>;
-
-    /// Get detailed information about a model.
-    async fn get_model_info(&self, model_id: &str) -> HfPortResult<HfRepoInfo>;
+    /// [`super::HfPortError::ModelNotFound`] for a repository the Hub does
+    /// not have, [`super::HfPortError::AuthRequired`] for one it will not
+    /// show without a token, the rate limit, and an answer that names no
+    /// commit as [`super::HfPortError::InvalidResponse`].
+    async fn snapshot(&self, model_id: &str) -> HfPortResult<RepoSnapshot>;
 
     /// Read the first bytes of the file at `path` in repository `model_id`,
     /// at most `max_bytes` of them.
@@ -110,18 +92,11 @@ pub trait HfClientPort: Send + Sync {
     }
 
     /// The address a download reads the whole of the file at `path` in
-    /// repository `model_id` from, at `revision`: by default the Hub's own,
-    /// [`hub_file_url`].
+    /// repository `model_id` from, at `revision`: by default Hugging Face's
+    /// own, [`hub_file_url`] at [`HUB_ROOT`].
     fn file_url(&self, model_id: &str, path: &str, revision: &str) -> String {
-        hub_file_url(model_id, path, revision)
+        hub_file_url(HUB_ROOT, model_id, path, revision)
     }
-
-    /// The file at `path` in repository `model_id`, with its size and LFS
-    /// OID, or `None` when the repository holds no file there.
-    ///
-    /// One file looked up by its path, for a file that is not a quantization
-    /// of the repository, such as an image model's VAE or text encoder.
-    async fn file_at(&self, model_id: &str, path: &str) -> HfPortResult<Option<HfFileInfo>>;
 
     /// Fetch a repository's `generation_config.json`, if it has one.
     ///
@@ -150,4 +125,22 @@ mod tests {
 
     // Verify the trait is object-safe
     fn _assert_object_safe(_: Arc<dyn HfClientPort>) {}
+
+    #[test]
+    fn a_file_address_keeps_a_hash_and_a_question_mark_in_its_path() {
+        let address = hub_file_url(HUB_ROOT, "o/r", "sub/model #1?.gguf", "main");
+
+        let url = url::Url::parse(&address).unwrap();
+        assert_eq!(url.path(), "/o/r/resolve/main/sub/model%20%231%3F.gguf");
+        assert_eq!(url.query(), None);
+        assert_eq!(url.fragment(), None);
+    }
+
+    #[test]
+    fn a_file_address_is_under_the_root_at_the_revision() {
+        assert_eq!(
+            hub_file_url("http://127.0.0.1:9/", "o/r", "q/m.gguf", "abc123"),
+            "http://127.0.0.1:9/o/r/resolve/abc123/q/m.gguf"
+        );
+    }
 }

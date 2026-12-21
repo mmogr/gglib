@@ -768,17 +768,18 @@ impl DownloadManagerImpl {
         // reads "Finalizing" instead of a bar frozen at 100%.
         self.set_phase(id, DownloadPhase::Finalizing).await;
 
-        // Fetch HF model tags (nice-to-have metadata). Bounded by a strict
-        // 5-second timeout: a stalled/slow connection must never delay the
-        // DB insert. On timeout or error we log a warning and proceed with
-        // an empty tag list — a failed tag fetch is never a hard failure.
+        // The repository's tags (nice-to-have metadata), from its snapshot.
+        // Bounded by a strict 5-second timeout: a stalled/slow connection
+        // must never delay the DB insert. On timeout or error we log a
+        // warning and proceed with an empty tag list — a failed tag fetch is
+        // never a hard failure.
         let hf_tags = match tokio::time::timeout(
             std::time::Duration::from_secs(5),
-            self.hf_client.get_model_info(&complete.metadata.repo_id),
+            self.hf_client.snapshot(&complete.metadata.repo_id),
         )
         .await
         {
-            Ok(Ok(info)) => info.tags,
+            Ok(Ok(snapshot)) => snapshot.info.tags,
             Ok(Err(e)) => {
                 tracing::warn!(
                     error = %e,
@@ -1203,9 +1204,9 @@ impl DownloadManagerImpl {
     ) -> Result<DownloadId, DownloadError> {
         let repo_id = repo_id.into();
 
-        // One Hub cache for the choice and its resolution: the listing and
-        // each file's head are read once, and a longer read of a header
-        // goes on from where the last one ended.
+        // One Hub cache for the choice and its resolution: the repository's
+        // snapshot and each file's head are read once, and a longer read of
+        // a header goes on from where the last one ended.
         let hub: Arc<dyn HfClientPort> = Arc::new(CachedHub::new(Arc::clone(&self.hf_client)));
         let resolver = Arc::new(HfQuantizationResolver::new(
             Arc::clone(&hub),

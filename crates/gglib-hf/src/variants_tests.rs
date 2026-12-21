@@ -1,4 +1,5 @@
-//! A repository's variants, grouped and labelled from real Hub listings.
+//! A repository's variants, grouped and labelled from real Hub listings, as
+//! a snapshot of the repository gives them.
 //!
 //! Each fixture is a repository's tree as
 //! `https://huggingface.co/api/models/<repo>/tree/main?recursive=true`
@@ -10,18 +11,45 @@ use gglib_core::ports::huggingface::{
     HfQuantInfo, LabelMismatch, match_label, said_as_a_quantization,
 };
 
-use super::{parse_tree_entries, variant_files, variants};
-use crate::models::{HfEntryType, HfFileEntry};
+use gglib_core::ports::huggingface::RepoSnapshot;
+use serde_json::json;
 
-/// The files of the listing `tree`.
-fn listed_files(tree: &str) -> Vec<HfFileEntry> {
+use super::snapshot_from_json;
+
+/// The snapshot of a repository whose files are `files`, each a path and a
+/// size, as the Hub's model info names them.
+fn snapshot_of<'a>(files: impl IntoIterator<Item = (&'a str, u64)>) -> RepoSnapshot {
+    let siblings: Vec<serde_json::Value> = files
+        .into_iter()
+        .map(|(path, size)| json!({"rfilename": path, "size": size}))
+        .collect();
+    snapshot_from_json(
+        &json!({"id": "o/r", "sha": "c1", "siblings": siblings}),
+        "o/r",
+    )
+    .unwrap()
+}
+
+/// The snapshot of the repository whose tree is `tree`: its files, each with
+/// its size.
+fn listed_snapshot(tree: &str) -> RepoSnapshot {
     let tree: serde_json::Value = serde_json::from_str(tree).unwrap();
-    parse_tree_entries(&tree).unwrap()
+    let files = tree
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|entry| entry["type"] == "file");
+    snapshot_of(files.map(|entry| {
+        (
+            entry["path"].as_str().unwrap(),
+            entry["size"].as_u64().unwrap(),
+        )
+    }))
 }
 
 /// The variants of the listing `tree`.
 fn listed(tree: &str) -> Vec<HfQuantInfo> {
-    variants(&listed_files(tree))
+    listed_snapshot(tree).variants()
 }
 
 macro_rules! fixture {
@@ -228,12 +256,10 @@ fn davidau_spells_its_quants_one_way_and_says_no_projector() {
             "Thinking-Q6_K"
         ]
     );
-    let q6 = variant_files(
-        &listed_files(fixture!(
-            "DavidAU_gemma-4-31B-it-Mystery-Fine-Tune-HERETIC-UNCENSORED-Thinking-Instruct-GGUF"
-        )),
-        "thinking-q6_k",
-    )
+    let q6 = listed_snapshot(fixture!(
+        "DavidAU_gemma-4-31B-it-Mystery-Fine-Tune-HERETIC-UNCENSORED-Thinking-Instruct-GGUF"
+    ))
+    .variant_files("thinking-q6_k")
     .unwrap();
     assert_eq!(
         q6[0].path, "gemma-4-31B-Mystery-Fine-Tune-HERETIC-UNCENSORED-Thinking-Q6_k.gguf",
@@ -261,35 +287,26 @@ fn mradermacher_says_no_importance_matrix() {
     );
 }
 
-fn gguf(path: &str) -> HfFileEntry {
-    HfFileEntry {
-        path: path.to_owned(),
-        entry_type: HfEntryType::File,
-        size: 1,
-        oid: None,
-    }
-}
-
 /// The pairs a quant pattern once merged as shards of one download stay
 /// apart, and each is asked for by its own label.
 #[test]
 fn neighbouring_quants_stay_distinct_variants() {
-    let files: Vec<HfFileEntry> = [
-        "model-Q6_K.gguf",
-        "model-Q6_K_P.gguf",
-        "model-Q2_K.gguf",
-        "model-Q2_K_S.gguf",
-        "model-Q2_K_P.gguf",
-        "model-Q4_0.gguf",
-        "model-Q4_0_4_4.gguf",
-        "model-UD-Q4_K_XL.gguf",
-        "model-Q4_K_XL.gguf",
-    ]
-    .into_iter()
-    .map(gguf)
-    .collect();
+    let snapshot = snapshot_of(
+        [
+            "model-Q6_K.gguf",
+            "model-Q6_K_P.gguf",
+            "model-Q2_K.gguf",
+            "model-Q2_K_S.gguf",
+            "model-Q2_K_P.gguf",
+            "model-Q4_0.gguf",
+            "model-Q4_0_4_4.gguf",
+            "model-UD-Q4_K_XL.gguf",
+            "model-Q4_K_XL.gguf",
+        ]
+        .map(|path| (path, 1)),
+    );
 
-    let variants = variants(&files);
+    let variants = snapshot.variants();
 
     assert!(variants.iter().all(|v| v.shard_count() == 1));
     for label in [
@@ -303,7 +320,7 @@ fn neighbouring_quants_stay_distinct_variants() {
         "UD-Q4_K_XL",
         "Q4_K_XL",
     ] {
-        let files = variant_files(&files, label).unwrap();
+        let files = snapshot.variant_files(label).unwrap();
         assert_eq!(files.len(), 1, "{label}");
         assert_eq!(files[0].path, format!("model-{label}.gguf"));
     }
@@ -315,16 +332,14 @@ fn neighbouring_quants_stay_distinct_variants() {
 #[test]
 fn a_two_file_repository_of_neighbouring_quants_keeps_both_whole() {
     for (short, long) in [("Q6_K", "Q6_K_P"), ("Q4_0", "Q4_0_4_4")] {
-        let files = [
-            gguf(&format!("model-{short}.gguf")),
-            gguf(&format!("model-{long}.gguf")),
-        ];
+        let (short_file, long_file) = (format!("model-{short}.gguf"), format!("model-{long}.gguf"));
+        let snapshot = snapshot_of([(short_file.as_str(), 1), (long_file.as_str(), 1)]);
 
-        let variants = variants(&files);
+        let variants = snapshot.variants();
 
         assert_eq!(labels(&variants), [short, long]);
         for label in [short, long] {
-            let chosen = variant_files(&files, label).unwrap();
+            let chosen = snapshot.variant_files(label).unwrap();
             assert_eq!(chosen[0].path, format!("model-{label}.gguf"));
         }
     }
@@ -395,4 +410,84 @@ fn unsloth_qwen4_labels_its_models_short_beside_drafts_named_ahead() {
             "dflash-Qwen4-35B-A3B-Q4_K_M".to_owned(),
         ]))
     );
+}
+
+/// The paths of `variants`' variant labelled `label`.
+fn files_of<'a>(variants: &'a [HfQuantInfo], label: &str) -> &'a [String] {
+    &variants
+        .iter()
+        .find(|v| v.label == label)
+        .unwrap_or_else(|| panic!("no {label} variant"))
+        .file_paths
+}
+
+/// Unsloth's Qwen3.8-27B, listed on 2026-10-04: each projector is a variant
+/// of its own, and `BF16` is its two weights shards without
+/// `mmproj-BF16.gguf` as a third.
+#[test]
+fn no_projector_of_unsloths_qwen_is_a_shard_of_the_weights() {
+    let variants = listed(fixture!("unsloth_Qwen3.8-27B-GGUF"));
+
+    assert_eq!(files_of(&variants, "mmproj-BF16"), ["mmproj-BF16.gguf"]);
+    assert_eq!(files_of(&variants, "mmproj-F16"), ["mmproj-F16.gguf"]);
+    assert_eq!(
+        files_of(&variants, "BF16"),
+        [
+            "BF16/Qwen3.8-27B-BF16-00001-of-00002.gguf",
+            "BF16/Qwen3.8-27B-BF16-00002-of-00002.gguf"
+        ]
+    );
+    assert_eq!(shards(&variants, "BF16"), 2);
+    let bf16 = variants.iter().find(|v| v.label == "BF16").unwrap();
+    assert_eq!(bf16.total_size, 49_986_159_616 + 4_671_576_000);
+    assert_eq!(files_of(&variants, "Q8_0"), ["Qwen3.8-27B-Q8_0.gguf"]);
+}
+
+/// The importance matrix and the MTP head are variants of their own, named
+/// whole: their names take no part in the prefix the others share.
+#[test]
+fn no_sidecar_of_unsloths_qwen_is_a_shard_of_the_weights() {
+    let variants = listed(fixture!("unsloth_Qwen3.8-27B-GGUF"));
+
+    assert_eq!(files_of(&variants, "Q4_0"), ["Qwen3.8-27B-Q4_0.gguf"]);
+    assert_eq!(files_of(&variants, "UD-Q6_K"), ["Qwen3.8-27B-UD-Q6_K.gguf"]);
+    assert_eq!(
+        files_of(&variants, "imatrix_unsloth"),
+        ["imatrix_unsloth.gguf"]
+    );
+    assert_eq!(
+        files_of(&variants, "mtp-Qwen3.8-27B-Q4_0"),
+        ["MTP/mtp-Qwen3.8-27B-Q4_0.gguf"]
+    );
+    assert_eq!(variants.len(), 30 - 1, "the two BF16 shards are one");
+}
+
+/// The files a request names in Unsloth's Qwen: by label in any case, a
+/// label's quant alone, and none for a request several labels hold.
+#[test]
+fn the_files_a_request_names_in_unsloths_qwen() {
+    let snapshot = listed_snapshot(fixture!("unsloth_Qwen3.8-27B-GGUF"));
+    let paths = |label: &str| -> Vec<String> {
+        snapshot
+            .variant_files(label)
+            .unwrap()
+            .into_iter()
+            .map(|file| file.path)
+            .collect()
+    };
+
+    assert_eq!(
+        paths("bf16"),
+        [
+            "BF16/Qwen3.8-27B-BF16-00001-of-00002.gguf",
+            "BF16/Qwen3.8-27B-BF16-00002-of-00002.gguf"
+        ]
+    );
+    assert_eq!(paths("Q4_K_XL"), ["Qwen3.8-27B-UD-Q4_K_XL.gguf"]);
+    assert_eq!(
+        paths("F16"),
+        ["mmproj-F16.gguf"],
+        "the one label holding F16 is the projector's, which its header refuses"
+    );
+    assert!(snapshot.variant_files("Q4_K").is_err(), "several hold it");
 }

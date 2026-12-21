@@ -5,11 +5,13 @@
 //! table ends well inside the first [`SNIFF_HEAD_BYTES`] of the file. So the
 //! head of the first weights file is read, its tensor names say the family,
 //! and the family's recipe names each companion and where it is fetched
-//! from. Each one is looked up on the Hub, so its size and OID are known and
-//! a download's total covers it.
+//! from. Each one is found in its repository's snapshot, one asked for each
+//! repository, so its size and SHA-256 are known and a download's total
+//! covers it.
 
 use super::client::{HfClientPort, SNIFF_HEAD_BYTES};
 use super::error::{HfPortError, HfPortResult};
+use super::snapshot::RepoSnapshot;
 use super::types::HfFileInfo;
 use crate::domain::{ComponentRole, ImageFamily};
 use crate::ports::GgufParserPort;
@@ -22,7 +24,7 @@ pub struct Companion {
     pub role: ComponentRole,
     /// The repository it is fetched from.
     pub repo: String,
-    /// The file there, with its size and OID.
+    /// The file there, with its size and SHA-256.
     pub file: HfFileInfo,
 }
 
@@ -38,7 +40,7 @@ pub async fn image_companions(
     client: &dyn HfClientPort,
     parser: &dyn GgufParserPort,
     model_id: &str,
-    first_weights: &HfFileInfo,
+    first_weights: &str,
 ) -> HfPortResult<Option<(ImageFamily, Vec<Companion>)>> {
     let Some(family) = image_family_of(client, parser, model_id, first_weights).await? else {
         return Ok(None);
@@ -63,10 +65,10 @@ pub async fn image_family_of(
     client: &dyn HfClientPort,
     parser: &dyn GgufParserPort,
     model_id: &str,
-    first_weights: &HfFileInfo,
+    first_weights: &str,
 ) -> HfPortResult<Option<ImageFamily>> {
     let head = match client
-        .read_head(model_id, &first_weights.path, SNIFF_HEAD_BYTES)
+        .read_head(model_id, first_weights, SNIFF_HEAD_BYTES)
         .await
     {
         Ok(head) => head,
@@ -74,7 +76,7 @@ pub async fn image_family_of(
         Err(unread) => {
             tracing::warn!(
                 model_id,
-                path = %first_weights.path,
+                path = %first_weights,
                 error = %unread,
                 "the weights' head could not be read; downloading them as a chat model's"
             );
@@ -87,26 +89,38 @@ pub async fn image_family_of(
         .and_then(|table| ImageFamily::sniff(&table)))
 }
 
-/// The companions `family`'s recipe draws with, each looked up on the Hub
-/// so its size and OID are known.
+/// The companions `family`'s recipe draws with, each found in its
+/// repository's snapshot so its size and SHA-256 are known. Each repository
+/// is asked for once, however many companions it holds.
 ///
 /// # Errors
 ///
-/// When a companion the recipe names cannot be looked up:
+/// When a companion the recipe names cannot be found:
 /// [`HfPortError::FileNotFound`] naming the companion's repository and path
-/// when the Hub holds no file there, or what the client answered.
+/// when the repository holds no file there, or what the client answered for
+/// the repository.
 pub async fn companions_of(
     client: &dyn HfClientPort,
     family: ImageFamily,
 ) -> HfPortResult<Vec<Companion>> {
+    let mut snapshots: Vec<(&str, RepoSnapshot)> = Vec::new();
     let mut companions = Vec::new();
     for spec in family.recipe().components {
-        let file = client.file_at(spec.repo, spec.path).await?.ok_or_else(|| {
-            HfPortError::FileNotFound {
-                model_id: spec.repo.to_owned(),
-                path: spec.path.to_owned(),
-            }
-        })?;
+        let at = if let Some(at) = snapshots.iter().position(|(repo, _)| *repo == spec.repo) {
+            at
+        } else {
+            snapshots.push((spec.repo, client.snapshot(spec.repo).await?));
+            snapshots.len() - 1
+        };
+        let file =
+            snapshots[at]
+                .1
+                .file(spec.path)
+                .cloned()
+                .ok_or_else(|| HfPortError::FileNotFound {
+                    model_id: spec.repo.to_owned(),
+                    path: spec.path.to_owned(),
+                })?;
         companions.push(Companion {
             role: spec.role,
             repo: spec.repo.to_owned(),

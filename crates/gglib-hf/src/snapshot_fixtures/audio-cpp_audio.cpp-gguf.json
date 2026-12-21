@@ -1,0 +1,31 @@
+{
+  "id": "audio-cpp/audio.cpp-gguf",
+  "sha": "6cfb9fb92f11caa4c99665eff95f9ed44daad818",
+  "tags": [
+    "audio.cpp",
+    "gguf",
+    "quantized"
+  ],
+  "siblings": [
+    {
+      "rfilename": "AST-AudioSet-GGUF/ast-audioset-f32.gguf",
+      "blobId": "79b6175406b6ba31a464791d299df12b92713f80",
+      "size": 346437760,
+      "lfs": {
+        "sha256": "b1ad5f36591f9e38d16cb3544d6b3b27a0c61cbcb00de171df78ed179c789b56",
+        "size": 346437760,
+        "pointerSize": 134
+      }
+    },
+    {
+      "rfilename": "PulseVAD-GGUF/pulsevad-2.1k-f32.gguf",
+      "blobId": "f42447bab86adaab5899eb37948026e86c18f429",
+      "size": 81408
+    },
+    {
+      "rfilename": "README.md",
+      "blobId": "35436ab94502fa4c99f30557a48e707da9701854",
+      "size": 16483
+    }
+  ]
+}

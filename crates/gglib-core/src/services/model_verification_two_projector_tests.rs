@@ -1,7 +1,7 @@
 //! Tests for the repair of a model that has two projector rows: each is
 //! deleted, or left, on its own.
 
-use super::tests::{PROJECTOR, WEIGHTS, fixture, row, sha256};
+use super::tests::{PROJECTOR, REPO, WEIGHTS, fixture, row, sha256};
 use crate::ports::huggingface::fake_hub::{FakeHub, hub_file};
 
 /// Two corrupt projectors, as the older grouping stored them: both carry the
@@ -20,11 +20,9 @@ async fn of_two_corrupt_projectors_only_the_fetched_one_is_deleted() {
         row(1, fetched, &sha256("projector")),
         row(2, other, &sha256("projector")),
     ];
-    let hub = FakeHub {
-        weights: vec![hub_file(WEIGHTS, 7, "w-oid")],
-        projectors: vec![hub_file(fetched, 9, "a-oid"), hub_file(other, 9, "b-oid")],
-        ..Default::default()
-    };
+    let hub = FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 7, "w-oid")])
+        .with_projector(REPO, hub_file(fetched, 9, "a-oid"))
+        .with_projector(REPO, hub_file(other, 9, "b-oid"));
     let f = fixture(dir.path(), rows, hub);
 
     f.service.repair_model(1, None).await.unwrap();
@@ -48,11 +46,8 @@ async fn projectors_no_download_fetches_are_all_named_and_left_in_place() {
         row(1, first, &sha256("projector")),
         row(2, second, &sha256("projector")),
     ];
-    let hub = FakeHub {
-        weights: vec![hub_file(WEIGHTS, 7, "w-oid")],
-        projectors: vec![hub_file(PROJECTOR, 9, "p-oid")],
-        ..Default::default()
-    };
+    let hub = FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 7, "w-oid")])
+        .with_projector(REPO, hub_file(PROJECTOR, 9, "p-oid"));
     let f = fixture(dir.path(), rows, hub);
 
     let refused = f.service.repair_model(1, None).await.unwrap_err();

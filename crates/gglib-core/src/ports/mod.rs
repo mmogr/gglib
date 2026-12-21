@@ -89,7 +89,7 @@ pub use gguf_parser_fixture::{FirstBytesParser, ParsedPaths};
 pub use hub_chats::{AgentRunStarter, HubChatsError, HubChatsPort, TurnRefused};
 pub use huggingface::{
     HfClientPort, HfFileInfo, HfModelKind, HfPortError, HfQuantInfo, HfRepoInfo, HfSearchOptions,
-    HfSearchResult, HfSortField, SNIFF_HEAD_BYTES,
+    HfSearchResult, HfSortField, RepoSnapshot, SNIFF_HEAD_BYTES,
 };
 pub use image_generation::{
     DEFAULT_REDRAW_STRENGTH, GeneratedImage, IMAGE_JOB_DEADLINE, ImageBatch, ImageError,

@@ -19,7 +19,7 @@ use super::super::group_registration_tests::RecordingRegistrar;
 use super::super::runner_tests::ended;
 use super::super::test_support::{End, Started, end_started, start_next};
 use super::super::*;
-use crate::test_hub::RepoHub;
+use crate::test_hub::repo_hub;
 
 const REPO: &str = "owner/zeta-GGUF";
 const WEIGHTS: &str = "zeta.Q8_0.gguf";
@@ -96,7 +96,7 @@ fn manager(files: &[(&str, u64)]) -> (Arc<DownloadManagerImpl>, Arc<RecordingReg
     let registrar = Arc::new(RecordingRegistrar::default());
     let manager = DownloadManagerImpl::new(
         registrar.clone(),
-        Arc::new(RepoHub::new(files)),
+        Arc::new(repo_hub(REPO, files)),
         Arc::new(NoopEmitter::new()),
         DownloadManagerConfig::default(),
         Arc::new(crate::test_hub::ImageHeadParser),

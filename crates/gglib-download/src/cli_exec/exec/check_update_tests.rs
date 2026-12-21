@@ -1,74 +1,23 @@
-//! `check_update_with` against a hand-written hub that answers only the
-//! commit question.
+//! `check_update_with` against a Hub that holds one repository at a
+//! commit.
 
 use super::*;
-use async_trait::async_trait;
-use gglib_core::ports::huggingface::{
-    HfFileInfo, HfPortError, HfPortResult, HfQuantInfo, HfRepoInfo, HfSearchOptions, HfSearchResult,
-};
+use gglib_core::ports::huggingface::fake_hub::FakeHub;
 
 const REPO: &str = "owner/repo";
 const RECORDED: &str = "1111111111111111111111111111111111111111";
 const NEWER: &str = "2222222222222222222222222222222222222222";
 
-/// A hub whose model info for [`REPO`] names `sha`, or names no commit when
-/// `sha` is `None`. Any other repo is not found.
-struct Hub {
-    sha: Option<&'static str>,
-}
-
-#[async_trait]
-impl HfClientPort for Hub {
-    async fn get_commit_sha(&self, model_id: &str) -> HfPortResult<String> {
-        if model_id != REPO {
-            return Err(HfPortError::ModelNotFound {
-                model_id: model_id.to_string(),
-            });
-        }
-        self.sha
-            .map(str::to_string)
-            .ok_or_else(|| HfPortError::InvalidResponse {
-                message: format!("the model info for {REPO} names no commit sha"),
-            })
-    }
-
-    async fn search(&self, _options: &HfSearchOptions) -> HfPortResult<HfSearchResult> {
-        unimplemented!("not reached by check_update_with")
-    }
-    async fn list_quantizations(&self, _model_id: &str) -> HfPortResult<Vec<HfQuantInfo>> {
-        unimplemented!("not reached by check_update_with")
-    }
-    async fn list_gguf_files(&self, _model_id: &str) -> HfPortResult<Vec<HfFileInfo>> {
-        unimplemented!("not reached by check_update_with")
-    }
-    async fn get_quantization_files(
-        &self,
-        _model_id: &str,
-        _quantization: &str,
-    ) -> HfPortResult<Vec<HfFileInfo>> {
-        unimplemented!("not reached by check_update_with")
-    }
-    async fn get_model_info(&self, _model_id: &str) -> HfPortResult<HfRepoInfo> {
-        unimplemented!("not reached by check_update_with")
-    }
-    async fn read_head(
-        &self,
-        _model_id: &str,
-        _path: &str,
-        _max_bytes: u64,
-    ) -> HfPortResult<Vec<u8>> {
-        unimplemented!("not reached by check_update_with")
-    }
-    async fn file_at(&self, _model_id: &str, _path: &str) -> HfPortResult<Option<HfFileInfo>> {
-        unimplemented!("not reached by check_update_with")
-    }
+/// A Hub holding [`REPO`] at commit `sha`. Any other repo is not found.
+fn hub(sha: &str) -> FakeHub {
+    let mut hub = FakeHub::repo(REPO, Vec::new());
+    hub.repo_mut(REPO).commit = sha.to_owned();
+    hub
 }
 
 #[tokio::test]
 async fn a_hub_that_names_the_recorded_sha_is_not_an_update() {
-    let hub = Hub {
-        sha: Some(RECORDED),
-    };
+    let hub = hub(RECORDED);
 
     let check = check_update_with(&hub, REPO, Some(RECORDED)).await.unwrap();
 
@@ -79,7 +28,7 @@ async fn a_hub_that_names_the_recorded_sha_is_not_an_update() {
 
 #[tokio::test]
 async fn a_hub_past_the_recorded_sha_is_an_update() {
-    let hub = Hub { sha: Some(NEWER) };
+    let hub = hub(NEWER);
 
     let check = check_update_with(&hub, REPO, Some(RECORDED)).await.unwrap();
 
@@ -90,7 +39,7 @@ async fn a_hub_past_the_recorded_sha_is_an_update() {
 
 #[tokio::test]
 async fn a_model_with_no_recorded_sha_is_an_update() {
-    let hub = Hub { sha: Some(NEWER) };
+    let hub = hub(NEWER);
 
     let check = check_update_with(&hub, REPO, None).await.unwrap();
 
@@ -100,12 +49,13 @@ async fn a_model_with_no_recorded_sha_is_an_update() {
 }
 
 #[tokio::test]
-async fn a_hub_that_names_no_sha_fails_the_check() {
-    let hub = Hub { sha: None };
-
-    let error = check_update_with(&hub, REPO, Some(RECORDED))
+async fn a_repository_the_hub_does_not_hold_fails_the_check() {
+    let error = check_update_with(&FakeHub::default(), REPO, Some(RECORDED))
         .await
         .unwrap_err();
 
-    assert!(error.to_string().contains("names no commit sha"), "{error}");
+    assert_eq!(
+        error.to_string(),
+        "Failed to get repo info: Model not found: owner/repo"
+    );
 }

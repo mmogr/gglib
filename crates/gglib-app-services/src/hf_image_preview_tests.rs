@@ -70,17 +70,19 @@ fn quant(name: &str, total_size: u64) -> HfQuantInfo {
 /// A Hub where `head_of`'s first file reads as a Flux head and every
 /// companion of the Flux recipe is listed at the recipe's size.
 fn hub(head_of: &str) -> FakeHub {
-    FakeHub {
-        weights: vec![hub_file(head_of, 12_000, "w")],
-        heads: vec![(head_of.to_owned(), b"flux".to_vec())],
-        files_at: ImageFamily::Flux1
-            .recipe()
-            .components
-            .iter()
-            .map(|spec| (spec.repo.to_owned(), hub_file(spec.path, spec.size, "c")))
-            .collect(),
-        ..FakeHub::default()
-    }
+    FakeHub::repo(REPO, vec![hub_file(head_of, 12_000, "w")])
+        .with_head(head_of, b"flux")
+        .with_companions(ImageFamily::Flux1)
+}
+
+/// [`hub`] for `head_of`, without the last companion of the Flux recipe.
+fn without_a_companion(head_of: &str) -> FakeHub {
+    let mut hub = hub(head_of);
+    let last = ImageFamily::Flux1.recipe().components.last().unwrap();
+    hub.repo_mut(last.repo)
+        .files
+        .retain(|file| file.path != last.path);
+    hub
 }
 
 /// The Flux recipe's size of `role`.
@@ -227,18 +229,14 @@ async fn the_head_read_is_q8_0s_and_else_the_smallests() {
 /// Hub does not list is answered as no preview, never as an error.
 #[tokio::test]
 async fn a_chat_head_and_an_unlisted_companion_answer_no_preview() {
-    let chat = FakeHub {
-        heads: vec![("flux1-schnell-q8_0.gguf".to_owned(), b"GGUF...".to_vec())],
-        ..FakeHub::default()
-    };
+    let chat = FakeHub::default().with_head("flux1-schnell-q8_0.gguf", b"GGUF...");
     assert!(
         image_preview(&chat, &HeadParser, REPO, &[quant("q8_0", 1)], None)
             .await
             .is_none()
     );
 
-    let mut unlisted = hub("flux1-schnell-q8_0.gguf");
-    unlisted.files_at.pop();
+    let unlisted = without_a_companion("flux1-schnell-q8_0.gguf");
     let look = image_look(&unlisted, &HeadParser, REPO, &[quant("q8_0", 1)], None)
         .await
         .expect("no read is rate limited");
@@ -261,10 +259,7 @@ async fn a_chat_head_and_an_unlisted_companion_answer_no_preview() {
 /// image model as a chat model.
 #[tokio::test]
 async fn a_rate_limited_read_is_a_rate_limit_and_not_no_preview() {
-    let limited = FakeHub {
-        heads_limited: true,
-        ..hub("flux1-schnell-q8_0.gguf")
-    };
+    let limited = hub("flux1-schnell-q8_0.gguf").heads_limited();
 
     let look = image_look(&limited, &HeadParser, REPO, &[quant("q8_0", 1)], None).await;
 
@@ -313,8 +308,7 @@ async fn a_listing_without_the_companions_still_judges_an_image_model_by_its_fil
     use gglib_core::domain::{MissingInput, VariantFit};
     gglib_core::paths::isolate_data_root();
 
-    let mut unlisted = hub("flux1-schnell-q8_0.gguf");
-    unlisted.files_at.pop();
+    let unlisted = without_a_companion("flux1-schnell-q8_0.gguf");
     let ops = DownloadOps::new(DownloadDeps {
         downloads: Arc::new(MockDownloadManager::new()),
         hf: Arc::new(unlisted),

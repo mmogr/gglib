@@ -145,9 +145,10 @@ async fn a_search_page_gives_each_hit_the_fields_the_browser_showed() {
 async fn a_repository_looked_up_by_its_id_shows_what_its_search_hit_shows() {
     let client = client();
 
-    let info = HfClientPort::get_model_info(&client, UNSLOTH)
+    let info = HfClientPort::snapshot(&client, UNSLOTH)
         .await
-        .expect("the model info");
+        .expect("the model info")
+        .info;
 
     assert_eq!(
         info.chat_template.as_deref().map(str::len),
@@ -184,7 +185,7 @@ async fn a_model_info_that_names_no_id_is_an_invalid_response() {
     );
     let client = HfClient::with_backend(HfConfig::default(), backend);
 
-    let refused = HfClientPort::get_model_info(&client, "o/r").await;
+    let refused = HfClientPort::snapshot(&client, "o/r").await;
 
     assert!(
         matches!(&refused, Err(HfPortError::InvalidResponse { message }) if message.contains("o/r")),
@@ -204,17 +205,12 @@ async fn a_malformed_id_is_refused_by_every_lookup() {
     };
 
     malformed(
-        HfClientPort::get_model_info(&client, "no-slash")
+        HfClientPort::snapshot(&client, "no-slash")
             .await
             .unwrap_err(),
     );
     malformed(
-        HfClientPort::list_quantizations(&client, "no-slash")
-            .await
-            .unwrap_err(),
-    );
-    malformed(
-        HfClientPort::get_commit_sha(&client, "no-slash")
+        HfClientPort::read_head(&client, "no-slash", "m.gguf", 8)
             .await
             .unwrap_err(),
     );

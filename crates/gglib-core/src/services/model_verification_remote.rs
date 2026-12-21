@@ -4,7 +4,8 @@
 //!
 //! A model's files are its weights and, when it was downloaded with one, a
 //! projector. Both operations cover both: the update check compares the
-//! projector's OID with the repository's, and a repair deletes an unhealthy
+//! projector's stored digest with the SHA-256 the repository's snapshot
+//! gives it, and a repair deletes an unhealthy
 //! projector, or a file whose role cannot be told, only when the download
 //! it queues brings that file back. An
 //! image model's components are its files too, and a repair never deletes
@@ -25,7 +26,7 @@ use super::model_verification::{
 use crate::domain::{Model, ModelFile, ModelFolder, NO_HUB_LABEL};
 use crate::download::{DownloadId, GgufFileRole};
 use crate::ports::RepositoryError;
-use crate::ports::huggingface::{download_group, stored_label};
+use crate::ports::huggingface::{RepoSnapshot, download_group, no_sha256_refusal, stored_label};
 
 /// Whether a repair deletes `file`, among `rows` whose roles are `roles`, in
 /// the same order, only when its download fetches that very file: a
@@ -151,8 +152,9 @@ pub fn missing_after_repair(download: &DownloadId, files: &[String]) -> String {
 impl ModelVerificationService {
     /// Check if updates are available for a model.
     ///
-    /// Compares local OIDs with remote OIDs from `HuggingFace`, for the
-    /// weights and for a projector downloaded with them.
+    /// Compares each stored digest with the SHA-256 the repository's
+    /// snapshot gives the same file, for the weights and for a projector
+    /// downloaded with them: one request.
     pub async fn check_for_updates(
         &self,
         model_id: i64,
@@ -179,41 +181,44 @@ impl ModelVerificationService {
 
         let fetch_failed =
             |e| RepositoryError::Storage(format!("Failed to fetch remote files: {e}"));
-        // Not "unchanged": without its label the check cannot be made.
-        let Some(label) = stored_label(self.hf_client.as_ref(), repo_id, &model)
+        // Without a label or a Hub file name nothing names the model's
+        // variant, and the Hub is not asked.
+        if model.variant_label.is_none() && model.hf_filename.is_none() {
+            return Err(RepositoryError::Constraint(no_label(repo_id, &model)));
+        }
+        // One request: what the repository holds now, every file with its
+        // SHA-256.
+        let snapshot = self
+            .hf_client
+            .snapshot(repo_id)
             .await
-            .map_err(fetch_failed)?
-        else {
+            .map_err(fetch_failed)?;
+        // Not "unchanged": without its label the check cannot be made.
+        let Some(label) = stored_label(&snapshot, &model) else {
             return Err(RepositoryError::Constraint(no_label(repo_id, &model)));
         };
 
-        // Get remote file metadata from HuggingFace. The variant's files
-        // are weights alone, so a model with a projector row, by its header
-        // or its link, also asks for the repository's files, its projector
-        // found among them by path.
-        let mut remote_files = self
-            .hf_client
-            .get_quantization_files(repo_id, &label)
-            .await
-            .map_err(fetch_failed)?;
+        // A row is compared with the variant's file at its path; a row the
+        // model holds as a projector, by its header or its link, with the
+        // repository's file at its path.
+        let weights = snapshot.variant_files(&label).map_err(fetch_failed)?;
         let folder = ModelFolder::of(&model.file_path, &local_files);
         let roles = row_roles(&model, &folder, &local_files, &self.gguf_parser).await;
-        if roles.iter().flatten().any(|role| role.is_projector()) {
-            let files = self.hf_client.list_gguf_files(repo_id).await;
-            remote_files.extend(files.map_err(fetch_failed)?);
-        }
 
-        // Compare OIDs
         let mut changes = Vec::new();
 
-        for local_file in &local_files {
+        for (local_file, role) in local_files.iter().zip(&roles) {
             let Some(ref local_oid) = local_file.hf_oid else {
                 continue;
             };
 
-            // Find matching remote file by path
-            if let Some(remote_file) = remote_files.iter().find(|f| f.path == local_file.file_path)
-                && let Some(ref remote_oid) = remote_file.oid
+            let remote_file = if role.is_some_and(GgufFileRole::is_projector) {
+                snapshot.file(&local_file.file_path)
+            } else {
+                weights.iter().find(|f| f.path == local_file.file_path)
+            };
+            if let Some(remote_file) = remote_file
+                && let Some(ref remote_oid) = remote_file.sha256
                 && local_oid != remote_oid
             {
                 #[allow(clippy::cast_sign_loss)]
@@ -298,10 +303,7 @@ impl ModelVerificationService {
             .await
             .map_err(|e| format!("Failed to get model files: {e}"))?;
 
-        let label = stored_label(self.hf_client.as_ref(), repo_id, &model)
-            .await
-            .map_err(|e| format!("Failed to list {repo_id}'s variants: {e}"))?
-            .ok_or_else(|| no_label(repo_id, &model))?;
+        let (snapshot, label) = self.snapshot_and_label(repo_id, &model).await?;
 
         // The folder the download wrote the files in, where each row is read.
         let folder = ModelFolder::of(&model.file_path, &model_files);
@@ -329,7 +331,7 @@ impl ModelVerificationService {
 
         // What the download queued below fetches, asked while every file is
         // still in place.
-        let fetched = self.fetched_files(repo_id, &label).await?;
+        let fetched = self.fetched_files(&snapshot, &label).await?;
 
         // A projector, and a file whose role cannot be told, is deleted only
         // when that download fetches that same file. Each one is judged on
@@ -429,18 +431,54 @@ impl ModelVerificationService {
         unhealthy
     }
 
+    /// `repo_id`'s snapshot, asked once, and the label `model` is found by
+    /// in it ([`stored_label`]). A model with neither a label nor a Hub file
+    /// name is refused before the Hub is asked.
+    async fn snapshot_and_label(
+        &self,
+        repo_id: &str,
+        model: &Model,
+    ) -> Result<(RepoSnapshot, String), String> {
+        if model.variant_label.is_none() && model.hf_filename.is_none() {
+            return Err(no_label(repo_id, model));
+        }
+        let snapshot = self
+            .hf_client
+            .snapshot(repo_id)
+            .await
+            .map_err(|e| format!("Failed to list {repo_id}'s variants: {e}"))?;
+        let label = stored_label(&snapshot, model).ok_or_else(|| no_label(repo_id, model))?;
+        Ok((snapshot, label))
+    }
+
     /// The paths of the files a download of the variant labelled `label`
-    /// from `repo_id` fetches: its weights, and the projector that comes
-    /// with them, when one does.
-    async fn fetched_files(&self, repo_id: &str, label: &str) -> Result<Vec<String>, String> {
+    /// from `snapshot`'s repository fetches: its weights, and the projector
+    /// that comes with them, when one does.
+    ///
+    /// Refused when the Hub gives no SHA-256 for one of them: the download
+    /// would be refused for it, so nothing may be deleted for that download
+    /// to bring back.
+    async fn fetched_files(
+        &self,
+        snapshot: &RepoSnapshot,
+        label: &str,
+    ) -> Result<Vec<String>, String> {
         let group = download_group(
             self.hf_client.as_ref(),
-            Some(self.gguf_parser.as_ref()),
-            repo_id,
+            self.gguf_parser.as_ref(),
+            snapshot,
             label,
         )
         .await
-        .map_err(|e| format!("Failed to read what a download of {repo_id} fetches: {e}"))?;
+        .map_err(|e| {
+            format!(
+                "Failed to read what a download of {} fetches: {e}",
+                snapshot.model_id()
+            )
+        })?;
+        if let Some(file) = group.files().find(|file| file.sha256.is_none()) {
+            return Err(no_sha256_refusal(&file.path, snapshot.model_id()));
+        }
         Ok(group.files().map(|file| file.path.clone()).collect())
     }
 }

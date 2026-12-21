@@ -14,19 +14,19 @@ use crate::services::{RepairStarted, missing_after_repair};
 
 /// A repository holding [`WEIGHTS`].
 fn hub() -> FakeHub {
-    FakeHub {
-        weights: vec![hub_file(WEIGHTS, 7, "w-oid")],
-        ..Default::default()
-    }
+    FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 7, "w-oid")])
 }
 
-/// A repository whose variant's files are [`WEIGHTS`] and `shards`: what a
-/// download of it fetches.
+/// A repository whose `Q8_0` variant is `shards`: what a download of it
+/// fetches.
 fn hub_with(shards: &[&str]) -> FakeHub {
-    let mut hub = hub();
-    hub.weights
-        .extend(shards.iter().map(|shard| hub_file(shard, 7, "s-oid")));
-    hub
+    FakeHub::repo(
+        REPO,
+        shards
+            .iter()
+            .map(|shard| hub_file(shard, 7, "s-oid"))
+            .collect(),
+    )
 }
 
 /// [`WEIGHTS`] in `dir` with bytes its row does not match, and that row.
@@ -44,9 +44,9 @@ fn stored_as(dir: &Path, quantization: &str, queued: AskedDownloads) -> Fixture 
 
 // ── The label asked for ──────────────────────────────────────────────────
 
-/// A stored label the listing still has is asked of the Hub and the queue
-/// as it was stored; a stale one gives way to the label of the variant that
-/// holds the model's file.
+/// A stored label the repository still has is asked of the queue as it was
+/// stored; a stale one gives way to the label of the variant that holds the
+/// model's file. The repository is asked for once.
 #[tokio::test]
 async fn a_repair_asks_for_the_label_the_model_was_stored_with() {
     let stored = [
@@ -64,8 +64,8 @@ async fn a_repair_asks_for_the_label_the_model_was_stored_with() {
         let started = f.service.repair_model(1, None).await.unwrap();
 
         assert_eq!(
-            *f.hub.quantizations_asked.lock().unwrap(),
-            [asked],
+            f.hub.snapshots_of(REPO),
+            1,
             "the Hub, for a model stored as {stored}"
         );
         assert_eq!(
@@ -78,7 +78,7 @@ async fn a_repair_asks_for_the_label_the_model_was_stored_with() {
 }
 
 /// A model stored with no label is repaired at the label of the variant
-/// that holds its file, read from the repository's listing.
+/// that holds its file, read from the repository's snapshot.
 #[tokio::test]
 async fn a_model_stored_without_a_label_is_repaired_at_the_variant_holding_its_file() {
     let dir = tempfile::tempdir().unwrap();
@@ -86,7 +86,7 @@ async fn a_model_stored_without_a_label_is_repaired_at_the_variant_holding_its_f
 
     let started = f.service.repair_model(1, None).await.unwrap();
 
-    assert_eq!(*f.hub.quantizations_asked.lock().unwrap(), ["zeta.Q8_0"]);
+    assert_eq!(f.hub.snapshots_of(REPO), 1);
     assert_eq!(started.id, format!("{REPO}:zeta.Q8_0"));
 }
 
@@ -96,10 +96,7 @@ async fn a_model_stored_without_a_label_is_repaired_at_the_variant_holding_its_f
 async fn a_model_no_variant_holds_is_refused_before_anything_is_deleted() {
     let dir = tempfile::tempdir().unwrap();
     let rows = Arc::new(Rows(corrupt_weights(dir.path())));
-    let hub = FakeHub {
-        weights: vec![hub_file("zeta.Q4_K_M.gguf", 7, "w-oid")],
-        ..Default::default()
-    };
+    let hub = FakeHub::repo(REPO, vec![hub_file("zeta.Q4_K_M.gguf", 7, "w-oid")]);
     let f = fixture_queueing_on(dir.path(), "", rows, hub, AskedDownloads::default());
 
     let refused = f.service.repair_model(1, None).await.unwrap_err();
@@ -107,7 +104,6 @@ async fn a_model_no_variant_holds_is_refused_before_anything_is_deleted() {
     assert_eq!(refused, crate::domain::NO_HUB_LABEL);
     assert!(dir.path().join(WEIGHTS).exists(), "nothing is deleted");
     assert!(f.queued.asked().is_empty(), "nothing is queued");
-    assert!(f.hub.quantizations_asked.lock().unwrap().is_empty());
 }
 
 /// A stored label the repository has no variant of is refused while the
@@ -120,7 +116,7 @@ async fn a_label_the_repository_has_no_variant_of_is_refused_before_anything_is_
         dir.path(),
         "BANANA",
         rows,
-        FakeHub::default(),
+        FakeHub::repo(REPO, Vec::new()),
         AskedDownloads::default(),
     );
 
@@ -142,7 +138,11 @@ async fn a_label_the_repository_has_no_variant_of_is_refused_before_anything_is_
 /// download and the two it is to bring back, and the healthy one stays.
 #[tokio::test]
 async fn a_repair_answers_its_download_and_the_files_it_fetches_again() {
-    let (corrupt, missing, healthy) = ("z-00001.gguf", "z-00002.gguf", "z-00003.gguf");
+    let (corrupt, missing, healthy) = (
+        "zeta.Q8_0-00001-of-00003.gguf",
+        "zeta.Q8_0-00002-of-00003.gguf",
+        "zeta.Q8_0-00003-of-00003.gguf",
+    );
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join(corrupt), "damaged").unwrap();
     std::fs::write(dir.path().join(healthy), "weights").unwrap();
@@ -175,7 +175,7 @@ async fn a_repair_answers_its_download_and_the_files_it_fetches_again() {
 async fn a_repository_without_the_files_stops_a_repair_before_anything_is_deleted() {
     let dir = tempfile::tempdir().unwrap();
     let rows = corrupt_weights(dir.path());
-    let f = fixture(dir.path(), rows, FakeHub::default());
+    let f = fixture(dir.path(), rows, FakeHub::repo(REPO, Vec::new()));
 
     let failed = f.service.repair_model(1, None).await.unwrap_err();
 
@@ -212,7 +212,10 @@ async fn a_queue_that_refuses_after_the_delete_names_the_missing_files_and_what_
 /// deleted is.
 #[tokio::test]
 async fn a_file_that_cannot_be_deleted_is_not_among_those_fetched_again() {
-    let (stuck, corrupt) = ("z-00001.gguf", "z-00002.gguf");
+    let (stuck, corrupt) = (
+        "zeta.Q8_0-00001-of-00002.gguf",
+        "zeta.Q8_0-00002-of-00002.gguf",
+    );
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join(stuck)).unwrap();
     std::fs::write(dir.path().join(corrupt), "damaged").unwrap();

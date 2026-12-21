@@ -42,23 +42,22 @@ pub struct HfRepoInfo {
     #[serde(default)]
     pub tags: Vec<String>,
     /// The paths of the repository's files the answer named (its
-    /// `siblings`), which a search's hit is listed by without its file tree.
+    /// `siblings`), which a search's hit is listed by without its snapshot.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub file_paths: Vec<String>,
 }
 
-/// Information about a file in a `HuggingFace` repository.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// A file of a `HuggingFace` repository.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HfFileInfo {
-    /// Path relative to repository root
+    /// Its path from the repository's root, folders included.
     pub path: String,
-    /// File size in bytes
+    /// Its size in bytes.
     pub size: u64,
-    /// Whether this is a GGUF file
-    pub is_gguf: bool,
-    /// Git LFS OID (SHA256 hash from `HuggingFace` tree API)
+    /// The SHA-256 of its bytes, as 64 hex characters, when the Hub gives
+    /// one: a file kept in LFS has it, a file outside LFS does not.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub oid: Option<String>,
+    pub sha256: Option<String>,
 }
 
 /// One variant a repository publishes: a set of GGUF files that are shards
@@ -69,7 +68,7 @@ pub struct HfQuantInfo {
     /// name less what every variant's name shares. A request names it.
     pub label: String,
     /// What its first file's header says it is; `None` when the header has
-    /// not been read, which a listing never does. A variant that is not a
+    /// not been read, which grouping a snapshot's files never does. A variant that is not a
     /// draft, a helper or a projector is a model.
     pub role: Option<GgufFileRole>,
     /// Every file of it, in shard order.
@@ -189,29 +188,6 @@ impl HfSearchOptions {
         self
     }
 
-    /// Carry on from the page before's cursor.
-    #[must_use]
-    pub fn with_cursor(mut self, cursor: impl Into<String>) -> Self {
-        self.cursor = Some(cursor.into());
-        self
-    }
-
-    /// Set parameter size filters.
-    #[must_use]
-    pub const fn with_params_filter(mut self, min: Option<f64>, max: Option<f64>) -> Self {
-        self.min_params_b = min;
-        self.max_params_b = max;
-        self
-    }
-
-    /// Set sort options.
-    #[must_use]
-    pub const fn with_sort(mut self, field: HfSortField, ascending: bool) -> Self {
-        self.sort_by = field;
-        self.sort_ascending = ascending;
-        self
-    }
-
     /// Set what kind of model to look for.
     #[must_use]
     pub const fn with_kind(mut self, kind: HfModelKind) -> Self {
@@ -239,18 +215,12 @@ mod tests {
         let opts = HfSearchOptions::new()
             .with_query("llama")
             .with_limit(50)
-            .with_cursor("abc")
-            .with_params_filter(Some(7.0), Some(70.0))
-            .with_sort(HfSortField::Likes, true)
             .with_kind(HfModelKind::Image);
 
         assert_eq!(opts.query, Some("llama".to_string()));
         assert_eq!(opts.limit, 50);
-        assert_eq!(opts.cursor.as_deref(), Some("abc"));
-        assert_eq!(opts.min_params_b, Some(7.0));
-        assert_eq!(opts.max_params_b, Some(70.0));
-        assert_eq!(opts.sort_by, HfSortField::Likes);
-        assert!(opts.sort_ascending);
+        assert_eq!(opts.cursor, None);
+        assert_eq!(opts.sort_by, HfSortField::Downloads);
         assert_eq!(opts.kind, HfModelKind::Image);
         assert_eq!(HfSearchOptions::new().kind, HfModelKind::Chat);
     }

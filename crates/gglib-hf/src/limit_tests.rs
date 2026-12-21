@@ -45,7 +45,8 @@ fn refusal(seconds: u64) -> String {
 
 /// The repository's model info, with `ratelimit` as its limit header.
 fn answer(ratelimit: &str) -> String {
-    let body = format!("{{\"id\":\"{REPO}\",\"downloads\":1,\"likes\":1,\"siblings\":[]}}");
+    let body =
+        format!("{{\"id\":\"{REPO}\",\"sha\":\"c1\",\"downloads\":1,\"likes\":1,\"siblings\":[]}}");
     format!(
         "HTTP/1.1 200 OK\r\n\
          content-type: application/json; charset=utf-8\r\n\
@@ -141,7 +142,7 @@ async fn a_surfaced_refusal_carries_its_reset_and_closes_the_allowance() {
     let hub = Hub::answering(vec![refusal(RECORDED_RESET)]);
     let client = hub.client(OnLimit::Surface);
 
-    let refused = HfClientPort::get_model_info(&client, REPO).await;
+    let refused = HfClientPort::snapshot(&client, REPO).await;
     let Err(HfPortError::RateLimited { bucket, resets_in }) = refused else {
         panic!("not a rate limit: {refused:?}");
     };
@@ -152,7 +153,7 @@ async fn a_surfaced_refusal_carries_its_reset_and_closes_the_allowance() {
     );
     assert!(!resets_in.is_zero());
 
-    let again = HfClientPort::get_model_info(&client, REPO).await;
+    let again = HfClientPort::snapshot(&client, REPO).await;
     let Err(HfPortError::RateLimited { bucket, .. }) = again else {
         panic!("not a rate limit: {again:?}");
     };
@@ -168,9 +169,9 @@ async fn an_answer_that_leaves_none_closes_the_allowance() {
     let hub = Hub::answering(vec![answer("\"api\";r=0;t=142")]);
     let client = hub.client(OnLimit::Surface);
 
-    let info = HfClientPort::get_model_info(&client, REPO).await;
-    assert_eq!(info.expect("the model info").model_id, REPO);
-    let refused = HfClientPort::get_model_info(&client, REPO).await;
+    let info = HfClientPort::snapshot(&client, REPO).await;
+    assert_eq!(info.expect("the model info").info.model_id, REPO);
+    let refused = HfClientPort::snapshot(&client, REPO).await;
 
     assert!(
         matches!(
@@ -195,9 +196,9 @@ async fn a_waiting_client_waits_out_the_reset_and_asks_again() {
     let told = Told::default();
     let client = hub.client(told.on_limit());
 
-    let info = HfClientPort::get_model_info(&client, REPO).await;
+    let info = HfClientPort::snapshot(&client, REPO).await;
 
-    assert_eq!(info.expect("the model info").model_id, REPO);
+    assert_eq!(info.expect("the model info").info.model_id, REPO);
     assert_eq!(hub.asked(), 2);
     let lines = told.lines();
     assert!(
@@ -221,7 +222,7 @@ async fn a_waiting_client_gives_up_after_refusals_in_a_row() {
     let told = Told::default();
     let client = hub.client(told.on_limit());
 
-    let refused = HfClientPort::get_model_info(&client, REPO).await;
+    let refused = HfClientPort::snapshot(&client, REPO).await;
 
     assert!(
         matches!(
@@ -245,8 +246,8 @@ async fn clients_that_share_a_gate_share_a_refusal() {
     let first = hub.client_of(HfClientConfig::new().with_gate(Arc::clone(&gate)));
     let second = hub.client_of(HfClientConfig::new().with_gate(gate));
 
-    let refused = HfClientPort::get_model_info(&first, REPO).await;
-    let also = HfClientPort::get_model_info(&second, REPO).await;
+    let refused = HfClientPort::snapshot(&first, REPO).await;
+    let also = HfClientPort::snapshot(&second, REPO).await;
 
     for limited in [&refused, &also] {
         assert!(

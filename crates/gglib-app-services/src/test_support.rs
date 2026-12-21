@@ -20,7 +20,7 @@ use gglib_core::utils::system::{
 };
 use gglib_db::{CoreFactory, setup_test_database};
 
-pub(crate) use crate::test_support_hf::MockHfClient;
+pub(crate) use crate::test_support_hf::listed_hub;
 
 // ---------------------------------------------------------------------------
 // RecordingEmitter

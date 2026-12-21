@@ -1,7 +1,6 @@
 //! Tests for the update check and repair of a model that has a projector.
 
 use std::path::Path;
-use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -10,7 +9,7 @@ use sha2::{Digest, Sha256};
 
 use super::*;
 use crate::domain::{Model, NewModel, NewModelFile};
-use crate::ports::huggingface::fake_hub::{FakeHub, hub_file};
+use crate::ports::huggingface::fake_hub::{FakeHub, hub_file, undigested_file};
 use crate::ports::{AskedDownloads, FirstBytesParser, ModelFilesRepositoryPort};
 use crate::services::model_projector::tests::OneModelRepo;
 
@@ -113,17 +112,14 @@ pub(super) fn fixture_queueing_on(
 
 // ── The update check ─────────────────────────────────────────────────────
 
+/// A projector whose SHA-256 on the Hub is not the one stored is a change,
+/// read from one request for the repository.
 #[tokio::test]
 async fn the_update_check_reports_a_changed_projector_oid() {
     let rows = vec![row(0, WEIGHTS, "w-oid"), row(1, PROJECTOR, "p-old")];
-    let hub = FakeHub {
-        weights: vec![hub_file(WEIGHTS, 1, "w-oid")],
-        projectors: vec![
-            hub_file("mmproj-BF16.gguf", 1, "other"),
-            hub_file(PROJECTOR, 1, "p-new"),
-        ],
-        ..Default::default()
-    };
+    let hub = FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 1, "w-oid")])
+        .with_projector(REPO, hub_file("mmproj-BF16.gguf", 1, "other"))
+        .with_projector(REPO, hub_file(PROJECTOR, 1, "p-new"));
     let f = fixture(Path::new("/models/zeta"), rows, hub);
 
     let result = f.service.check_for_updates(1).await.unwrap();
@@ -136,35 +132,30 @@ async fn the_update_check_reports_a_changed_projector_oid() {
     assert_eq!(change.index, 1);
     assert_eq!(change.old_oid, "p-old");
     assert_eq!(change.new_oid, "p-new");
+    assert_eq!(f.hub.snapshots_of(REPO), 1);
 }
 
 #[tokio::test]
 async fn an_unchanged_projector_is_no_update() {
     let rows = vec![row(0, WEIGHTS, "w-oid"), row(1, PROJECTOR, "p-oid")];
-    let hub = FakeHub {
-        weights: vec![hub_file(WEIGHTS, 1, "w-oid")],
-        projectors: vec![hub_file(PROJECTOR, 1, "p-oid")],
-        ..Default::default()
-    };
+    let hub = FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 1, "w-oid")])
+        .with_projector(REPO, hub_file(PROJECTOR, 1, "p-oid"));
     let f = fixture(Path::new("/models/zeta"), rows, hub);
 
     let result = f.service.check_for_updates(1).await.unwrap();
 
     assert!(!result.update_available);
     assert!(result.details.is_none());
-    assert_eq!(f.hub.file_listings.load(Ordering::Relaxed), 1);
+    assert_eq!(f.hub.snapshots_of(REPO), 1);
 }
 
 /// A model downloaded without a projector has no row for one, and the
-/// repository's files are not listed for it.
+/// repository's projector is not compared.
 #[tokio::test]
 async fn a_model_without_a_projector_row_checks_its_weights_alone() {
     let rows = vec![row(0, WEIGHTS, "w-old")];
-    let hub = FakeHub {
-        weights: vec![hub_file(WEIGHTS, 1, "w-new")],
-        projectors: vec![hub_file(PROJECTOR, 1, "p-new")],
-        ..Default::default()
-    };
+    let hub = FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 1, "w-new")])
+        .with_projector(REPO, hub_file(PROJECTOR, 1, "p-new"));
     let f = fixture(Path::new("/models/zeta"), rows, hub);
 
     let result = f.service.check_for_updates(1).await.unwrap();
@@ -172,7 +163,7 @@ async fn a_model_without_a_projector_row_checks_its_weights_alone() {
     let details = result.details.expect("the weights changed");
     assert_eq!(details.changed_shards, 1);
     assert_eq!(details.changes[0].file_path, WEIGHTS);
-    assert_eq!(f.hub.file_listings.load(Ordering::Relaxed), 0);
+    assert_eq!(f.hub.snapshots_of(REPO), 1);
 }
 
 // ── Repair ───────────────────────────────────────────────────────────────
@@ -193,11 +184,8 @@ fn corrupt_projector_on_disk(dir: &Path) -> Vec<ModelFile> {
 async fn a_corrupt_projector_is_deleted_and_its_group_is_queued_again() {
     let dir = tempfile::tempdir().unwrap();
     let rows = corrupt_projector_on_disk(dir.path());
-    let hub = FakeHub {
-        weights: vec![hub_file(WEIGHTS, 7, "w-oid")],
-        projectors: vec![hub_file(PROJECTOR, 9, "p-oid")],
-        ..Default::default()
-    };
+    let hub = FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 7, "w-oid")])
+        .with_projector(REPO, hub_file(PROJECTOR, 9, "p-oid"));
     let f = fixture(dir.path(), rows, hub);
 
     let started = f.service.repair_model(1, None).await.unwrap();
@@ -214,7 +202,7 @@ async fn a_corrupt_projector_is_deleted_and_its_group_is_queued_again() {
         [(REPO.to_owned(), Some("Q8_0".to_owned()))]
     );
     // What was queued is a group that holds the projector.
-    let group = download_group(f.hub.as_ref(), Some(&FirstBytesParser), REPO, "Q8_0")
+    let group = download_group(f.hub.as_ref(), &FirstBytesParser, &f.hub.repos[0], "Q8_0")
         .await
         .unwrap();
     assert!(group.files().any(|file| file.path == PROJECTOR));
@@ -226,11 +214,8 @@ async fn a_corrupt_projector_is_deleted_and_its_group_is_queued_again() {
 async fn a_corrupt_projector_no_download_fetches_is_left_in_place() {
     let dir = tempfile::tempdir().unwrap();
     let rows = corrupt_projector_on_disk(dir.path());
-    let hub = FakeHub {
-        weights: vec![hub_file(WEIGHTS, 7, "w-oid")],
-        projectors: vec![hub_file("mmproj-BF16.gguf", 9, "other")],
-        ..Default::default()
-    };
+    let hub = FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 7, "w-oid")])
+        .with_projector(REPO, hub_file("mmproj-BF16.gguf", 9, "other"));
     let f = fixture(dir.path(), rows, hub);
 
     let refused = f.service.repair_model(1, None).await.unwrap_err();
@@ -241,6 +226,52 @@ async fn a_corrupt_projector_no_download_fetches_is_left_in_place() {
     assert!(f.queued.asked().is_empty(), "nothing is queued");
 }
 
+/// The Hub gives no SHA-256 for the projector a download would fetch, so
+/// that download would be refused: the repair is refused first, with every
+/// file still in place.
+#[tokio::test]
+async fn a_repair_whose_download_would_be_refused_deletes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let rows = corrupt_projector_on_disk(dir.path());
+    let hub = FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 7, "w-oid")])
+        .with_projector(REPO, undigested_file(PROJECTOR, 9));
+    let f = fixture(dir.path(), rows, hub);
+
+    let refused = f.service.repair_model(1, None).await.unwrap_err();
+
+    assert_eq!(
+        refused,
+        format!(
+            "{PROJECTOR} in {REPO} has no SHA-256 on Hugging Face, so its bytes could not be \
+             checked. It is not downloaded."
+        )
+    );
+    assert!(dir.path().join(PROJECTOR).exists(), "nothing is deleted");
+    assert!(f.queued.asked().is_empty(), "nothing is queued");
+}
+
+/// The same for weights the Hub gives no SHA-256 for, beside a healthy
+/// projector.
+#[tokio::test]
+async fn corrupt_weights_with_no_sha256_on_the_hub_are_left_in_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let rows = corrupt_projector_on_disk(dir.path());
+    std::fs::write(dir.path().join(PROJECTOR), "projector").unwrap();
+    std::fs::write(dir.path().join(WEIGHTS), "damaged").unwrap();
+    let hub = FakeHub::repo(REPO, vec![undigested_file(WEIGHTS, 7)])
+        .with_projector(REPO, hub_file(PROJECTOR, 9, "p-oid"));
+    let f = fixture(dir.path(), rows, hub);
+
+    let refused = f.service.repair_model(1, None).await.unwrap_err();
+
+    assert!(
+        refused.starts_with(&format!("{WEIGHTS} in {REPO} has no SHA-256")),
+        "{refused}"
+    );
+    assert!(dir.path().join(WEIGHTS).exists(), "nothing is deleted");
+    assert!(f.queued.asked().is_empty(), "nothing is queued");
+}
+
 /// The same projector beside corrupt weights: the weights are repaired, and
 /// the projector the download would not bring back still stays.
 #[tokio::test]
@@ -248,10 +279,7 @@ async fn corrupt_weights_are_repaired_around_a_projector_that_is_kept() {
     let dir = tempfile::tempdir().unwrap();
     let rows = corrupt_projector_on_disk(dir.path());
     std::fs::write(dir.path().join(WEIGHTS), "damaged").unwrap();
-    let hub = FakeHub {
-        weights: vec![hub_file(WEIGHTS, 7, "w-oid")],
-        ..Default::default()
-    };
+    let hub = FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 7, "w-oid")]);
     let f = fixture(dir.path(), rows, hub);
 
     f.service.repair_model(1, None).await.unwrap();
@@ -266,11 +294,8 @@ async fn corrupt_weights_are_repaired_around_a_projector_that_is_kept() {
 async fn a_projector_named_by_its_index_is_repaired() {
     let dir = tempfile::tempdir().unwrap();
     let rows = corrupt_projector_on_disk(dir.path());
-    let hub = FakeHub {
-        weights: vec![hub_file(WEIGHTS, 7, "w-oid")],
-        projectors: vec![hub_file(PROJECTOR, 9, "p-new")],
-        ..Default::default()
-    };
+    let hub = FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 7, "w-oid")])
+        .with_projector(REPO, hub_file(PROJECTOR, 9, "p-new"));
     let f = fixture(dir.path(), rows, hub);
 
     f.service.repair_model(1, Some(vec![1])).await.unwrap();

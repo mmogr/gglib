@@ -128,10 +128,7 @@ async fn a_repair_after_an_unlink_deletes_nothing_in_the_companions_folder() {
         .set_component(id, ComponentRole::Vae, None, &NoopGgufParser)
         .await
         .unwrap();
-    let hub = FakeHub {
-        weights: vec![hub_file(WEIGHTS, 7, "w-oid")],
-        ..FakeHub::default()
-    };
+    let hub = FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 7, "w-oid")]);
     let queued = Arc::new(AskedDownloads::default());
     let service = ModelVerificationService::new(
         repo,

@@ -12,7 +12,7 @@ use tempfile::TempDir;
 use super::*;
 use crate::GglibError;
 use crate::library::Library;
-use crate::test_hub::TestHub;
+use crate::test_hub::recorded_hub;
 use crate::test_library::{PHONE, dirs_in, library_over, wait};
 use crate::verdict::MissingInput;
 
@@ -81,7 +81,7 @@ fn models_dir(root: &TempDir) -> PathBuf {
 #[test]
 fn an_installed_model_says_its_size_context_and_what_it_can_do() {
     let root = TempDir::new().unwrap();
-    let library = library_over(TestHub::default(), &root);
+    let library = library_over(recorded_hub(), &root);
     let weights = file(&models_dir(&root).join("o_r/model.Q4_K_M.gguf"), MIB);
     let id = store(&library, &weights, None, &["reasoning", "agent"]);
 
@@ -104,7 +104,7 @@ fn an_installed_model_says_its_size_context_and_what_it_can_do() {
 #[test]
 fn installed_models_of_one_name_say_their_own_quantization() {
     let root = TempDir::new().unwrap();
-    let library = library_over(TestHub::default(), &root);
+    let library = library_over(recorded_hub(), &root);
     let folder = models_dir(&root).join("o_r");
     let stored: Vec<i64> = ["Q4_K_M", "Q8_0"]
         .into_iter()
@@ -151,7 +151,7 @@ fn installed_models_of_one_name_say_their_own_quantization() {
 #[test]
 fn a_one_file_download_shows_its_headers_type_and_keeps_its_hub_label() {
     let root = TempDir::new().unwrap();
-    let library = library_over(TestHub::default(), &root);
+    let library = library_over(recorded_hub(), &root);
     let weights = file(&models_dir(&root).join("o_r/z_image-Q8_0.gguf"), MIB);
     let mut model = test_model(&weights, None, &[]);
     model.variant_label = Some("z_image-Q8_0".to_owned());
@@ -175,7 +175,7 @@ fn a_one_file_download_shows_its_headers_type_and_keeps_its_hub_label() {
 #[test]
 fn an_installed_model_is_judged_at_the_reading_the_library_holds() {
     let root = TempDir::new().unwrap();
-    let library = library_over(TestHub::default(), &root);
+    let library = library_over(recorded_hub(), &root);
     let weights = file(&models_dir(&root).join("o_r/model.Q4_K_M.gguf"), MIB);
     store(&library, &weights, None, &[]);
 
@@ -200,7 +200,7 @@ fn an_installed_model_is_judged_at_the_reading_the_library_holds() {
 #[test]
 fn removing_a_model_deletes_every_shard_its_row_and_the_folder_it_emptied() {
     let root = TempDir::new().unwrap();
-    let library = library_over(TestHub::default(), &root);
+    let library = library_over(recorded_hub(), &root);
     let folder = models_dir(&root).join("o_r");
     let shards = ["Q8_0/X-00001-of-00002.gguf", "Q8_0/X-00002-of-00002.gguf"];
     let paths: Vec<PathBuf> = shards
@@ -223,7 +223,7 @@ fn removing_a_model_deletes_every_shard_its_row_and_the_folder_it_emptied() {
 #[test]
 fn removing_a_model_keeps_a_file_another_model_names() {
     let root = TempDir::new().unwrap();
-    let library = library_over(TestHub::default(), &root);
+    let library = library_over(recorded_hub(), &root);
     let folder = models_dir(&root).join("o_r");
     let projector = file(&folder.join("mmproj-F16.gguf"), 512);
     let q4 = file(&folder.join("X.Q4_K_M.gguf"), 1024);
@@ -245,7 +245,7 @@ fn removing_a_model_keeps_a_file_another_model_names() {
 #[test]
 fn removing_a_model_the_library_does_not_hold_is_not_found() {
     let root = TempDir::new().unwrap();
-    let library = library_over(TestHub::default(), &root);
+    let library = library_over(recorded_hub(), &root);
 
     assert_eq!(wait(library.remove(404)), Err(GglibError::NotFound));
 }
