@@ -40,7 +40,6 @@ impl ModelOrigin<'_> {
 /// `HuggingFace`-specific inputs to [`ModelOrigin::HuggingFace`].
 pub struct HfOrigin<'a> {
     pub repo_id: &'a str,
-    pub commit_sha: &'a str,
     pub hf_tags: &'a [String],
     /// The name the uploader gave the variant downloaded (`UD-Q4_K_XL`).
     pub variant_label: Option<String>,
@@ -254,16 +253,11 @@ pub fn build_new_model(
             model.tags = gguf_tags;
         }
         ModelOrigin::HuggingFace(hf) => {
-            // The quant the download asked for names the Hub's files, which an
-            // update check and an upgrade look up again: `UD-Q4_K_XL` states
-            // `Q4_K_M` in its header. The header's type stands in, through
-            // `Model::quant_label`, only when it asked for none.
+            // The label the download asked for names the Hub's files, which an
+            // update check, an upgrade and a repair look up again:
+            // `UD-Q4_K_XL` states `Q4_K_M` in its header.
             model.variant_label.clone_from(&hf.variant_label);
             model.hf_repo_id = Some(hf.repo_id.to_string());
-            model.hf_commit_sha = Some(hf.commit_sha.to_string());
-            model.hf_filename = Some(file_path.file_name().unwrap().to_string_lossy().to_string());
-            model.download_date = Some(Utc::now());
-            model.file_paths = hf.file_paths.map(<[PathBuf]>::to_vec);
             model.tags = merge_tags(gguf_tags, hf.hf_tags);
         }
     }
@@ -330,7 +324,6 @@ mod tests {
     ) -> ModelOrigin<'a> {
         ModelOrigin::HuggingFace(HfOrigin {
             repo_id,
-            commit_sha: "abc123",
             hf_tags,
             variant_label: Some("UD-Q4_K_XL".to_owned()),
             file_paths: None,
@@ -427,12 +420,6 @@ mod tests {
 
         let asked = hf_origin("unsloth/Qwen3-8B-GGUF", &hf_tags);
         assert_eq!(import(&asked).as_deref(), Some("UD-Q4_K_XL"));
-
-        let mut unasked = hf_origin("unsloth/Qwen3-8B-GGUF", &hf_tags);
-        if let ModelOrigin::HuggingFace(hf) = &mut unasked {
-            hf.variant_label = None;
-        }
-        assert_eq!(import(&unasked).as_deref(), Some("Q8_0"));
     }
 
     /// The type and the bits per weight are the header's, and never the

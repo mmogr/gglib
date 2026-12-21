@@ -972,7 +972,7 @@ async fn model_retag_is_wired_and_404s_on_unknown_id() {
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
 }
 
-/// Same contract for the upgrade pair.
+/// Same contract for the update check and the upgrade.
 #[tokio::test]
 async fn model_upgrade_routes_are_wired_and_404_on_unknown_id() {
     let app = test_app(CorsConfig::AllowAll).await;
@@ -982,7 +982,7 @@ async fn model_upgrade_routes_are_wired_and_404_on_unknown_id() {
         .oneshot(
             authed()
                 .header("Host", "127.0.0.1:9887")
-                .uri("/api/models/999999/upgrade-check")
+                .uri("/api/models/999999/updates")
                 .body(Body::empty())
                 .unwrap(),
         )

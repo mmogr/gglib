@@ -1,4 +1,4 @@
--- generation 13
+-- generation 14
 
 CREATE INDEX idx_agentic_results_model ON benchmark_agentic_results(model_id, created_at DESC);
 
@@ -231,16 +231,12 @@ CREATE TABLE models (
     metadata TEXT,
     added_at TEXT NOT NULL,
     hf_repo_id TEXT,
-    hf_commit_sha TEXT,
-    hf_filename TEXT,
-    download_date TEXT,
-    last_update_check TEXT,
     tags TEXT DEFAULT '[]',
     model_key TEXT NOT NULL,
-    file_paths_json TEXT,
     capabilities INTEGER DEFAULT 0,
     template_caps TEXT,
-    image_family TEXT
+    image_family TEXT,
+    CHECK (hf_repo_id IS NULL OR (variant_label IS NOT NULL AND variant_label <> ''))
 );
 
 CREATE TABLE schema_generation (generation INTEGER NOT NULL);

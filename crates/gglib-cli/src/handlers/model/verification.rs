@@ -109,8 +109,8 @@ pub(crate) async fn execute_verify(
     Ok(())
 }
 
-/// Whether `gglib model verify` exits 1 on this verdict: only when a file
-/// is corrupt or missing. A model with nothing to compare does not fail.
+/// Whether `gglib model verify` exits 1 on this verdict: when a file is
+/// corrupt or missing.
 pub(super) fn fails(health: &OverallHealth) -> bool {
     *health == OverallHealth::Unhealthy
 }
@@ -135,12 +135,11 @@ pub(super) fn summary(report: &VerificationReport) -> String {
     out
 }
 
-/// The verdict's line: `Overall Health: ⚠ Unverifiable`.
+/// The verdict's line: `Overall Health: ✗ Unhealthy`.
 pub(super) fn overall_line(health: &OverallHealth) -> String {
     let mark = match health {
         OverallHealth::Healthy => "✓",
         OverallHealth::Unhealthy => "✗",
-        OverallHealth::Unverifiable => "⚠",
     };
     format!("Overall Health: {mark} {}", health.word())
 }

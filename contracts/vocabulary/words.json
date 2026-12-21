@@ -135,10 +135,6 @@
     {
       "state": "unhealthy",
       "word": "Unhealthy"
-    },
-    {
-      "state": "unverifiable",
-      "word": "Unverifiable"
     }
   ],
   "file_health": [
@@ -163,6 +159,24 @@
     {
       "state": "2",
       "word": "2 files damaged"
+    }
+  ],
+  "update": [
+    {
+      "state": "0,0,0",
+      "word": "Up to date"
+    },
+    {
+      "state": "1,0,0",
+      "word": "1 file changed"
+    },
+    {
+      "state": "2,1,1",
+      "word": "2 files changed, 1 added, 1 gone"
+    },
+    {
+      "state": "0,1,2",
+      "word": "1 file added, 2 gone"
     }
   ]
 }

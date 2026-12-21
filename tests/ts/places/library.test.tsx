@@ -29,7 +29,7 @@ const transport = vi.hoisted(() => ({
   cancelDownload: vi.fn(async (_id: string) => {}),
   removeFromQueue: vi.fn(async (_id: string) => {}),
   queueDownload: vi.fn(async (_p: { modelId: string; quantization?: string }) => ({ id: 'owner/zeta-GGUF:Q8_0' })),
-  upgradeModel: vi.fn(async (_id: number) => ({ latest_sha: 'abc', id: 'owner/zeta-GGUF:Q8_0' })),
+  upgradeModel: vi.fn(async (_id: number) => ({ id: 'owner/zeta-GGUF:Q8_0' })),
   listPairedModels: vi.fn(),
 }));
 // The proxy's live dashboard: the test sends its frames.

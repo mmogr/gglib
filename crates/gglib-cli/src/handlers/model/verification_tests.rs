@@ -18,20 +18,6 @@ fn the_verdict_line_says_each_verdict_with_its_mark() {
         overall_line(&OverallHealth::Unhealthy),
         "Overall Health: ✗ Unhealthy"
     );
-    assert_eq!(
-        overall_line(&OverallHealth::Unverifiable),
-        "Overall Health: ⚠ Unverifiable"
-    );
-}
-
-/// A model with no file to compare is unverifiable on the line, not
-/// healthy.
-#[test]
-fn a_model_with_no_file_to_compare_prints_unverifiable() {
-    assert_eq!(
-        overall_line(&OverallHealth::of(&[])),
-        "Overall Health: ⚠ Unverifiable"
-    );
 }
 
 #[test]

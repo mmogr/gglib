@@ -42,6 +42,20 @@ pub fn weights_paths(file_path: &std::path::Path) -> Vec<std::path::PathBuf> {
         .collect()
 }
 
+/// The first shard of the multi-part GGUF `file_path` is a shard of, by
+/// its name alone (no file is asked of the disk); `None` when it is no
+/// shard, or is the first.
+///
+/// What a model's row holds as its `file_path` when `file_path` is one of
+/// its later shards.
+#[must_use]
+pub fn first_shard_path(file_path: &std::path::Path) -> Option<std::path::PathBuf> {
+    let file_name = file_path.file_name()?.to_str()?;
+    let (prefix, total) = parse_shard_name(file_name)?;
+    let first = format!("{prefix}-00001-of-{total:05}.gguf");
+    (first != file_name).then(|| file_path.with_file_name(first))
+}
+
 /// Total on-disk size of a model's weights in bytes.
 ///
 /// For a multi-part GGUF this sums every shard ([`weights_paths`]), since
@@ -82,6 +96,20 @@ mod tests {
     use super::*;
 
     // ── Shard-name parsing ───────────────────────────────────────────────
+
+    #[test]
+    fn a_later_shard_names_its_first_and_any_other_file_none() {
+        use std::path::{Path, PathBuf};
+        assert_eq!(
+            first_shard_path(Path::new("/m/X-Q8_0-00003-of-00004.gguf")),
+            Some(PathBuf::from("/m/X-Q8_0-00001-of-00004.gguf"))
+        );
+        assert_eq!(
+            first_shard_path(Path::new("/m/X-Q8_0-00001-of-00004.gguf")),
+            None
+        );
+        assert_eq!(first_shard_path(Path::new("/m/X-Q8_0.gguf")), None);
+    }
 
     #[test]
     fn parses_a_multipart_shard_name() {

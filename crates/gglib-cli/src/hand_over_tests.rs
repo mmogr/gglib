@@ -120,16 +120,19 @@ fn the_copy_chosen_opens_exactly_the_librarys_generation() {
     assert_eq!(got.opener(14), None);
 }
 
+/// A generation newer than this build's.
+const NEWER: i64 = SCHEMA_GENERATION + 1;
+
 #[test]
 fn a_refusal_names_the_copy_that_opens_the_library() {
-    let got = machine(true, vec![other("/new/gglib", Some(14))]);
+    let got = machine(true, vec![other("/new/gglib", Some(NEWER))]);
 
-    let said = refusal(&newer(14), &got, got.opener(14));
+    let said = refusal(&newer(NEWER), &got, got.opener(NEWER));
 
     assert!(said.contains("/old/gglib"), "{said}");
     assert!(
         said.contains(&format!(
-            "generation 14; this build knows {SCHEMA_GENERATION}"
+            "generation {NEWER}; this build knows {SCHEMA_GENERATION}"
         )),
         "{said}"
     );
@@ -144,7 +147,7 @@ fn a_refusal_names_the_copy_that_opens_the_library() {
 fn a_refusal_with_no_copy_to_run_says_so() {
     let got = machine(true, vec![other("/as-old/gglib", Some(10))]);
 
-    let said = refusal(&newer(14), &got, got.opener(14));
+    let said = refusal(&newer(NEWER), &got, got.opener(NEWER));
 
     assert!(said.contains("No other gglib on PATH opens it"), "{said}");
 }
@@ -153,7 +156,7 @@ fn a_refusal_with_no_copy_to_run_says_so() {
 fn a_copy_that_did_not_say_what_it_opens_is_named() {
     let got = machine(true, vec![other("/slow/gglib", None)]);
 
-    let said = refusal(&newer(14), &got, got.opener(14));
+    let said = refusal(&newer(NEWER), &got, got.opener(NEWER));
 
     assert!(
         said.contains("/slow/gglib (1.2.3) did not say what it opens"),
@@ -172,9 +175,9 @@ fn any_other_error_is_returned_as_it_is() {
 
 #[test]
 fn a_build_off_path_is_told_how_to_keep_a_library_of_its_own() {
-    let got = machine(false, vec![other("/new/gglib", Some(14))]);
+    let got = machine(false, vec![other("/new/gglib", Some(NEWER))]);
 
-    let said = refusal(&newer(14), &got, got.opener(14));
+    let said = refusal(&newer(NEWER), &got, got.opener(NEWER));
 
     assert!(said.contains("/new/gglib (1.2.3) opens it"), "{said}");
     assert!(

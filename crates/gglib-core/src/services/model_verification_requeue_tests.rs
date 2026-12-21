@@ -12,10 +12,19 @@ use crate::ports::AskedDownloads;
 use crate::ports::huggingface::fake_hub::{FakeHub, hub_file};
 use crate::services::{RepairStarted, missing_after_repair};
 
-/// A repository holding [`WEIGHTS`].
+/// A repository holding [`WEIGHTS`], labelled `Q8_0`, beside `Q4_K_M`.
 fn hub() -> FakeHub {
-    FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 7, "w-oid")])
+    FakeHub::repo(
+        REPO,
+        vec![
+            hub_file(WEIGHTS, 7, "w-oid"),
+            hub_file(SIBLING, 7, "q4-oid"),
+        ],
+    )
 }
+
+/// Another variant of [`REPO`], so its labels are the short ones.
+const SIBLING: &str = "zeta.Q4_K_M.gguf";
 
 /// A repository whose `Q8_0` variant is `shards`: what a download of it
 /// fetches.
@@ -25,6 +34,7 @@ fn hub_with(shards: &[&str]) -> FakeHub {
         shards
             .iter()
             .map(|shard| hub_file(shard, 7, "s-oid"))
+            .chain([hub_file(SIBLING, 7, "q4-oid")])
             .collect(),
     )
 }
@@ -44,20 +54,11 @@ fn stored_as(dir: &Path, quantization: &str, queued: AskedDownloads) -> Fixture 
 
 // ── The label asked for ──────────────────────────────────────────────────
 
-/// A stored label the repository still has is asked of the queue as it was
-/// stored; a stale one gives way to the label of the variant that holds the
-/// model's file. The repository is asked for once.
+/// The label the model was stored with is asked of the queue as it was
+/// stored. The repository is asked for once.
 #[tokio::test]
 async fn a_repair_asks_for_the_label_the_model_was_stored_with() {
-    let stored = [
-        ("Q8_0", "Q8_0"),
-        ("q8_0", "q8_0"),
-        ("zeta.Q8_0", "zeta.Q8_0"),
-        ("q4_k_m", "zeta.Q8_0"),
-        ("Q3_K_P", "zeta.Q8_0"),
-        ("FastMTP-32K", "zeta.Q8_0"),
-    ];
-    for (stored, asked) in stored {
+    for stored in ["Q8_0", "q8_0"] {
         let dir = tempfile::tempdir().unwrap();
         let f = stored_as(dir.path(), stored, AskedDownloads::default());
 
@@ -70,62 +71,72 @@ async fn a_repair_asks_for_the_label_the_model_was_stored_with() {
         );
         assert_eq!(
             f.queued.asked(),
-            [(REPO.to_owned(), Some(asked.to_owned()))],
+            [(REPO.to_owned(), Some(stored.to_owned()))],
             "the queue, for a model stored as {stored}"
         );
-        assert_eq!(started.id, format!("{REPO}:{asked}"));
+        assert_eq!(started.id, format!("{REPO}:{stored}"));
     }
 }
 
-/// A model stored with no label is repaired at the label of the variant
-/// that holds its file, read from the repository's snapshot.
+/// A model stored with no label names no variant to fetch: it is refused
+/// before the Hub is asked, while the file is still there.
 #[tokio::test]
-async fn a_model_stored_without_a_label_is_repaired_at_the_variant_holding_its_file() {
+async fn a_model_stored_without_a_label_is_refused_before_anything_is_deleted() {
     let dir = tempfile::tempdir().unwrap();
     let f = stored_as(dir.path(), "", AskedDownloads::default());
 
-    let started = f.service.repair_model(1, None).await.unwrap();
-
-    assert_eq!(f.hub.snapshots_of(REPO), 1);
-    assert_eq!(started.id, format!("{REPO}:zeta.Q8_0"));
-}
-
-/// A model stored with no label whose file no variant holds is refused
-/// while the file is still there: nothing stands in for the label.
-#[tokio::test]
-async fn a_model_no_variant_holds_is_refused_before_anything_is_deleted() {
-    let dir = tempfile::tempdir().unwrap();
-    let rows = Arc::new(Rows(corrupt_weights(dir.path())));
-    let hub = FakeHub::repo(REPO, vec![hub_file("zeta.Q4_K_M.gguf", 7, "w-oid")]);
-    let f = fixture_queueing_on(dir.path(), "", rows, hub, AskedDownloads::default());
-
     let refused = f.service.repair_model(1, None).await.unwrap_err();
 
-    assert_eq!(refused, crate::domain::NO_HUB_LABEL);
+    assert_eq!(
+        refused,
+        "Model does not have HuggingFace repository information"
+    );
+    assert_eq!(f.hub.snapshots_of(REPO), 0, "the Hub is not asked");
     assert!(dir.path().join(WEIGHTS).exists(), "nothing is deleted");
     assert!(f.queued.asked().is_empty(), "nothing is queued");
 }
 
-/// A stored label the repository has no variant of is refused while the
-/// file is still there.
+/// A stored label the repository has no variant of is refused, by name,
+/// while the file is still there: no other variant stands in for it.
 #[tokio::test]
 async fn a_label_the_repository_has_no_variant_of_is_refused_before_anything_is_deleted() {
     let dir = tempfile::tempdir().unwrap();
     let rows = Arc::new(Rows(corrupt_weights(dir.path())));
-    let f = fixture_queueing_on(
-        dir.path(),
-        "BANANA",
-        rows,
-        FakeHub::repo(REPO, Vec::new()),
-        AskedDownloads::default(),
+    let f = fixture_queueing_on(dir.path(), "Q6_K", rows, hub(), AskedDownloads::default());
+
+    let refused = f.service.repair_model(1, None).await.unwrap_err();
+
+    assert_eq!(
+        refused,
+        format!(
+            "No variant of {REPO} is labelled 'Q6_K' any more, so this model's files cannot \
+             be found there; download the model again to check or update it"
+        )
     );
+    assert!(dir.path().join(WEIGHTS).exists(), "nothing is deleted");
+    assert!(f.queued.asked().is_empty(), "nothing is queued");
+}
+
+/// A stored label is compared with the repository's labels as it is, never
+/// read as a request: a label another variant holds as a token
+/// (`UD-Q8_0`) does not stand in for it, and nothing is deleted.
+#[tokio::test]
+async fn a_label_only_another_variant_holds_as_a_token_is_refused_before_anything_is_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let rows = Arc::new(Rows(corrupt_weights(dir.path())));
+    let hub = FakeHub::repo(
+        REPO,
+        vec![
+            hub_file("zeta.UD-Q8_0.gguf", 7, "ud-oid"),
+            hub_file(SIBLING, 7, "q4-oid"),
+        ],
+    );
+    let f = fixture_queueing_on(dir.path(), "Q8_0", rows, hub, AskedDownloads::default());
 
     let refused = f.service.repair_model(1, None).await.unwrap_err();
 
     assert!(
-        refused.starts_with(&format!(
-            "no variant of {REPO} is labelled 'BANANA' any more"
-        )),
+        refused.starts_with(&format!("No variant of {REPO} is labelled 'Q8_0' any more")),
         "{refused}"
     );
     assert!(dir.path().join(WEIGHTS).exists(), "nothing is deleted");
@@ -180,7 +191,7 @@ async fn a_repository_without_the_files_stops_a_repair_before_anything_is_delete
     let failed = f.service.repair_model(1, None).await.unwrap_err();
 
     assert!(
-        failed.starts_with("no variant of owner/zeta-GGUF is labelled 'Q8_0' any more"),
+        failed.starts_with("No variant of owner/zeta-GGUF is labelled 'Q8_0' any more"),
         "{failed}"
     );
     assert!(dir.path().join(WEIGHTS).exists(), "nothing is deleted");

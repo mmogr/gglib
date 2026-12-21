@@ -104,8 +104,6 @@ pub(crate) struct CompletedJob {
     /// The label of the variant downloaded, for model registration: what
     /// the download's ID names; `None` when it names none.
     pub variant_label: Option<String>,
-    /// List of file names downloaded.
-    pub files: Vec<String>,
 }
 
 /// Run a download job to completion.
@@ -156,7 +154,6 @@ pub(super) fn completed(job: &DownloadJob) -> Result<CompletedJob, DownloadError
         all_paths,
         repo_id,
         variant_label,
-        files: job.destination.files.clone(),
     })
 }
 

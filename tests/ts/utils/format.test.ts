@@ -237,27 +237,12 @@ describe('getHuggingFaceUrl', () => {
     expect(getHuggingFaceUrl('')).toBeNull();
   });
 
-  it('returns repo URL without filename', () => {
+  it('returns the repository URL', () => {
     expect(getHuggingFaceUrl('TheBloke/Llama-2-7B-GGUF')).toBe(
       'https://huggingface.co/TheBloke/Llama-2-7B-GGUF'
     );
     expect(getHuggingFaceUrl('meta-llama/Meta-Llama-3-8B')).toBe(
       'https://huggingface.co/meta-llama/Meta-Llama-3-8B'
-    );
-  });
-
-  it('returns file URL with filename', () => {
-    expect(getHuggingFaceUrl('TheBloke/Llama-2-7B-GGUF', 'llama-2-7b.Q4_K_M.gguf')).toBe(
-      'https://huggingface.co/TheBloke/Llama-2-7B-GGUF/blob/main/llama-2-7b.Q4_K_M.gguf'
-    );
-  });
-
-  it('handles null/undefined filename', () => {
-    expect(getHuggingFaceUrl('TheBloke/Llama-2-7B-GGUF', null)).toBe(
-      'https://huggingface.co/TheBloke/Llama-2-7B-GGUF'
-    );
-    expect(getHuggingFaceUrl('TheBloke/Llama-2-7B-GGUF', undefined)).toBe(
-      'https://huggingface.co/TheBloke/Llama-2-7B-GGUF'
     );
   });
 });

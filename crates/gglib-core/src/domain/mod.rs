@@ -50,7 +50,6 @@ pub(crate) mod query;
 pub(crate) mod reasoning_effort;
 pub mod recommendation;
 pub(crate) mod residency;
-pub mod revision;
 pub mod runs;
 pub(crate) mod runtime_capabilities;
 mod runtime_kind;
@@ -69,10 +68,9 @@ pub mod variant_fit;
 
 // Re-export model types at the domain level for convenience
 pub use machine::{Machine, ModelAction, ModelRef, UNNAMED_PAIRED, machine_name};
-pub use model::{Model, ModelComponent, NO_HUB_LABEL, NewModel};
+pub use model::{Model, ModelComponent, NewModel};
 pub use model_detail::{ComponentLinkDto, ModelDetailDto, ModelLookup};
 pub use model_file::{ModelFile, ModelFileRole, ModelFolder, NewModelFile, SameFile};
-pub use revision::{Revision, RevisionKind};
 
 // Re-export query types at the domain level for convenience
 pub use query::{ModelListQuery, ModelSortBy, SortOrder, apply_query};

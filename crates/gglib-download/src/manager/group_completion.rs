@@ -10,7 +10,6 @@ use std::path::Path;
 use gglib_core::domain::{ComponentRole, Model};
 use gglib_core::paths::canonical_model_path;
 use gglib_core::ports::{CompletedDownload, Resolution};
-use gglib_core::utils::shard_filename::base_shard_filename;
 
 use super::shard_group_tracker::{GroupComplete, GroupMetadata};
 use super::worker::CompletedJob;
@@ -21,20 +20,14 @@ impl GroupMetadata {
     /// commit, its tags and its files.
     ///
     /// The commit is the download's own repository's, which an image model's
-    /// companion, fetched at its own repository's, does not change. The
-    /// primary filename is the group's first file, a weights file, so the
-    /// projector's own job answers the same metadata as the weights'.
+    /// companion, fetched at its own repository's, does not change. Every
+    /// field comes from the download, so the projector's own job answers
+    /// the same metadata as the weights'.
     pub(super) fn of(completed: &CompletedJob, download: &Resolution) -> Self {
-        let primary = download
-            .files
-            .first()
-            .map(|file| file.path.as_str())
-            .or_else(|| completed.files.first().map(String::as_str));
         Self {
             repo_id: completed.repo_id.clone(),
             commit_sha: download.commit().to_owned(),
             variant_label: completed.variant_label.clone(),
-            primary_filename: primary.map_or_else(|| "unknown".to_string(), base_shard_filename),
             hf_tags: download.tags.clone(),
             file_entries: download.files.clone(),
         }

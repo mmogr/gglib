@@ -1,163 +1,95 @@
-//! Upgrading a model to its repository's latest revision: the check, and
-//! the download that follows it.
+//! Upgrading a model to what its repository holds now: the update check,
+//! and the download that follows it.
 //!
-//! One check for `gglib model upgrade` and the daemon's routes. The CLI
+//! One check for `gglib model check-updates`, `gglib model upgrade` and the
+//! daemon's routes ([`ModelOps::check_update`]), and the upgrade gates on
+//! it: a model the check finds up to date is not downloaded. The CLI
 //! downloads in its own process; the daemon queues the download.
 
-use std::future::Future;
 use std::sync::Arc;
 
-use gglib_core::domain::Revision;
 use gglib_core::download::DownloadError;
 use gglib_core::events::AppEvent;
-use gglib_core::hub_limit::{HubGate, OnLimit};
-use gglib_core::ports::ModelRegistrarPort;
-use gglib_download::cli_exec::{
-    CliDownloadResult, CliUpdateRequest, RowCallback, UpdateCheckResult, stored_variant_label,
-};
+use gglib_core::ports::{HfPortError, ModelRegistrarPort, RepositoryError};
+use gglib_core::services::{UpdateCheck, UpdateCheckError};
+use gglib_download::cli_exec::{CliDownloadResult, CliUpdateRequest, RowCallback};
 
 use crate::error::GuiError;
 use crate::models::ModelOps;
-use crate::types::{UpgradeCheck, UpgradeOutcome, UpgradeQueued};
+use crate::types::{UpgradeOutcome, UpgradeQueued};
 
 /// What an upgrade of a model starts from, once it may go ahead: the model,
-/// the repository and quantization it downloads again, and the Hub's answer.
+/// the repository and label it downloads again, and the update check.
 struct Due {
     model: gglib_core::Model,
     repo: String,
     quant: String,
-    check: UpdateCheckResult,
+    check: UpdateCheck,
 }
 
-/// Ask the Hub for `repo`'s latest commit, and compare it with `recorded`,
-/// meeting the Hub's rate limit as `on_limit` says and keeping it in `gate`.
-async fn hub_check(
-    repo: String,
-    recorded: Option<String>,
-    token: Option<String>,
-    (on_limit, gate): (OnLimit, Arc<HubGate>),
-) -> anyhow::Result<UpdateCheckResult> {
-    gglib_download::cli_exec::check_update(&repo, recorded.as_deref(), token, on_limit, gate).await
+/// What an update check that could not be made is to a caller of model
+/// `id`'s: a model that is not there is not found; one with nothing to
+/// compare, or whose label its repository does not have, a conflict in the
+/// check's sentence; the Hub's rate limit [`GuiError::HubLimited`]; and any
+/// other failure internal.
+fn check_refused(id: i64, error: UpdateCheckError) -> GuiError {
+    match error {
+        UpdateCheckError::Repository(RepositoryError::NotFound(_)) => GuiError::NotFound {
+            entity: "model",
+            id: id.to_string(),
+        },
+        refused @ (UpdateCheckError::NotFromHub { .. }
+        | UpdateCheckError::Hub(HfPortError::QuantizationNotFound { .. })) => {
+            GuiError::Conflict(refused.to_string())
+        }
+        UpdateCheckError::Hub(limited @ HfPortError::RateLimited { .. }) => {
+            GuiError::from_hub("Could not check for updates", limited)
+        }
+        other => GuiError::Internal(other.to_string()),
+    }
 }
 
 impl ModelOps {
-    /// What the Hub requests the core's own Hub client does not make do at
-    /// its rate limit, and the gate they keep it in.
-    fn hub_limits(&self) -> (OnLimit, Arc<HubGate>) {
-        (self.deps.core.on_hub_limit(), self.deps.core.hub_gate())
-    }
-
-    /// The repository an update check asks about. A model that did not come
-    /// from `HuggingFace` has none.
-    fn hf_repo(model: &gglib_core::Model) -> Result<String, GuiError> {
-        model.hf_repo_id.clone().ok_or_else(|| {
-            GuiError::ValidationFailed("Model is not from HuggingFace, cannot update".into())
-        })
-    }
-
-    /// Preconditions of the upgrade itself: the repository, and the label of
-    /// the variant it downloads again: the one stored, else the one of the
-    /// variant that holds the model's file, asked of the Hub with the core's
-    /// token.
-    ///
-    /// A stored label is taken as it is, with no listing: the download
-    /// resolves it against the repository's variants, and refuses a label
-    /// the repository no longer has with the labels it has.
-    async fn upgrade_source(
-        &self,
-        model: &gglib_core::Model,
-    ) -> Result<(String, String), GuiError> {
-        let repo = Self::hf_repo(model)?;
-        if let Some(label) = &model.variant_label {
-            return Ok((repo, label.clone()));
+    /// The repository and label an upgrade downloads again: the ones the
+    /// model was stored with. A model with either missing did not come from
+    /// `HuggingFace`, and is refused.
+    fn upgrade_source(model: &gglib_core::Model) -> Result<(String, String), GuiError> {
+        match (&model.hf_repo_id, &model.variant_label) {
+            (Some(repo), Some(label)) => Ok((repo.clone(), label.clone())),
+            _ => Err(GuiError::ValidationFailed(
+                "Model is not from HuggingFace, cannot update".into(),
+            )),
         }
-        let core = &self.deps.core;
-        let quant = stored_variant_label(
-            &repo,
-            model,
-            core.hf_token(),
-            core.on_hub_limit(),
-            core.hub_gate(),
-        )
-        .await
-        .map_err(|e| GuiError::Internal(e.to_string()))?
-        .ok_or_else(|| GuiError::ValidationFailed(gglib_core::domain::NO_HUB_LABEL.into()))?;
-        Ok((repo, quant))
     }
 
-    /// Whether the model's repository has a commit newer than the one
-    /// recorded for it: the comparison behind `gglib model check-updates`,
-    /// `gglib model upgrade` and the daemon's upgrade check, distinct from
-    /// the shard-level diff on `/{id}/updates`.
+    /// Model `id`'s update check: its files compared with what its
+    /// repository holds now, asked of the Hub once with the core's own
+    /// client, which meets the Hub's rate limit as the core was built to.
+    /// The one answer `gglib model check-updates`, `gglib model upgrade`,
+    /// the daemon's `GET /api/models/{id}/updates` and every upgrade read.
     ///
-    /// It asks about the repository alone, so a model with no stored
-    /// quantization is checked like any other. With no recorded revision
-    /// there is nothing to compare: `current` is `None` and `has_update`
-    /// is true, which a caller presents as "no baseline recorded", not as a
-    /// new release.
-    pub async fn check_update(&self, id: i64) -> Result<UpgradeCheck, GuiError> {
-        let limits = self.hub_limits();
-        self.check_update_with(id, |repo, recorded, token| {
-            hub_check(repo, recorded, token, limits)
-        })
-        .await
-    }
-
-    /// [`check_update`](Self::check_update) with what it asks of the Hub
-    /// passed in: `check`, given the repository, the recorded revision and
-    /// the token.
-    async fn check_update_with<C, CF>(&self, id: i64, check: C) -> Result<UpgradeCheck, GuiError>
-    where
-        C: FnOnce(String, Option<String>, Option<String>) -> CF,
-        CF: Future<Output = anyhow::Result<UpdateCheckResult>>,
-    {
-        let model = crate::helpers::resolve_model(self.deps.core.models(), id).await?;
-        let repo = Self::hf_repo(&model)?;
-
-        let check = check(repo, model.hf_commit_sha, self.deps.core.hf_token())
+    /// # Errors
+    ///
+    /// Not found for a model that is not there; a conflict for one that did
+    /// not come from the Hub, or whose label its repository does not have;
+    /// [`GuiError::HubLimited`] at the Hub's rate limit; otherwise internal.
+    pub async fn check_update(&self, id: i64) -> Result<UpdateCheck, GuiError> {
+        self.deps
+            .core
+            .verification()
+            .check_for_updates(id)
             .await
-            .map_err(|e| GuiError::Internal(format!("Update check failed: {e}")))?;
-
-        Ok(UpgradeCheck {
-            has_update: check.has_update,
-            // Parsed here, at the boundary every reader of the check sits
-            // behind: a `rev:` mark is a ref, and no printer cuts it as a sha.
-            current: check.current_sha.as_deref().map(Revision::parse),
-            latest: Revision::parse(&check.latest_sha),
-            latest_sha: check.latest_sha,
-        })
-    }
-
-    /// [`check_update`](Self::check_update) for a model an upgrade can be
-    /// applied to: one with no stored quantization is refused here, as
-    /// [`apply_upgrade`](Self::apply_upgrade) would refuse it. It does not
-    /// ask what is being served: a model the upgrade would refuse for that
-    /// is still checked.
-    pub async fn check_upgrade(&self, id: i64) -> Result<UpgradeCheck, GuiError> {
-        let model = crate::helpers::resolve_model(self.deps.core.models(), id).await?;
-        self.upgrade_source(&model).await?;
-        self.check_update(id).await
+            .map_err(|e| check_refused(id, e))
     }
 
     /// Model `id`, ready to upgrade: one being served is refused before the
-    /// Hub is asked anything, then one with no repository or quantization,
-    /// and the Hub is asked with the core's token whether it has a newer
-    /// commit.
-    async fn upgrade_due<C, CF>(&self, id: i64, check: C) -> Result<Due, GuiError>
-    where
-        C: FnOnce(String, Option<String>, Option<String>) -> CF,
-        CF: Future<Output = anyhow::Result<UpdateCheckResult>>,
-    {
+    /// Hub is asked anything, then one with no repository or label, and
+    /// then the update check is made.
+    async fn upgrade_due(&self, id: i64) -> Result<Due, GuiError> {
         let model = crate::helpers::resolve_model(self.deps.core.models(), id).await?;
         self.refuse_if_served(&model).await?;
-        let (repo, quant) = self.upgrade_source(&model).await?;
-        let check = check(
-            repo.clone(),
-            model.hf_commit_sha.clone(),
-            self.deps.core.hf_token(),
-        )
-        .await
-        .map_err(|e| GuiError::Internal(format!("Update check failed: {e}")))?;
+        let (repo, quant) = Self::upgrade_source(&model)?;
+        let check = self.check_update(id).await?;
         Ok(Due {
             model,
             repo,
@@ -166,8 +98,9 @@ impl ModelOps {
         })
     }
 
-    /// Re-download the model at the latest `HuggingFace` revision, in this
-    /// process, and rewrite the row — `gglib model upgrade`.
+    /// Download the model's files again where the update check found them
+    /// changed, added or gone, in this process, and rewrite the row —
+    /// `gglib model upgrade`.
     ///
     /// The row is rewritten by the registrar's upgrade step
     /// ([`ModelRegistrarPort::upgrade_model`]):
@@ -180,8 +113,9 @@ impl ModelOps {
     /// [`remove`](Self::remove) refuses by): the forced download replaces
     /// the file its llama-server has open.
     ///
-    /// Checks first and returns `updated: false` without downloading when the
-    /// model is already current. The HF token is the one the core was built
+    /// Checks first ([`check_update`](Self::check_update)) and returns
+    /// `updated: false` without downloading when the check finds the model
+    /// up to date. The HF token is the one the core was built
     /// with, on every surface. The call does not return until the download
     /// finishes. Nothing serialises two upgrades of the same model this way:
     /// concurrent callers both download and the last one wins the row.
@@ -199,24 +133,18 @@ impl ModelOps {
         let parser = Arc::clone(&self.deps.gguf_parser);
         let download =
             |request, rows| gglib_download::cli_exec::update_model(request, parser, rows);
-        let limits = self.hub_limits();
-        let check = |repo, recorded, token| hub_check(repo, recorded, token, limits);
-        self.apply_upgrade_with(id, rows, check, download).await
+        self.apply_upgrade_with(id, rows, download).await
     }
 
-    /// [`apply_upgrade`](Self::apply_upgrade) with the two things it asks of
-    /// the Hub passed in: `check`, given the repository, the recorded
-    /// revision and the token, and `download`, given the request and `rows`.
-    async fn apply_upgrade_with<C, CF, D, DF>(
+    /// [`apply_upgrade`](Self::apply_upgrade) with the download passed in:
+    /// `download`, given the request and `rows`.
+    async fn apply_upgrade_with<D, DF>(
         &self,
         id: i64,
         rows: Option<RowCallback>,
-        check: C,
         download: D,
     ) -> Result<UpgradeOutcome, GuiError>
     where
-        C: FnOnce(String, Option<String>, Option<String>) -> CF,
-        CF: Future<Output = anyhow::Result<UpdateCheckResult>>,
         D: FnOnce(CliUpdateRequest, Option<RowCallback>) -> DF,
         DF: Future<Output = anyhow::Result<CliDownloadResult>> + Send + 'static,
     {
@@ -225,11 +153,10 @@ impl ModelOps {
             repo,
             quant,
             check,
-        } = self.upgrade_due(id, check).await?;
-        if !check.has_update {
+        } = self.upgrade_due(id).await?;
+        if check.up_to_date {
             return Ok(UpgradeOutcome {
                 updated: false,
-                latest_sha: check.latest_sha,
                 file_path: None,
             });
         }
@@ -241,7 +168,7 @@ impl ModelOps {
         // beside the old one and moves it into place once complete, so if
         // this ran inline in an Axum request future a client disconnect could
         // drop it after a move and before the row rewrite, leaving new bytes
-        // under a row that names the old revision. Spawning means the download
+        // under file records that hold the old SHA-256s. Spawning means the download
         // and the row rewrite always finish as a pair; only the reply is lost.
         let registrar = self.deps.core.registrar(Arc::clone(&self.deps.gguf_parser));
         let emitter = Arc::clone(&self.deps.emitter);
@@ -274,12 +201,11 @@ impl ModelOps {
 
             // The widest staleness window in the file: this lands minutes
             // after the request that started it, having rewritten `file_path`
-            // and `hf_commit_sha`, and by then a second client is likely open.
+            // and the file records, and by then a second client is likely open.
             emitter.emit(AppEvent::model_updated((&model).into()));
 
             Ok(UpgradeOutcome {
                 updated: true,
-                latest_sha: result.commit_sha,
                 file_path: Some(result.primary_path.display().to_string()),
             })
         })
@@ -294,35 +220,20 @@ impl ModelOps {
     /// manager rewrites the model's row with the registrar's upgrade step
     /// and announces it as `model_updated`.
     ///
-    /// The refusals and the check are `apply_upgrade`'s, and a model already
-    /// current answers no ID: nothing is queued. The files are fetched at
-    /// the commit the repository is at when the download resolves them,
-    /// which the row then records; the commit answered is the check's.
+    /// The refusals and the check are `apply_upgrade`'s, and a model the
+    /// check finds up to date answers no ID: nothing is queued. The files
+    /// are fetched at the commit the repository is at when the download
+    /// resolves them.
     ///
     /// Each file on disk is kept until its new copy is in place, and is
     /// replaced then, one file at a time: an upgrade cancelled part-way
-    /// leaves files of two revisions under a row that names the old one.
+    /// leaves files of two revisions.
     pub async fn queue_upgrade(&self, id: i64) -> Result<UpgradeQueued, GuiError> {
-        let limits = self.hub_limits();
-        let check = |repo, recorded, token| hub_check(repo, recorded, token, limits);
-        self.queue_upgrade_with(id, check).await
-    }
-
-    /// [`queue_upgrade`](Self::queue_upgrade) with the check passed in, as
-    /// [`apply_upgrade_with`](Self::apply_upgrade_with) takes it.
-    async fn queue_upgrade_with<C, CF>(&self, id: i64, check: C) -> Result<UpgradeQueued, GuiError>
-    where
-        C: FnOnce(String, Option<String>, Option<String>) -> CF,
-        CF: Future<Output = anyhow::Result<UpdateCheckResult>>,
-    {
         let Due {
             repo, quant, check, ..
-        } = self.upgrade_due(id, check).await?;
-        if !check.has_update {
-            return Ok(UpgradeQueued {
-                latest_sha: check.latest_sha,
-                id: None,
-            });
+        } = self.upgrade_due(id).await?;
+        if check.up_to_date {
+            return Ok(UpgradeQueued { id: None });
         }
 
         let queued = self.deps.core.downloads().queue_upgrade(repo, quant, id);
@@ -336,7 +247,6 @@ impl ModelOps {
             }),
         })?;
         Ok(UpgradeQueued {
-            latest_sha: check.latest_sha,
             id: Some(download.to_string()),
         })
     }

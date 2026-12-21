@@ -12,30 +12,18 @@ use super::model_verification::{Damage, OverallHealth, ShardHealth, ShardHealthR
 
 impl OverallHealth {
     /// Every verdict, in display order.
-    pub const ALL: [Self; 3] = [Self::Healthy, Self::Unhealthy, Self::Unverifiable];
+    pub const ALL: [Self; 2] = [Self::Healthy, Self::Unhealthy];
 
     /// The verdict on a model whose files are `files`: unhealthy when any
-    /// is corrupt or missing; else healthy when at least one was compared
-    /// with its hash and matched; else (no file has a hash, or there are no
-    /// files) unverifiable, since nothing was compared.
-    ///
-    /// A mix of matching files and files with no hash is healthy: every file
-    /// that could be compared matched, and the files with no hash are named
-    /// as such in the per-file list. Calling it unverifiable would let one
-    /// file uploaded without a hash hide that the rest were checked.
+    /// is corrupt or missing, else healthy. Every file has a record with a
+    /// SHA-256, and a check of a model with no records is refused before it
+    /// starts, so each file read was compared.
     #[must_use]
     pub fn of<'a>(files: impl IntoIterator<Item = &'a ShardHealth>) -> Self {
-        let mut matched = false;
-        for health in files {
-            if health.is_damaged() {
-                return Self::Unhealthy;
-            }
-            matched |= matches!(health, ShardHealth::Healthy);
-        }
-        if matched {
-            Self::Healthy
+        if files.into_iter().any(ShardHealth::is_damaged) {
+            Self::Unhealthy
         } else {
-            Self::Unverifiable
+            Self::Healthy
         }
     }
 
@@ -45,14 +33,12 @@ impl OverallHealth {
         match self {
             Self::Healthy => "Healthy",
             Self::Unhealthy => "Unhealthy",
-            Self::Unverifiable => "Unverifiable",
         }
     }
 }
 
 impl ShardHealth {
     /// Whether the file is corrupt or missing: one a repair fetches again.
-    /// A file with no hash is not.
     #[must_use]
     pub const fn is_damaged(&self) -> bool {
         matches!(self, Self::Corrupt { .. } | Self::Missing)

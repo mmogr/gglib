@@ -33,7 +33,7 @@ use std::sync::Arc;
 use gglib_core::download::{
     Contender, DownloadError, FitJudge, MemoryFit, NoWeights, Pick, PickReason, pick_variant,
 };
-use gglib_core::ports::huggingface::{LabelMismatch, label_refusal, largest_projector};
+use gglib_core::ports::huggingface::{label_refusal, largest_projector};
 use gglib_core::ports::{HfQuantInfo, QuantizationResolver};
 
 use crate::resolver::requested_variant;
@@ -64,9 +64,9 @@ impl QuantizationSelector {
     ///
     /// # Errors
     ///
-    /// - the repository has no GGUF files
-    /// - the request names no single variant, or names one that is not a
-    ///   model
+    /// - [`DownloadError::NotFound`] when the repository has no GGUF files,
+    ///   or the request names no single variant
+    /// - the request names a variant that is not a model
     /// - with no request, the repository holds no model
     /// - [`DownloadError::HubLimited`] when the Hub's rate limit refused a
     ///   head the choice read
@@ -81,7 +81,7 @@ impl QuantizationSelector {
         let labels: Vec<&str> = available.iter().map(|v| v.label.as_str()).collect();
 
         if available.is_empty() {
-            return Err(DownloadError::resolution_failed(format!(
+            return Err(DownloadError::not_found(format!(
                 "No GGUF files available for model '{repo_id}'"
             )));
         }
@@ -91,11 +91,9 @@ impl QuantizationSelector {
                 requested_variant(self.resolver.as_ref(), repo_id, commit, available, request)
                     .await?
                     .map_err(|mismatch| {
-                        let said = label_refusal(repo_id, request, &labels, &mismatch);
-                        match mismatch {
-                            LabelMismatch::None => DownloadError::not_found(said),
-                            LabelMismatch::Ambiguous(_) => DownloadError::other(said),
-                        }
+                        DownloadError::not_found(label_refusal(
+                            repo_id, request, &labels, &mismatch,
+                        ))
                     })?
                     .label
                     .clone();

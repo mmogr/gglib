@@ -30,7 +30,15 @@ fn service(
         role: ComponentRole::Vae,
         path: canonical_model_path(vae).unwrap(),
     }];
-    let hub = FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 7, "w-oid")]);
+    // A sibling variant, so the weights' label is the short one a download
+    // stores.
+    let hub = FakeHub::repo(
+        REPO,
+        vec![
+            hub_file(WEIGHTS, 7, "w-oid"),
+            hub_file("zeta.Q4_K_M.gguf", 7, "q4"),
+        ],
+    );
     ModelVerificationService::new(
         Arc::new(OneModelRepo(Mutex::new(Model::stored(1, &new)))),
         Arc::new(Rows(rows)),

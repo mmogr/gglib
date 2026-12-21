@@ -4,4 +4,4 @@
  * A model's verdict after a file check, as [`OverallHealth::of`] gives
  * it from each file's health.
  */
-export type OverallHealth = "healthy" | "unhealthy" | "unverifiable";
+export type OverallHealth = "healthy" | "unhealthy";

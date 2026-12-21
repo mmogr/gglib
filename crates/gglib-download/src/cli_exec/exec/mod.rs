@@ -7,10 +7,10 @@ use std::sync::Arc;
 
 use anyhow::{Result, anyhow};
 use gglib_core::download::{DownloadError, DownloadId};
-use gglib_core::hub_limit::{HubGate, OnLimit};
+use gglib_core::hub_limit::HubGate;
 use gglib_core::ports::{GgufParserPort, HfClientPort, QuantizationResolver, ResolvedFile};
 
-use super::types::{CliDownloadRequest, CliDownloadResult, CliUpdateRequest, UpdateCheckResult};
+use super::types::{CliDownloadRequest, CliDownloadResult, CliUpdateRequest};
 use super::utils::model_directory;
 use crate::executor::{DownloadPlan, download_file};
 use crate::manager::PROGRESS_TICK;
@@ -174,50 +174,6 @@ where
     fetch_solo(id, files, rows, PROGRESS_TICK, fetch).await
 }
 
-/// Check if a model has an update available, asking the Hub with `token`
-/// when there is one, and meeting its rate limit as `on_limit` says,
-/// keeping it in `gate`.
-///
-/// `has_update` is true when no `current_sha` is recorded: there is no
-/// baseline to compare against, so the caller cannot claim the model is
-/// current. Callers that surface this to a user should distinguish that case
-/// from a genuine new revision.
-pub async fn check_update(
-    repo_id: &str,
-    current_sha: Option<&str>,
-    token: Option<String>,
-    on_limit: OnLimit,
-    gate: Arc<HubGate>,
-) -> Result<UpdateCheckResult> {
-    check_update_with(
-        &super::api::hub_client(token, on_limit, gate),
-        repo_id,
-        current_sha,
-    )
-    .await
-}
-
-/// [`check_update`] against a given hub. Fails when the hub cannot answer
-/// with the repository's commit.
-async fn check_update_with(
-    hub: &dyn HfClientPort,
-    repo_id: &str,
-    current_sha: Option<&str>,
-) -> Result<UpdateCheckResult> {
-    let latest_sha = hub
-        .snapshot(repo_id)
-        .await
-        .map_err(|e| anyhow!("Failed to get repo info: {e}"))?
-        .commit;
-    let has_update = current_sha.is_none_or(|s| s != latest_sha);
-
-    Ok(UpdateCheckResult {
-        has_update,
-        current_sha: current_sha.map(String::from),
-        latest_sha,
-    })
-}
-
 /// Update a model to the latest version, handing `rows` the download's row
 /// while its files are fetched.
 ///
@@ -240,10 +196,6 @@ pub async fn update_model(
 
     download(download_request, parser, rows).await
 }
-
-#[cfg(test)]
-#[path = "check_update_tests.rs"]
-mod tests;
 
 #[cfg(test)]
 #[path = "fetch_files_tests.rs"]

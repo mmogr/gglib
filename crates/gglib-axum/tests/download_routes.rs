@@ -25,6 +25,12 @@ const QUEUED: &str = "owner/mine:Q8_0";
 /// `QUEUED` as one path segment.
 const QUEUED_IN_A_PATH: &str = "owner%2Fmine:Q8_0";
 
+/// A repository the manager's resolver does not find, and its sentence.
+const MISSING: &str = "owner/none";
+const MISSING_SAID: &str = "owner/none is not a repository on Hugging Face";
+/// A repository whose download the manager's full queue refuses.
+const FULL: &str = "owner/full";
+
 /// A manager that keeps the calls it is sent. It holds no download, so a
 /// cancel and a removal both answer that theirs is not in the queue.
 #[derive(Default)]
@@ -49,7 +55,11 @@ impl DownloadManagerPort for Recording {
         _budget_bytes: Option<u64>,
     ) -> Result<DownloadId, DownloadError> {
         self.record(format!("queue_smart {repo_id} {quantization:?}"));
-        Ok(DownloadId::from(QUEUED))
+        match repo_id.as_str() {
+            MISSING => Err(DownloadError::not_found(MISSING_SAID)),
+            FULL => Err(DownloadError::queue_full(3)),
+            _ => Ok(DownloadId::from(QUEUED)),
+        }
     }
 
     async fn queue_upgrade(
@@ -165,4 +175,33 @@ async fn a_delete_removes_and_is_not_found_for_a_download_that_is_gone() {
 
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
     assert_eq!(manager.calls(), [format!("remove_from_queue {QUEUED}")]);
+}
+
+/// A queue request for a repository the resolver does not find is not
+/// found, in the resolver's own sentence; one a full queue refuses is a
+/// conflict. Neither is the daemon failing.
+#[tokio::test]
+async fn a_missing_repository_is_not_found_and_a_full_queue_a_conflict() {
+    let manager = Arc::new(Recording::default());
+    let path = "/api/models/downloads/queue";
+
+    let (missing, missing_body) = send(
+        app_over(Arc::clone(&manager)).await,
+        Method::POST,
+        path,
+        r#"{"model_id":"owner/none"}"#,
+    )
+    .await;
+    let (full, full_body) = send(
+        app_over(Arc::clone(&manager)).await,
+        Method::POST,
+        path,
+        r#"{"model_id":"owner/full"}"#,
+    )
+    .await;
+
+    assert_eq!(missing, StatusCode::NOT_FOUND, "{missing_body}");
+    let json: serde_json::Value = serde_json::from_str(&missing_body).expect("a JSON body");
+    assert_eq!(json["error"], MISSING_SAID);
+    assert_eq!(full, StatusCode::CONFLICT, "{full_body}");
 }

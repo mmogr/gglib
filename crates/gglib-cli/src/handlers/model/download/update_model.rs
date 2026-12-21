@@ -1,32 +1,32 @@
 //! Update model handler.
 //!
-//! Upgrades a locally downloaded model to the latest `HuggingFace` revision.
-//! The check lives in [`ModelOps::check_upgrade`], shared with the daemon;
-//! the download and the row rewrite live in [`ModelOps::apply_upgrade`],
-//! which only this CLI calls (the daemon queues its upgrade on the download
-//! manager instead). What stays here is what only a terminal has: the plan,
-//! the prompt, the printed result, and the download board the upgrade's row
-//! is drawn on.
+//! Brings a locally downloaded model's files up to date with its
+//! repository. The check is [`ModelOps::check_update`], shared with
+//! `check-updates` and the daemon; the download and the row rewrite live in
+//! [`ModelOps::apply_upgrade`], which only this CLI calls (the daemon
+//! queues its upgrade on the download manager instead). What stays here is
+//! what only a terminal has: the files that differ, the prompt, the printed
+//! result, and the download board the upgrade's row is drawn on.
 //!
 //! A model that is being served is refused before any of that, by the rule
 //! `apply_upgrade` refuses it by ([`ModelOps::refuse_if_served`]).
 //!
-//! [`ModelOps::check_upgrade`]: gglib_app_services::ModelOps::check_upgrade
+//! [`ModelOps::check_update`]: gglib_app_services::ModelOps::check_update
 //! [`ModelOps::apply_upgrade`]: gglib_app_services::ModelOps::apply_upgrade
 //! [`ModelOps::refuse_if_served`]: gglib_app_services::ModelOps::refuse_if_served
 
 use anyhow::Result;
+use gglib_core::services::update_line;
 
 use crate::bootstrap::CliContext;
 use crate::handlers::model::resolver;
 use crate::utils::input::{self, Unasked};
-use gglib_core::domain::Revision;
 
 use super::board::SoloBoard;
 
 /// Execute the update-model command.
 ///
-/// Upgrades a model to the latest revision from `HuggingFace`. `yes` skips
+/// Brings a model's files up to date with its repository. `yes` skips
 /// the confirmation prompt; everything else is identical to the GUI path.
 pub(crate) async fn execute(ctx: &CliContext, identifier: &str, yes: bool) -> Result<()> {
     let model = resolver::resolve_model_identifier(ctx, identifier).await?;
@@ -46,29 +46,23 @@ pub(crate) async fn execute(ctx: &CliContext, identifier: &str, yes: bool) -> Re
         println!("  Quantization: {quant}");
     }
 
-    let check = ops.check_upgrade(model.id).await?;
-
-    if !check.has_update {
-        println!("✓ Model is already up to date ({})", check.latest.short);
+    let check = ops.check_update(model.id).await?;
+    if check.up_to_date {
+        println!("✓ {}", check.line);
         return Ok(());
     }
-
-    match &check.current {
-        // A sha short, a ref whole: `Revision` did the shortening once.
-        Some(current) => println!("  Current:     {}", current.short),
-        // No baseline recorded, so `has_update` above could not have said
-        // otherwise. Say that rather than implying a new release exists.
-        None => println!("  Current:     none recorded (cannot tell what changed)"),
+    println!("  {}", check.line);
+    for line in super::check_updates::file_lines(&check) {
+        println!("{line}");
     }
-    println!("  Latest:      {}", check.latest.short);
 
-    // Confirmation prompt unless --yes answered already — this re-downloads the full model
-    // and overwrites the stored file path.
+    // Confirmation prompt unless --yes answered already: the files that
+    // differ are downloaded again and replace the ones on disk.
     if !yes {
         println!();
         println!("This will:");
-        println!("  • Re-download the model at the latest revision");
-        println!("  • Replace the current file and update the database row");
+        println!("  • Download the files that differ again");
+        println!("  • Replace each file once its new copy is in, and update the database row");
         println!();
         let refused = input::nobody_to_ask("the model was not upgraded", "--yes to upgrade it");
         if !input::yes_no("Proceed?", false, Unasked::Refuse(refused))? {
@@ -87,16 +81,9 @@ pub(crate) async fn execute(ctx: &CliContext, identifier: &str, yes: bool) -> Re
 
     if outcome.updated {
         println!("✓ Model updated successfully");
-        println!(
-            "  New revision: {}",
-            Revision::parse(&outcome.latest_sha).short
-        );
     } else {
-        // The revision moved back under us between check and apply.
-        println!(
-            "✓ Model is already up to date ({})",
-            Revision::parse(&outcome.latest_sha).short
-        );
+        // The files matched the Hub by the time the upgrade checked again.
+        println!("✓ {}", update_line(0, 0, 0));
     }
 
     Ok(())

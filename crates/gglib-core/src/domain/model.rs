@@ -30,7 +30,8 @@ pub struct Model {
     pub id: i64,
     /// Human-readable name for the model.
     pub name: String,
-    /// Canonical deduplication key (e.g., `hf:repo@sha#file`).
+    /// Canonical deduplication key: `hf:<repo>#<label>` for a model
+    /// downloaded from the Hub, `local:` and a hash of its path otherwise.
     #[serde(default)]
     pub model_key: String,
     /// Absolute path to the GGUF file on the filesystem.
@@ -48,8 +49,8 @@ pub struct Model {
     /// Model architecture (e.g., "llama", "mistral", "falcon").
     pub architecture: Option<String>,
     /// The name the uploader gave this variant (`UD-Q4_K_XL`), when it came
-    /// from a download, or the one its owner set; `None` for a local import
-    /// and for a model added before labels were kept.
+    /// from a download, or the one its owner set; `None` for a local import.
+    /// A downloaded model is found on the Hub again by this label alone.
     #[serde(default)]
     pub variant_label: Option<String>,
     /// The type the header says the file was quantized to, when it says.
@@ -73,14 +74,6 @@ pub struct Model {
     pub added_at: DateTime<Utc>,
     /// `HuggingFace` repository ID (e.g., "`TheBloke/Llama-2-7B-GGUF`").
     pub hf_repo_id: Option<String>,
-    /// Git commit SHA from `HuggingFace` Hub.
-    pub hf_commit_sha: Option<String>,
-    /// Original filename on `HuggingFace` Hub.
-    pub hf_filename: Option<String>,
-    /// Timestamp of when this model was downloaded from `HuggingFace`.
-    pub download_date: Option<DateTime<Utc>>,
-    /// Last time we checked for updates on `HuggingFace`.
-    pub last_update_check: Option<DateTime<Utc>>,
     /// User-defined tags for organizing models.
     pub tags: Vec<String>,
     /// Model capabilities inferred from chat template analysis.
@@ -154,8 +147,8 @@ pub struct NewModel {
     /// Model architecture (e.g., "llama", "mistral", "falcon").
     pub architecture: Option<String>,
     /// The name the uploader gave this variant (`UD-Q4_K_XL`), when it came
-    /// from a download, or the one its owner set; `None` for a local import
-    /// and for a model added before labels were kept.
+    /// from a download, or the one its owner set; `None` for a local import.
+    /// A downloaded model is found on the Hub again by this label alone.
     #[serde(default)]
     pub variant_label: Option<String>,
     /// The type the header says the file was quantized to, when it says.
@@ -179,18 +172,8 @@ pub struct NewModel {
     pub added_at: DateTime<Utc>,
     /// `HuggingFace` repository ID (e.g., "`TheBloke/Llama-2-7B-GGUF`").
     pub hf_repo_id: Option<String>,
-    /// Git commit SHA from `HuggingFace` Hub.
-    pub hf_commit_sha: Option<String>,
-    /// Original filename on `HuggingFace` Hub.
-    pub hf_filename: Option<String>,
-    /// Timestamp of when this model was downloaded from `HuggingFace`.
-    pub download_date: Option<DateTime<Utc>>,
-    /// Last time we checked for updates on `HuggingFace`.
-    pub last_update_check: Option<DateTime<Utc>>,
     /// User-defined tags for organizing models.
     pub tags: Vec<String>,
-    /// Ordered list of all file paths for sharded models (None for single-file models).
-    pub file_paths: Option<Vec<PathBuf>>,
     /// Model capabilities inferred from chat template analysis.
     #[serde(default)]
     pub capabilities: ModelCapabilities,
@@ -223,15 +206,6 @@ pub struct ModelComponent {
     pub path: PathBuf,
 }
 
-/// Why a model downloaded before its label was kept cannot be looked up on
-/// the Hub again, when no variant of its repository holds its file either.
-///
-/// Its label is the only name for the files it came as: its header's type
-/// does not tell a `UD-Q4_K_XL` download from a `Q4_K_M` one.
-pub const NO_HUB_LABEL: &str = "this model was added before gglib kept the name of the \
-    quantization it was downloaded as, so its files cannot be found on the Hub again; \
-    download it again to check, repair or upgrade it";
-
 impl Model {
     /// llama-server's own answer to "does this template call tools?", as the
     /// last launch observed it (`supports_tool_calls`, ADR 0007); `None`
@@ -251,7 +225,7 @@ impl Model {
     /// other name to cut a shared prefix from.
     ///
     /// For showing and naming only: a lookup on the Hub reads
-    /// [`Self::variant_label`] alone (see [`NO_HUB_LABEL`]).
+    /// [`Self::variant_label`] alone.
     #[must_use]
     pub fn quant_label(&self) -> Option<&str> {
         self.variant_label
@@ -345,12 +319,7 @@ impl NewModel {
             metadata: HashMap::new(),
             added_at,
             hf_repo_id: None,
-            hf_commit_sha: None,
-            hf_filename: None,
-            download_date: None,
-            last_update_check: None,
             tags: Vec::new(),
-            file_paths: None,
             capabilities: ModelCapabilities::default(),
             inference_defaults: None,
             defaults_origin: None,

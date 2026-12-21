@@ -242,40 +242,6 @@ impl DownloadError {
     pub const fn is_cancelled(&self) -> bool {
         matches!(self, Self::Cancelled)
     }
-
-    /// Convert to a user-friendly message.
-    #[must_use]
-    pub fn user_message(&self) -> String {
-        match self {
-            Self::Io { message, .. } => format!("File operation failed: {message}"),
-            Self::Network {
-                message,
-                status_code: Some(code),
-            } => {
-                format!("Network error (HTTP {code}): {message}")
-            }
-            Self::Network { message, .. } => format!("Network error: {message}"),
-            Self::NotFound { message } => format!("Not found: {message}"),
-            Self::ResolutionFailed { message } => format!("Could not resolve file: {message}"),
-            Self::QueueFull { max_size } => {
-                format!(
-                    "Download queue is full (max {max_size} items). Wait for a download to complete."
-                )
-            }
-            Self::AlreadyQueued { id } => {
-                format!("Download '{id}' is already in the queue.")
-            }
-            Self::NotInQueue { id } => {
-                format!("Download '{id}' is not in the queue.")
-            }
-            Self::Cancelled => "Download was cancelled.".to_string(),
-            Self::Interrupted { .. } | Self::HubLimited { .. } => self.to_string(),
-            Self::IntegrityFailed { .. } => {
-                "File integrity check failed. The download may be corrupted.".to_string()
-            }
-            Self::Other { message } => message.clone(),
-        }
-    }
 }
 
 #[cfg(test)]
@@ -302,7 +268,6 @@ mod tests {
             "no data arrived for 2m 00s, so the download stopped; trying again carries on \
              from the 3.85 GiB already downloaded"
         );
-        assert_eq!(err.user_message(), err.to_string());
     }
 
     /// With nothing downloaded there is no part to carry on from.
@@ -333,7 +298,6 @@ mod tests {
             limited.to_string(),
             "Hugging Face's rate limit lifts in 2:14"
         );
-        assert_eq!(limited.user_message(), limited.to_string());
 
         let other = DownloadError::from_hub(
             HfPortError::Network {
@@ -343,12 +307,5 @@ mod tests {
         );
         assert!(matches!(other, DownloadError::ResolutionFailed { .. }));
         assert_eq!(other.hub_limit(), None);
-    }
-
-    #[test]
-    fn test_user_messages() {
-        let err = DownloadError::queue_full(5);
-        assert!(err.user_message().contains('5'));
-        assert!(err.user_message().contains("full"));
     }
 }

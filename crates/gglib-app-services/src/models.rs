@@ -283,10 +283,13 @@ impl ModelOps {
     /// [`UpdateModelRequest::apply_to`], which is also what `gglib model
     /// update` previews an edit with.
     pub async fn update(&self, id: i64, request: UpdateModelRequest) -> Result<GuiModel, GuiError> {
+        // A request `apply_to` refuses writes nothing, its links included.
+        let mut preview = crate::helpers::resolve_model(self.deps.core.models(), id).await?;
+        request.apply_to(&mut preview)?;
         self.link_projector(id, &request).await?;
         self.link_components(id, &request).await?;
         let mut model = crate::helpers::resolve_model(self.deps.core.models(), id).await?;
-        request.apply_to(&mut model);
+        request.apply_to(&mut model)?;
         self.deps.core.models().update(&model).await?;
 
         // Answer with the row as stored, not as sent. `update` canonicalises

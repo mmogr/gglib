@@ -140,6 +140,23 @@ another machine names that model or none. Registering a model that is already
 there binds the row's own id, so an update takes no id from the sequence
 either.
 
+**A model's key is what it is.** A model downloaded from the Hub is keyed
+`hf:<repo>#<label>`, its repository and the label of its variant there, and the
+schema refuses a row with a repository and no label; any other model is keyed
+by its path. A label is derived from the repository's whole file set, so it can
+change under a model: a registration from the same repository at the same file
+that finds no row at its key moves that model's row to the new label and key,
+so the model stays one row. A split model's row holds its first shard, and `find_by_path`
+finds a later shard as that model from the first shard's name.
+
+**A model's columns are read by their form.** The ones whose form never varies
+(the dates, the numbers, the tags and the metadata) are read strictly: a value
+that does not decode is an error naming the model and the column. The ones a
+newer build of the same generation may write values into that this one does
+not know (`image_family`, `defaults_origin`, the three settings blobs and
+`capabilities`) read such a value as unset, and an edit to another field keeps
+it.
+
 **An error from a query is never discarded.** `scripts/check_swallowed_db_errors.sh`
 fails the build on `let _ =` or `.ok();` over a query.
 
@@ -179,7 +196,7 @@ mod tests {
 
 | Repository | Tests |
 |---|---|
-| `SqliteModelRepository` | insert/list, get_by_id, get_by_name, update, delete, not-found errors, upsert dedup, an upsert takes no id |
+| `SqliteModelRepository` | insert/list, get_by_id, get_by_name, update, delete, not-found errors, upsert dedup, an upsert takes no id, the key of a Hub model, a Hub row without a label refused, a later shard found as its model, strict and lenient reads |
 | `SqliteChatHistoryRepository` | create/list conversations, get by id, count, update title, delete, messages round-trip, update/delete messages |
 | `SqliteMcpRepository` | insert/get/list/update/delete servers, a failed insert or update leaving nothing partial, a row written by SQL read back, a database holding two servers of one name |
 | `SqliteSettingsRepository` | load empty, save and load, clear individual fields |

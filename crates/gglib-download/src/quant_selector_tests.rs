@@ -242,9 +242,12 @@ async fn with_none_asked_a_repository_of_drafts_alone_is_refused() {
 }
 
 #[tokio::test]
-async fn no_variants_is_an_error() {
+async fn a_repository_with_no_gguf_files_is_not_found() {
     let refused = select(Repo::of(&[]), None, None).await.unwrap_err();
-    assert!(refused.contains("No GGUF files"), "{refused}");
+    assert_eq!(
+        refused,
+        "Not found: No GGUF files available for model 'test/model'"
+    );
 }
 
 /// A repository whose pick's reads met the Hub's rate limit: its reader
@@ -393,7 +396,7 @@ async fn a_request_two_models_hold_is_refused_with_every_label_that_holds_it() {
 
     assert_eq!(
         refused,
-        "'Q4_K_M' names several variants of test/model: \
+        "Not found: 'Q4_K_M' names several variants of test/model: \
          Thinking-Q4_K_M, UD-Q4_K_M, dflash-X-Q4_K_M. Ask for one by its label."
     );
 }
@@ -411,7 +414,7 @@ async fn a_request_only_drafts_and_helpers_hold_is_refused_with_their_labels() {
 
     assert_eq!(
         refused,
-        "'Q4_K_M' names several variants of test/model: \
+        "Not found: 'Q4_K_M' names several variants of test/model: \
          dflash-X-Q4_K_M, eagle-X-Q4_K_M. Ask for one by its label."
     );
 }

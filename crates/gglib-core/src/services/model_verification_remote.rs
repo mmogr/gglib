@@ -1,15 +1,14 @@
 //! The two verification operations that ask the repository: the update
-//! check, and repair. With the repair, what it answers with, and what is said
-//! of its files when the download does not bring them back.
+//! check, whose comparison is `model_update_check`'s, and repair. With the
+//! repair, what it answers with, and what is said of its files when the
+//! download does not bring them back.
 //!
 //! A model's files are its weights and, when it was downloaded with one, a
-//! projector. Both operations cover both: the update check compares the
-//! projector's stored digest with the SHA-256 the repository's snapshot
-//! gives it, and a repair deletes an unhealthy projector, as its record
-//! says, only when the download it queues brings that file back. An
-//! image model's components are its files too, and a repair never deletes
-//! one: the file lives in its own repository's folder, and other models may
-//! draw with it.
+//! projector. A repair deletes an unhealthy projector, as its record says,
+//! only when the download it queues brings that file back. An image
+//! model's components are its files too, and a repair never deletes one:
+//! the file lives in its own repository's folder, and other models may draw
+//! with it.
 
 use std::sync::Arc;
 
@@ -17,14 +16,13 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
 use super::model_links::resolved_or_literal;
+use super::model_update_check::{UpdateCheck, UpdateCheckError, update_check};
 use super::model_verification::{
-    FilePlace, ModelVerificationService, OperationType, ShardUpdate, UpdateCheckResult,
-    UpdateDetails, VerifiedFileKind,
+    FilePlace, ModelVerificationService, OperationType, VerifiedFileKind,
 };
-use crate::domain::{Model, ModelFile, ModelFileRole, ModelFolder, NO_HUB_LABEL};
+use crate::domain::{Model, ModelFile, ModelFileRole, ModelFolder};
 use crate::download::DownloadId;
-use crate::ports::RepositoryError;
-use crate::ports::huggingface::{RepoSnapshot, download_group, no_sha256_refusal, stored_label};
+use crate::ports::huggingface::{RepoSnapshot, download_group, no_sha256_refusal};
 
 /// Whether a repair deletes `file` only when its download fetches that very
 /// file: anything but weights, as its record says. Weights go whatever the
@@ -105,22 +103,6 @@ pub struct RepairStarted {
     pub files: Vec<String>,
 }
 
-/// Why `model`'s files cannot be looked up in `repo_id`: it was stored with
-/// no label, or with one the repository no longer has, and no one variant
-/// holds its file.
-fn no_label(repo_id: &str, model: &Model) -> String {
-    model.variant_label.as_ref().map_or_else(
-        || NO_HUB_LABEL.to_owned(),
-        |label| {
-            format!(
-                "no variant of {repo_id} is labelled '{label}' any more, and none holds this \
-                 model's file, so its files cannot be found on the Hub again; download it again \
-                 to check, repair or upgrade it"
-            )
-        },
-    )
-}
-
 /// What to say of `files`, missing from a model's folder since a repair, when
 /// `download` did not bring them back: their names, and the command that
 /// fetches them.
@@ -138,94 +120,37 @@ pub fn missing_after_repair(download: &DownloadId, files: &[String]) -> String {
 }
 
 impl ModelVerificationService {
-    /// Check if updates are available for a model.
+    /// Model `model_id`'s update check ([`update_check`]): its records
+    /// compared with what its repository holds now, at its label, asked of
+    /// the Hub once.
     ///
-    /// Compares each stored digest with the SHA-256 the repository's
-    /// snapshot gives the same file, for the weights and for a projector
-    /// downloaded with them: one request.
-    pub async fn check_for_updates(
-        &self,
-        model_id: i64,
-    ) -> Result<UpdateCheckResult, RepositoryError> {
-        let unchanged = UpdateCheckResult {
-            model_id,
-            update_available: false,
-            details: None,
+    /// # Errors
+    ///
+    /// [`UpdateCheckError::NotFromHub`] for a model with no repository or no
+    /// label, before the Hub is asked; [`UpdateCheckError::Repository`] when
+    /// the model or its records cannot be read, a missing model as
+    /// [`RepositoryError::NotFound`](crate::ports::RepositoryError::NotFound);
+    /// and [`update_check`]'s errors and the
+    /// Hub's own.
+    pub async fn check_for_updates(&self, model_id: i64) -> Result<UpdateCheck, UpdateCheckError> {
+        let model = self
+            .model_repo
+            .get_by_id(model_id)
+            .await
+            .map_err(UpdateCheckError::Repository)?;
+        let (Some(repo_id), Some(label)) = (&model.hf_repo_id, &model.variant_label) else {
+            return Err(UpdateCheckError::NotFromHub { name: model.name });
         };
-
-        // Get model metadata
-        let model = self.model_repo.get_by_id(model_id).await?;
-
-        let Some(repo_id) = &model.hf_repo_id else {
-            return Ok(unchanged);
-        };
-
-        // Get local file metadata
-        let local_files = self.files_of(model_id).await?;
-
-        if local_files.is_empty() {
-            return Ok(unchanged);
-        }
-
-        let fetch_failed =
-            |e| RepositoryError::Storage(format!("Failed to fetch remote files: {e}"));
-        // Without a label or a Hub file name nothing names the model's
-        // variant, and the Hub is not asked.
-        if model.variant_label.is_none() && model.hf_filename.is_none() {
-            return Err(RepositoryError::Constraint(no_label(repo_id, &model)));
-        }
-        // One request: what the repository holds now, every file with its
-        // SHA-256.
+        let records = self
+            .files_of(model_id)
+            .await
+            .map_err(UpdateCheckError::Repository)?;
         let snapshot = self
             .hf_client
             .snapshot(repo_id)
             .await
-            .map_err(fetch_failed)?;
-        // Not "unchanged": without its label the check cannot be made.
-        let Some(label) = stored_label(&snapshot, &model) else {
-            return Err(RepositoryError::Constraint(no_label(repo_id, &model)));
-        };
-
-        // A row is compared with the variant's file at its path; a row
-        // recorded as the model's projector with the repository's file at
-        // its path.
-        let weights = snapshot.variant_files(&label).map_err(fetch_failed)?;
-
-        let mut changes = Vec::new();
-
-        for local_file in &local_files {
-            let local_oid = &local_file.sha256;
-            let remote_file = if is_projector(local_file) {
-                snapshot.file(&local_file.file_path)
-            } else {
-                weights.iter().find(|f| f.path == local_file.file_path)
-            };
-            if let Some(remote_file) = remote_file
-                && let Some(ref remote_oid) = remote_file.sha256
-                && local_oid != remote_oid
-            {
-                #[allow(clippy::cast_sign_loss)]
-                let index = local_file.file_index as usize;
-                changes.push(ShardUpdate {
-                    index,
-                    file_path: local_file.file_path.clone(),
-                    old_oid: local_oid.clone(),
-                    new_oid: remote_oid.clone(),
-                });
-            }
-        }
-
-        if changes.is_empty() {
-            return Ok(unchanged);
-        }
-        Ok(UpdateCheckResult {
-            model_id,
-            update_available: true,
-            details: Some(UpdateDetails {
-                changed_shards: changes.len(),
-                changes,
-            }),
-        })
+            .map_err(UpdateCheckError::Hub)?;
+        update_check(model_id, &records, &snapshot, label)
     }
 
     /// Repair a model by re-downloading corrupt or missing files.
@@ -406,23 +331,29 @@ impl ModelVerificationService {
         unhealthy
     }
 
-    /// `repo_id`'s snapshot, asked once, and the label `model` is found by
-    /// in it ([`stored_label`]). A model with neither a label nor a Hub file
-    /// name is refused before the Hub is asked.
+    /// `repo_id`'s snapshot, asked once, and the label `model` was stored
+    /// with, which names one of its variants.
+    ///
+    /// Refused before the Hub is asked when the model has no label, and
+    /// after, by the label, when no variant of the repository has it
+    /// ([`RepoSnapshot::stored_variant_files`]: compared exactly, case
+    /// ignored): no other variant stands in for it.
     async fn snapshot_and_label(
         &self,
         repo_id: &str,
         model: &Model,
     ) -> Result<(RepoSnapshot, String), String> {
-        if model.variant_label.is_none() && model.hf_filename.is_none() {
-            return Err(no_label(repo_id, model));
-        }
+        let Some(label) = model.variant_label.clone() else {
+            return Err("Model does not have HuggingFace repository information".to_owned());
+        };
         let snapshot = self
             .hf_client
             .snapshot(repo_id)
             .await
             .map_err(|e| format!("Failed to list {repo_id}'s variants: {e}"))?;
-        let label = stored_label(&snapshot, model).ok_or_else(|| no_label(repo_id, model))?;
+        snapshot
+            .stored_variant_files(&label)
+            .map_err(|gone| UpdateCheckError::Hub(gone).to_string())?;
         Ok((snapshot, label))
     }
 
@@ -481,10 +412,6 @@ mod component_tests;
 #[cfg(test)]
 #[path = "model_verification_folder_tests.rs"]
 mod folder_tests;
-
-#[cfg(test)]
-#[path = "model_verification_label_tests.rs"]
-mod label_tests;
 
 #[cfg(test)]
 #[path = "model_verification_unknown_tests.rs"]

@@ -193,25 +193,13 @@ pub(crate) async fn retag(
     Ok(Json(state.models.retag(id, body.full).await?))
 }
 
-/// Commit-SHA update check — the one `gglib model upgrade` runs before it
-/// downloads, distinct from the shard-level diff on `/{id}/updates`. It is
-/// the comparison `gglib model check-updates` makes, for a model an upgrade
-/// can be applied to: with no recorded revision it reports an update and no
-/// `current`, which that command prints as nothing to compare with.
-pub(crate) async fn check_upgrade(
-    State(state): State<AppState>,
-    Path(id): Path<i64>,
-) -> Result<Json<gglib_app_services::types::UpgradeCheck>, HttpError> {
-    Ok(Json(state.models.check_upgrade(id).await?))
-}
-
-/// Re-download at the latest `HuggingFace` revision and rewrite the row —
-/// `gglib model upgrade`, on the download queue. Answers once the download
-/// is queued and started, with its ID: a client follows it in the queue, and
-/// can cancel it there, as it does a repair's. The ID is null when the model
-/// is already at the latest revision, and nothing is queued. The
-/// `model_updated` event is sent when the model's row is rewritten, as the
-/// download completes.
+/// Download again the files the update check found changed, added or gone,
+/// and rewrite the row — `gglib model upgrade`, on the download queue.
+/// Answers once the download is queued and started, with its ID: a client
+/// follows it in the queue, and can cancel it there, as it does a repair's.
+/// The ID is null when the check finds the model up to date, and nothing is
+/// queued. The `model_updated` event is sent when the model's row is
+/// rewritten, as the download completes.
 pub(crate) async fn queue_upgrade(
     State(state): State<AppState>,
     Path(id): Path<i64>,

@@ -49,7 +49,11 @@ fn service(
     new.variant_label = Some("BF16".to_owned());
     let hub = FakeHub::repo(
         REPO,
-        vec![hub_file(FIRST, 1, "a"), hub_file(SECOND, 1, "b")],
+        vec![
+            hub_file(FIRST, 1, "a"),
+            hub_file(SECOND, 1, "b"),
+            hub_file("Q8_0/zeta-Q8_0.gguf", 1, "c"),
+        ],
     )
     .with_projector(REPO, hub_file(PROJECTOR, 1, "p"));
     ModelVerificationService::new(

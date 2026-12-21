@@ -268,14 +268,26 @@ The transfer engine is described in the
 
 ## `check-updates`, `upgrade`
 
-`check-updates <model>`, or `--all`, asks each downloaded
-model's repository for its latest commit and reports an update when that
-differs from the commit recorded at download (any commit counts, a README
-edit among them); `upgrade <model>` replaces the file with that revision.
+`check-updates <model>`, or `--all`, compares each file recorded for a
+downloaded model with what its repository holds now, in one request to the
+Hub, and prints the same line the app shows: `Up to date`, or how many files
+changed, were added or are gone (`2 files changed, 1 added`), then each of
+those files and the `upgrade` command. A commit that touches none of the
+model's files, a README edit say, is no update. `upgrade <model>` makes the
+same check, and when the model is not up to date, lists the files, asks, and
+downloads them; a file on disk is replaced once its new copy is in.
 
+- The model's stored label is compared with the repository's labels as it
+  is, case ignored: a variant that only holds it as a token (`UD-Q4_K_M` for
+  `Q4_K_M`) is not the model. A model whose label its repository does not
+  have is told so by both, and by `repair`: download it again to check or
+  update it. Downloaded again, it keeps its row, its name and its settings,
+  under the label the repository gives it now.
 - Like `remove`, `upgrade` refuses a model that is being served under the
   same data root, before it asks the Hub anything; `-y` skips the
   confirmation and stops nothing.
+- `update --quantization` is refused for a model that came from the Hub:
+  there its label names its variant.
 
 ## `verify`, `repair`
 
@@ -285,8 +297,7 @@ was recorded. `repair` re-downloads the shards that fail.
 - `verify` ends with one verdict, the one the app's inspector shows too:
   `Unhealthy`, with how many files are damaged (`✗ Unhealthy · 2 files
   damaged`), and exit status 1 when any file is corrupt or missing;
-  else `Healthy` when every file matched the SHA-256 recorded for it; else
-  `Unverifiable`, when there was no file to compare.
+  else `Healthy`, every file having matched the SHA-256 recorded for it.
 - `repair` runs on the daemon, as a download does: the daemon deletes the
   model's unhealthy files and queues their download, and the command watches
   it to its end. It fails when the download does, naming the files still

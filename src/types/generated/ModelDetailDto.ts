@@ -5,7 +5,6 @@ import type { DefaultsOrigin } from "./DefaultsOrigin";
 import type { ImageFamily } from "./ImageFamily";
 import type { InferenceConfig } from "./InferenceConfig";
 import type { ReasoningEffort } from "./ReasoningEffort";
-import type { Revision } from "./Revision";
 import type { Support } from "./Support";
 
 /**
@@ -103,27 +102,6 @@ expertSharedCount?: number,
  * `HuggingFace` repository ID (e.g. `"bartowski/Llama-3.1-8B-GGUF"`).
  */
 hfRepoId?: string, 
-/**
- * Original filename on `HuggingFace` Hub.
- */
-hfFilename?: string, 
-/**
- * What the download recorded: a commit sha, or a ref under a `rev:`
- * mark. Read it through [`Self::revision`].
- */
-hfCommitSha?: string, 
-/**
- * [`Self::hf_commit_sha`] told apart: a sha shown short, a ref whole.
- */
-revision?: Revision, 
-/**
- * When the model was downloaded from `HuggingFace` (`"%Y-%m-%d %H:%M:%S"`).
- */
-downloadDate?: string, 
-/**
- * Last time an update check was performed (`"%Y-%m-%d %H:%M:%S"`).
- */
-lastUpdateCheck?: string, 
 /**
  * User-defined and auto-generated tags.
  */

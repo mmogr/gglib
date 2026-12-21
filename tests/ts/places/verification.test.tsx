@@ -2,12 +2,12 @@
  * Verify files and Check for updates, from the inspector's ⋯: each opens
  * Details and writes its line under Source. The file check's progress comes
  * from the `verification` stream; its answer is the daemon's verdict in
- * its word (Healthy, Unverifiable) or, when files are damaged, the daemon's
+ * its word (Healthy) or, when files are damaged, the daemon's
  * line for how many with a re-download that asks first and names those
- * files; it opens a list of every file with its health's word. The update check composes the revision check and the file
- * check: up to date, or a newer revision with Download changed files and
- * Re-download at latest…, each asking first. A refusal is the daemon's
- * words with Retry. A status is the model's own: it survives leaving the
+ * files; it opens a list of every file with its health's word. The update
+ * check is one request, and its answer is the daemon's line as it is: up to
+ * date, or how many files differ with Update…, which asks first. A refusal
+ * is the daemon's words with Retry. A status is the model's own: it survives leaving the
  * model and never shows on another.
  *
  * The transport is a fake whose verification calls are the real API
@@ -24,9 +24,8 @@ const library = vi.hoisted(() => ({ models: [] as unknown[] }));
 const stream = vi.hoisted(() => ({ handler: null as ((e: unknown) => void) | null }));
 const daemon = vi.hoisted(() => ({
   verify: null as null | (() => Promise<unknown>),
-  upgrade: null as unknown,
-  updates: null as unknown,
-  queued: { latestSha: 'b'.repeat(40), id: 'dl-2' } as { latestSha: string; id: string | null },
+  check: null as unknown,
+  queued: { id: 'dl-2' } as { id: string | null },
 }));
 const post = vi.hoisted(() => vi.fn(async (_path: string, _body?: unknown): Promise<unknown> => null));
 const get = vi.hoisted(() => vi.fn(async (_path: string): Promise<unknown> => null));
@@ -58,7 +57,6 @@ vi.mock('../../../src/services/transport', async () => {
       verifyModel: verification.verifyModel,
       checkModelUpdates: verification.checkModelUpdates,
       repairModel: verification.repairModel,
-      checkModelUpgrade: local.checkModelUpgrade,
       upgradeModel: local.upgradeModel,
     }),
   };
@@ -78,8 +76,7 @@ vi.mock('../../../src/services/remoteEvents', () => ({ refreshRemoteStatus: vi.f
 import { cleanupModelEvents, initModelEvents } from '../../../src/services/modelEvents';
 import { resetVerifications } from '../../../src/inspector/local/useVerification';
 import { TransportError } from '../../../src/services/transport/errors';
-import type { VerificationReport } from '../../../src/services/transport';
-import type { UpgradeCheck } from '../../../src/types';
+import type { UpdateCheck, VerificationReport } from '../../../src/services/transport';
 import { renderApp } from './harness';
 import { rust } from '../contracts/rustSource';
 import { guiModel } from '../fixtures/model';
@@ -88,8 +85,6 @@ const GEMMA = guiModel({ id: 9, name: 'Gemma-3-4B-It', hfRepoId: 'unsloth/gemma-
 const QWEN = guiModel({ id: 10, name: 'Qwen3-8B', hfRepoId: 'Qwen/Qwen3-8B-GGUF' });
 const LOCAL = guiModel({ id: 11, name: 'Home-Made', hfRepoId: null });
 
-const OLD = { kind: 'sha' as const, value: 'a'.repeat(40), short: 'aaaaaaa' };
-const NEW = { kind: 'sha' as const, value: 'b'.repeat(40), short: 'bbbbbbb' };
 
 const shard = (index: number, health: VerificationReport['shards'][number]['health']) => ({
   index,
@@ -102,6 +97,24 @@ const shard = (index: number, health: VerificationReport['shards'][number]['heal
 const DAMAGED_LINE = Object.fromEntries(
   (JSON.parse(rust('contracts/vocabulary/words.json')) as { damaged: { state: string; word: string }[] }).damaged.map((r) => [r.state, r.word]),
 );
+
+/** An update check's line for each count changed, added and gone, as `gglib-cli`'s state-words test records `update_line`. */
+const UPDATE_LINE = Object.fromEntries(
+  (JSON.parse(rust('contracts/vocabulary/words.json')) as { update: { state: string; word: string }[] }).update.map((r) => [r.state, r.word]),
+);
+
+const UP_TO_DATE: UpdateCheck = { model_id: 9, up_to_date: true, changes: [], line: UPDATE_LINE['0,0,0']! };
+const DIFFERS: UpdateCheck = {
+  model_id: 9,
+  up_to_date: false,
+  changes: [
+    { path: 'a.gguf', change: 'changed' },
+    { path: 'b.gguf', change: 'changed' },
+    { path: 'c.gguf', change: 'added' },
+    { path: 'd.gguf', change: 'gone' },
+  ],
+  line: UPDATE_LINE['2,1,1']!,
+};
 
 /** A report as the daemon serves it; `damaged` the indices it names damaged, with the recorded line for their count. */
 function report(shards: VerificationReport['shards'], overall: VerificationReport['overall_health'], damaged: number[] = []): VerificationReport {
@@ -158,9 +171,8 @@ describe('verify and update results, in Details › Source', () => {
     stream.handler = null;
     post.mockReset();
     get.mockReset();
-    daemon.upgrade = { hasUpdate: false, current: OLD, latestSha: OLD.value, latest: OLD } satisfies UpgradeCheck;
-    daemon.updates = { model_id: 9, update_available: false, details: null };
-    daemon.queued = { latestSha: NEW.value, id: 'dl-2' };
+    daemon.check = UP_TO_DATE;
+    daemon.queued = { id: 'dl-2' };
     post.mockImplementation(async (path: string) => {
       if (path.endsWith('/verify')) return daemon.verify!();
       if (path.endsWith('/repair')) return { id: 'dl-1', files: [] };
@@ -168,8 +180,7 @@ describe('verify and update results, in Details › Source', () => {
       return null;
     });
     get.mockImplementation(async (path: string) => {
-      if (path.endsWith('/upgrade-check')) return daemon.upgrade;
-      if (path.endsWith('/updates')) return { result: daemon.updates, message: '' };
+      if (path.endsWith('/updates')) return daemon.check;
       return null;
     });
     try {
@@ -296,10 +307,9 @@ describe('verify and update results, in Details › Source', () => {
   });
 
   it('drops an answer that a later check on the model overtook', async () => {
-    let answerUpgrade: (v: unknown) => void = () => {};
+    let answerCheck: (v: unknown) => void = () => {};
     get.mockImplementation(async (path: string) => {
-      if (path.endsWith('/upgrade-check')) return new Promise((resolve) => (answerUpgrade = resolve));
-      if (path.endsWith('/updates')) return { result: daemon.updates, message: '' };
+      if (path.endsWith('/updates')) return new Promise((resolve) => (answerCheck = resolve));
       return null;
     });
     pendingVerify();
@@ -309,7 +319,7 @@ describe('verify and update results, in Details › Source', () => {
     await pick('Verify files');
     expect(await screen.findByText('Checking files…')).toBeInTheDocument();
 
-    await act(async () => answerUpgrade(daemon.upgrade));
+    await act(async () => answerCheck(daemon.check));
     expect(screen.getByText('Checking files…')).toBeInTheDocument();
     expect(screen.queryByText(/Up to date/)).not.toBeInTheDocument();
   });
@@ -324,102 +334,65 @@ describe('verify and update results, in Details › Source', () => {
     expect(screen.queryByText(/Checking/)).not.toBeInTheDocument();
   });
 
-  it('says up to date when neither the revision nor a file changed', async () => {
+  it("says up to date in the daemon's line, from one request", async () => {
     renderInspector();
     await pick('Check for updates');
     await waitFor(() => expect(details()).toHaveAttribute('open'));
-    expect(await screen.findByText('Up to date (aaaaaaa)')).toBeInTheDocument();
-    expect(get).toHaveBeenCalledWith('/api/models/9/upgrade-check');
-    expect(get).toHaveBeenCalledWith('/api/models/9/updates');
-    expect(screen.queryByRole('button', { name: /Download|Re-download/ })).not.toBeInTheDocument();
+    expect(await screen.findByText(UP_TO_DATE.line)).toBeInTheDocument();
+    // One request asks the Hub: the update check's own.
+    expect(get.mock.calls.filter(([path]) => path.startsWith('/api/models/9/') && !path.endsWith('/explain'))).toEqual([['/api/models/9/updates']]);
+    expect(screen.queryByRole('button', { name: /Update/ })).not.toBeInTheDocument();
   });
 
-  it('says a newer revision may be README only, and re-downloads at the latest after asking', async () => {
-    daemon.upgrade = { hasUpdate: true, current: OLD, latestSha: NEW.value, latest: NEW } satisfies UpgradeCheck;
+  it("shows the daemon's line for the files that differ, and updates after asking", async () => {
+    daemon.check = DIFFERS;
     renderInspector();
     const user = await pick('Check for updates');
 
-    expect(await screen.findByText('A newer revision exists (may be README only)')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Download changed files' })).not.toBeInTheDocument();
+    const line = await screen.findByText(DIFFERS.line);
+    expect(line.closest('[data-kind]')).toHaveAttribute('data-kind', 'attention');
 
-    await user.click(screen.getByRole('button', { name: 'Re-download at latest…' }));
-    const ask = await screen.findByRole('dialog', { name: 'Re-download at the latest revision?' });
-    expect(ask).toHaveTextContent('This downloads the whole of "Gemma-3-4B-It" again on the download queue');
+    await user.click(screen.getByRole('button', { name: 'Update…' }));
+    const ask = await screen.findByRole('dialog', { name: 'Update this model?' });
+    expect(ask).toHaveTextContent(`${DIFFERS.line} for "Gemma-3-4B-It". The files that differ are downloaded on the download queue`);
+    expect(ask).toHaveTextContent('cancelling part-way can leave files of two revisions');
     await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(posts('/upgrade')).toHaveLength(0);
 
-    await user.click(screen.getByRole('button', { name: 'Re-download at latest…' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Re-download' }));
+    await user.click(screen.getByRole('button', { name: 'Update…' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Update' }));
     await waitFor(() => expect(posts('/models/9/upgrade')).toHaveLength(1));
+    expect(posts('/repair')).toHaveLength(0);
     expect(await screen.findByText('Sent to the download queue.')).toBeInTheDocument();
   });
 
-  it('downloads the changed files after asking, naming them by index', async () => {
-    daemon.upgrade = { hasUpdate: true, current: OLD, latestSha: NEW.value, latest: NEW } satisfies UpgradeCheck;
-    daemon.updates = {
-      model_id: 9,
-      update_available: true,
-      details: {
-        changed_shards: 2,
-        changes: [
-          { index: 0, file_path: 'a.gguf', old_oid: 'o', new_oid: 'n' },
-          { index: 2, file_path: 'c.gguf', old_oid: 'o', new_oid: 'n' },
-        ],
-      },
-    };
+  it('asks again after an update that queued nothing, for the daemon to say it is up to date', async () => {
+    daemon.check = DIFFERS;
+    daemon.queued = { id: null };
     renderInspector();
     const user = await pick('Check for updates');
-    expect(await screen.findByText('A newer revision exists: 2 files changed')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Download changed files' }));
-    const ask = await screen.findByRole('dialog', { name: 'Download updates?' });
-    expect(ask).toHaveTextContent('This will download 2 updated shard(s) for "Gemma-3-4B-It".');
-    await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(posts('/repair')).toHaveLength(0);
-
-    await user.click(screen.getByRole('button', { name: 'Download changed files' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Download' }));
-    await waitFor(() => expect(posts('/models/9/repair')).toEqual([['/api/models/9/repair', { shards: [0, 2] }]]));
-  });
-
-  it('asks again after a re-download that queued nothing, for the daemon to say it is current', async () => {
-    daemon.upgrade = { hasUpdate: true, current: OLD, latestSha: NEW.value, latest: NEW } satisfies UpgradeCheck;
-    daemon.queued = { latestSha: NEW.value, id: null };
-    renderInspector();
-    const user = await pick('Check for updates');
-    await user.click(await screen.findByRole('button', { name: 'Re-download at latest…' }));
-    daemon.upgrade = { hasUpdate: false, current: NEW, latestSha: NEW.value, latest: NEW } satisfies UpgradeCheck;
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Re-download' }));
-    expect(await screen.findByText('Up to date (bbbbbbb)')).toBeInTheDocument();
-  });
-
-  it('says so when no revision is recorded, still offering the re-download', async () => {
-    daemon.upgrade = { hasUpdate: true, current: null, latestSha: NEW.value, latest: NEW } satisfies UpgradeCheck;
-    renderInspector();
-    await pick('Check for updates');
-    expect(await screen.findByText('No revision is recorded for this model, so there is nothing to compare.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Re-download at latest…' })).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Update…' }));
+    daemon.check = UP_TO_DATE;
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Update' }));
+    expect(await screen.findByText(UP_TO_DATE.line)).toBeInTheDocument();
   });
 
   it("says an update check's refusal, and Retry checks again", async () => {
     get.mockImplementation(async (path: string) => {
-      if (path.endsWith('/upgrade-check')) throw new TransportError('INTERNAL', 'Failed to reach HuggingFace');
-      if (path.endsWith('/updates')) return { result: daemon.updates, message: '' };
+      if (path.endsWith('/updates')) throw new TransportError('CONFLICT', "No variant of unsloth/gemma-3-4b-it-GGUF is labelled 'Q4_K_M' any more");
       return null;
     });
     renderInspector();
     const user = await pick('Check for updates');
-    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to reach HuggingFace');
+    expect(await screen.findByRole('alert')).toHaveTextContent("labelled 'Q4_K_M' any more");
 
     get.mockImplementation(async (path: string) => {
-      if (path.endsWith('/upgrade-check')) return daemon.upgrade;
-      if (path.endsWith('/updates')) return { result: daemon.updates, message: '' };
+      if (path.endsWith('/updates')) return daemon.check;
       return null;
     });
     await user.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByText('Up to date (aaaaaaa)')).toBeInTheDocument();
+    expect(await screen.findByText(UP_TO_DATE.line)).toBeInTheDocument();
   });
 
   it('offers Verify files but not Check for updates for a model from no repository', async () => {
@@ -433,19 +406,6 @@ describe('verify and update results, in Details › Source', () => {
     // No repository, and still a Source line for the check to write: here the daemon's refusal, as it words it.
     run.refuse(new TransportError('INTERNAL', 'Failed to start verification: No model files found for verification'));
     expect(await screen.findByRole('alert')).toHaveTextContent('Failed to start verification: No model files found for verification');
-  });
-
-  it('says unverifiable when no file was checked, as the daemon does', async () => {
-    const run = pendingVerify();
-    renderInspector();
-    await pick('Verify files');
-    run.answer(report([], 'unverifiable'));
-
-    // Said with the attention mark, never the good news's ✓.
-    expect((await screen.findByText('Unverifiable', VERDICT)).closest('[data-kind]')).toHaveAttribute('data-kind', 'attention');
-    expect(screen.queryByText('Healthy', VERDICT)).not.toBeInTheDocument();
-    expect(screen.queryByRole('img', { name: 'Healthy' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Re-download/ })).not.toBeInTheDocument();
   });
 
   it('marks the files-checked time healthy when the daemon says healthy, each file matched', async () => {

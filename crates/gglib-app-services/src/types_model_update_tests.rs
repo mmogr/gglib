@@ -49,7 +49,9 @@ fn a_request_that_names_nothing_leaves_the_row_as_it_was() {
     let before = row();
     let mut model = before.clone();
 
-    UpdateModelRequest::default().apply_to(&mut model);
+    UpdateModelRequest::default()
+        .apply_to(&mut model)
+        .expect("applied");
 
     assert_eq!(json(&model), json(&before));
 }
@@ -72,7 +74,8 @@ fn each_field_a_request_names_is_written() {
         projector_path: None,
         components: None,
     }
-    .apply_to(&mut model);
+    .apply_to(&mut model)
+    .expect("applied");
 
     assert_eq!(model.name, "renamed");
     assert_eq!(model.quant_label(), Some("Q4_K_M"));
@@ -95,7 +98,8 @@ fn sampling_defaults_a_request_carries_are_user_set() {
         inference_defaults: Some(sampling(0.2, Some(40))),
         ..UpdateModelRequest::default()
     }
-    .apply_to(&mut model);
+    .apply_to(&mut model)
+    .expect("applied");
 
     assert_eq!(model.defaults_origin, Some(DefaultsOrigin::User));
 }
@@ -110,7 +114,8 @@ fn an_empty_sampling_config_returns_the_model_to_inherit() {
         inference_defaults: Some(InferenceConfig::default()),
         ..UpdateModelRequest::default()
     }
-    .apply_to(&mut model);
+    .apply_to(&mut model)
+    .expect("applied");
 
     assert_eq!(model.inference_defaults, None);
     assert_eq!(
@@ -129,7 +134,8 @@ fn the_projector_link_is_not_written_by_the_merge() {
         projector_path: Some(Some("/models/mmproj.gguf".to_owned())),
         ..UpdateModelRequest::default()
     }
-    .apply_to(&mut model);
+    .apply_to(&mut model)
+    .expect("applied");
 
     assert_eq!(model.projector_path, None);
 }
@@ -147,7 +153,8 @@ fn the_component_links_are_not_written_by_the_merge() {
         )])),
         ..UpdateModelRequest::default()
     }
-    .apply_to(&mut model);
+    .apply_to(&mut model)
+    .expect("applied");
 
     assert!(model.components.is_empty());
 }
@@ -235,4 +242,84 @@ fn the_wire_names_are_the_ones_a_model_is_read_by() {
         request.metadata,
         Some(HashMap::from([("note".to_owned(), "mine".to_owned())]))
     );
+}
+
+/// A model from the Hub is named there by its label: an edit of it is
+/// refused before anything is written, the same label again is no edit,
+/// and a model added from disk takes any label.
+#[test]
+fn the_label_of_a_hub_model_cannot_be_edited() {
+    let relabel = |label: &str| UpdateModelRequest {
+        name: Some("renamed".to_owned()),
+        quantization: Some(label.to_owned()),
+        ..UpdateModelRequest::default()
+    };
+    let mut hub = row();
+    hub.hf_repo_id = Some("Qwen/Qwen3-8B-GGUF".to_owned());
+
+    let mut refused = hub.clone();
+    let said = relabel("Q4_K_M").apply_to(&mut refused).unwrap_err();
+    let mut same = hub.clone();
+    relabel("Q8_0").apply_to(&mut same).expect("the same label");
+    let mut local = row();
+    relabel("Q4_K_M")
+        .apply_to(&mut local)
+        .expect("a local model's label");
+
+    assert!(
+        matches!(&said, GuiError::ValidationFailed(why)
+            if why == "'qwen' came from Qwen/Qwen3-8B-GGUF, where its label names its variant, \
+                       so the label cannot be edited."),
+        "{said}"
+    );
+    assert_eq!(json(&refused), json(&hub), "nothing is written");
+    assert_eq!(same.name, "renamed");
+    assert_eq!(local.variant_label.as_deref(), Some("Q4_K_M"));
+}
+
+/// A label edit refused on a model from the Hub writes nothing through
+/// `ModelOps::update`, the links the same request carried included.
+#[tokio::test]
+async fn a_refused_label_edit_unlinks_nothing() {
+    let core = test_core().await;
+    let seeded = core
+        .models()
+        .add({
+            let mut new = NewModel::new(
+                "qwen".to_owned(),
+                PathBuf::from("/models/qwen.gguf"),
+                Some(7.0),
+                chrono::Utc::now(),
+            );
+            new.hf_repo_id = Some("Qwen/Qwen3-8B-GGUF".to_owned());
+            new.variant_label = Some("Q8_0".to_owned());
+            new.projector_path = Some(PathBuf::from("/models/mmproj.gguf"));
+            new
+        })
+        .await
+        .expect("the model is stored");
+    let ops = ModelOps::new(ModelDeps {
+        core: Arc::clone(&core),
+        runtime: Arc::new(NoopModelRuntime),
+        gguf_parser: Arc::new(NoopGgufParser),
+        emitter: Arc::new(NoopEmitter::new()),
+    });
+    let request: UpdateModelRequest =
+        serde_json::from_str(r#"{"quantization": "Q4_K_M", "projectorPath": null}"#)
+            .expect("the body parses");
+
+    let refused = ops.update(seeded.id, request).await.unwrap_err();
+
+    assert!(
+        matches!(refused, GuiError::ValidationFailed(_)),
+        "{refused}"
+    );
+    let stored = core
+        .models()
+        .get_by_id(seeded.id)
+        .await
+        .expect("the row reads")
+        .expect("the row is there");
+    assert_eq!(stored.variant_label.as_deref(), Some("Q8_0"));
+    assert!(stored.projector_path.is_some(), "the link is kept");
 }

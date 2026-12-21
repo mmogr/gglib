@@ -32,11 +32,7 @@ fn create_test_model() -> Model {
         metadata,
         added_at: chrono::Utc::now(),
         hf_repo_id: None,
-        hf_commit_sha: None,
-        hf_filename: None,
-        download_date: None,
         capabilities: gglib_core::ModelCapabilities::default(),
-        last_update_check: None,
         tags: Vec::new(),
         server_defaults: None,
         template_caps: None,
@@ -136,7 +132,7 @@ fn model_with_defaults(config: InferenceConfig) -> Model {
 fn apply(existing: &Model, args: &UpdateArgs) -> Model {
     let request = build_request(existing, args).expect("the flags make a request");
     let mut updated = existing.clone();
-    request.apply_to(&mut updated);
+    request.apply_to(&mut updated).expect("applied");
     updated
 }
 

@@ -4,7 +4,6 @@
  */
 
 import { del, get, patch, post, put } from '../client';
-import { HUB_READ_LIMIT_MS } from '../timeLimit';
 import { TransportError } from '../../errors';
 import type { ModelId } from '../../types/ids';
 import type { AddModelParams, UpdateModelBody, UpdateModelParams } from '../../types/models';
@@ -16,7 +15,6 @@ import type {
   RetagResponse,
   LaunchExplanation,
   SetCapabilitiesRequest,
-  UpgradeCheck,
   UpgradeQueued,
 } from '../../../../types';
 import type { AddModelRequest } from '../../../../types/generated/AddModelRequest';
@@ -170,18 +168,10 @@ export async function setModelCapabilities(
 }
 
 /**
- * Commit-SHA update check: the one `gglib model upgrade` runs before it
- * downloads. Asked of the Hub, so held to the Hub's limit.
- */
-export async function checkModelUpgrade(modelId: number): Promise<UpgradeCheck> {
-  return get<UpgradeCheck>(`/api/models/${modelId}/upgrade-check`, { timeoutMs: HUB_READ_LIMIT_MS });
-}
-
-/**
- * Re-download at the latest HuggingFace revision (`gglib model upgrade`), on
- * the download queue. Answers once the download is queued, with its id: the
- * row to follow, and cancel, in the queue. The id is null when the model is
- * already at the latest revision, and nothing was queued.
+ * Download again the files the update check finds changed, added or gone
+ * (`gglib model upgrade`), on the download queue. Answers once the download
+ * is queued, with its id: the row to follow, and cancel, in the queue. The id
+ * is null when the check finds the model up to date, and nothing was queued.
  */
 export async function upgradeModel(modelId: number): Promise<UpgradeQueued> {
   return post<UpgradeQueued>(`/api/models/${modelId}/upgrade`, null);

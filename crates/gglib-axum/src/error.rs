@@ -217,6 +217,7 @@ impl From<GuiError> for HttpError {
             GuiError::NotFound { entity, id } => {
                 Self::NotFound(format!("{entity} with id {id} not found"))
             }
+            GuiError::Missing(msg) => Self::NotFound(msg),
             GuiError::ValidationFailed(msg) => Self::BadRequest(msg),
             GuiError::Conflict(msg) => Self::Conflict(msg),
             GuiError::Unavailable(msg) => Self::ServiceUnavailable(msg),

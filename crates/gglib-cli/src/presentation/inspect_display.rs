@@ -73,18 +73,6 @@ pub(crate) fn print_model_detail(dto: &ModelDetailDto, show_metadata: bool) {
         if let Some(repo) = &dto.hf_repo_id {
             println!("  Repo           : {repo}");
         }
-        if let Some(filename) = &dto.hf_filename {
-            println!("  Filename       : {filename}");
-        }
-        if let Some(revision) = &dto.revision {
-            println!("{}", revision_line(revision));
-        }
-        if let Some(dl) = &dto.download_date {
-            println!("  Downloaded     : {dl} ({})", format_relative_time(dl));
-        }
-        if let Some(upd) = &dto.last_update_check {
-            println!("  Update Check   : {upd} ({})", format_relative_time(upd));
-        }
     }
 
     // ── Tags ──────────────────────────────────────────────────────────────────
@@ -258,14 +246,6 @@ fn gglib_field_for(key: &str) -> Option<&'static str> {
         .iter()
         .find(|(_, gguf)| *gguf == key)
         .map(|(field, _)| *field)
-}
-
-// ── Revision ──────────────────────────────────────────────────────────────────
-
-/// The stored revision: a sha short, a ref whole, as `Revision` carries it
-/// for every surface; nothing is cut here.
-fn revision_line(revision: &gglib_core::domain::Revision) -> String {
-    format!("  Revision       : {}", revision.short)
 }
 
 // ── Projector ─────────────────────────────────────────────────────────────────

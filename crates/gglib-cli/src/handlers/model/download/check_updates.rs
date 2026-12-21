@@ -1,14 +1,16 @@
 //! Check updates handler.
 //!
-//! Checks for updates to locally downloaded models. The comparison is
-//! [`ModelOps::check_update`], the one `gglib model upgrade` and the daemon's
-//! upgrade check make; what is here is which models are asked about, and the
-//! words printed.
+//! Checks locally downloaded models for updates. The check is
+//! [`ModelOps::check_update`], the one `gglib model upgrade` and the
+//! daemon's route make; what is here is which models are asked about, and
+//! the words printed: the check's own line, and one line per file that
+//! differs.
 //!
 //! [`ModelOps::check_update`]: gglib_app_services::ModelOps::check_update
 
 use anyhow::Result;
-use gglib_app_services::ModelOps;
+use gglib_app_services::{GuiError, ModelOps};
+use gglib_core::services::UpdateCheck;
 
 use crate::bootstrap::CliContext;
 use crate::handlers::model::{one_shot_model_ops, resolver};
@@ -53,30 +55,52 @@ pub(crate) async fn execute(ctx: &CliContext, identifier: Option<&str>, all: boo
     Ok(())
 }
 
-/// Check if a single model needs updates, and print what was found. The Hub
-/// is asked with the token the core was built with.
+/// Check one model, and print what was found. The Hub is asked once, with
+/// the core's own client.
 async fn check_model_update(ops: &ModelOps, model: &gglib_core::domain::Model) {
     println!("Checking updates for: {}", model.name);
-
     match ops.check_update(model.id).await {
         Ok(check) => {
-            // Both through `Revision`: a sha short, a ref whole, one width.
-            let latest = &check.latest.short;
-            if let Some(current) = &check.current {
-                if check.has_update {
-                    println!("  🔄 Update available!");
-                    println!("    Current:     {}", current.short);
-                    println!("    Latest:      {latest}");
-                    println!("    Use: gglib model upgrade {} to update", model.id);
-                } else {
-                    println!("  ✓ Model is up to date ({latest})");
-                }
-            } else {
-                println!("  ⚠️  No commit SHA stored, cannot check for updates");
+            for line in check_lines(&check) {
+                println!("{line}");
             }
         }
-        Err(e) => {
-            println!("  ✗ Failed to check repository: {e}");
-        }
+        Err(e) => println!("  ✗ {}", said(&e)),
     }
 }
+
+/// What a check prints: its line, and when the model is not up to date,
+/// each file that differs under it and the command that updates it.
+fn check_lines(check: &UpdateCheck) -> Vec<String> {
+    let mut lines = vec![format!("  {}", check.line)];
+    if check.up_to_date {
+        return lines;
+    }
+    lines.extend(file_lines(check));
+    lines.push(format!(
+        "  Use: gglib model upgrade {} to update",
+        check.model_id
+    ));
+    lines
+}
+
+/// One line per file a check found differing: how, and its path.
+pub(super) fn file_lines(check: &UpdateCheck) -> impl Iterator<Item = String> + '_ {
+    check
+        .changes
+        .iter()
+        .map(|file| format!("    {:<8} {}", file.change.word(), file.path))
+}
+
+/// A refused check's own sentence: a conflict's without its kind, which the
+/// sentence already says.
+fn said(refused: &GuiError) -> String {
+    match refused {
+        GuiError::Conflict(sentence) => sentence.clone(),
+        other => other.to_string(),
+    }
+}
+
+#[cfg(test)]
+#[path = "check_updates_tests.rs"]
+mod tests;

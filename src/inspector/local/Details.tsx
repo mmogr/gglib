@@ -153,10 +153,10 @@ export const Details: FC<DetailsProps> = ({ model, detail, loaded, port, onUpdat
     return () => cancelAnimationFrame(frame);
   }, [open, reveal]);
   const d: ModelDetail | null = detail.modelDetail?.id === model.id ? detail.modelDetail : null;
-  // The daemon stores no time for a file check, so one answered here is the time it names; the stored time otherwise.
+  // The daemon stores no time for a file check: one answered here is the time it names.
   const { status } = verification;
   const report = status.kind === 'verified' ? status.report : null;
-  const checkedAt = report?.verified_at ?? d?.lastUpdateCheck;
+  const checkedAt = report?.verified_at;
   const save = (updates: Parameters<Update>[1]) =>
     onUpdateModel(model.id, updates)
       .then(onChanged)
@@ -190,7 +190,7 @@ export const Details: FC<DetailsProps> = ({ model, detail, loaded, port, onUpdat
             <Editable label="path" action="Change path…" value={model.filePath} onSave={(filePath) => save({ filePath })} />
           </span>
         </Item>
-        {(model.hfRepoId || d?.revision || d?.downloadDate || status.kind !== 'idle') && (
+        {(model.hfRepoId || status.kind !== 'idle') && (
           <Item label="Source">
             {model.hfRepoId && repo && (
               <Button variant="link" size="sm" className="font-mono text-xs font-normal" rightIcon={<Icon icon={ExternalLink} size={12} />} onClick={() => openUrl(repo)}>
@@ -198,14 +198,8 @@ export const Details: FC<DetailsProps> = ({ model, detail, loaded, port, onUpdat
               </Button>
             )}
             <span className="block text-text-secondary">
-              {d?.revision && (
-                <span className="font-mono" title={d.revision.value}>
-                  {d.revision.short}
-                </span>
-              )}
-              {d?.revision && d.downloadDate && ' · '}
-              {d?.downloadDate && <When at={d.downloadDate} before="downloaded " />}
-              {(d?.revision || d?.downloadDate) && checkedAt && ' · '}
+              <When at={model.addedAt} before="added " />
+              {checkedAt && ' · '}
               {checkedAt && <When at={checkedAt} before="files checked " />}
               {report?.overall_health === 'healthy' && (
                 <Icon icon={Check} size={12} className="ml-xs align-middle text-success" role="img" aria-hidden={false} aria-label={VERDICT_WORDS.healthy} />

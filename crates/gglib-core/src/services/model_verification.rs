@@ -171,13 +171,10 @@ pub struct Damage {
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum OverallHealth {
-    /// At least one file was compared with its hash, and every file
-    /// compared matched; files with no hash may be among them.
+    /// Every file matched the SHA-256 its record holds.
     Healthy,
     /// One or more files are corrupt or missing.
     Unhealthy,
-    /// Nothing was compared: no file has a hash to check against.
-    Unverifiable,
 }
 
 /// Health report for a single file of a model.
@@ -192,43 +189,6 @@ pub struct ShardHealthReport {
     pub file_path: String,
     /// Health status.
     pub health: ShardHealth,
-}
-
-/// Result of checking for model updates.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
-pub struct UpdateCheckResult {
-    /// Model ID that was checked.
-    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
-    pub model_id: i64,
-    /// Whether an update is available.
-    pub update_available: bool,
-    /// Details about what changed (if update available).
-    pub details: Option<UpdateDetails>,
-}
-
-/// Details about available updates.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
-pub struct UpdateDetails {
-    /// Number of shards that have changed.
-    pub changed_shards: usize,
-    /// OID changes per shard.
-    pub changes: Vec<ShardUpdate>,
-}
-
-/// Update information for a single shard.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
-pub struct ShardUpdate {
-    /// Shard index.
-    pub index: usize,
-    /// File path.
-    pub file_path: String,
-    /// Old OID (local).
-    pub old_oid: String,
-    /// New OID (remote).
-    pub new_oid: String,
 }
 
 /// Where a file being verified stands among its model's files.

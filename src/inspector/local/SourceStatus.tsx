@@ -2,7 +2,8 @@
  * The line under Details › Source that a file check or an update check
  * writes: how far the check is (the file the daemon is hashing, with a 2 px
  * bar), then its answer and the one action it offers, or the daemon's
- * refusal with Retry. A file check's answer is the daemon's verdict in its
+ * refusal with Retry. An update check's answer is the daemon's line as it
+ * is. A file check's answer is the daemon's verdict in its
  * word, or its line for how many files are damaged, and opens a list of every file, closed until asked, each named by
  * what it is and its health's word, a damaged file's expected and actual
  * hash on hover.
@@ -42,8 +43,8 @@ const Action: FC<{ onClick: () => void; disabled?: boolean; children: ReactNode 
 );
 
 /** An answer that is good news: a check and the words. */
-const Good: FC<{ title?: string; children: ReactNode }> = ({ title, children }) => (
-  <span className="inline-flex items-center gap-xs" title={title}>
+const Good: FC<{ children: ReactNode }> = ({ children }) => (
+  <span className="inline-flex items-center gap-xs">
     <Icon icon={Check} size={12} className="text-success" />
     {children}
   </span>
@@ -102,40 +103,16 @@ const Verified: FC<{ v: Verification; report: VerificationReport }> = ({ v, repo
   );
 };
 
+/** The update check's own line: good news when up to date, else an attention mark and Update…. */
 const Checked: FC<{ v: Verification; status: Extract<Verification['status'], { kind: 'checked' }> }> = ({ v, status }) => {
-  const { upgrade, updates } = status;
-  const changed = updates.update_available ? (updates.details?.changes.length ?? 0) : 0;
-  const offerChanged = changed > 0 && (
-    <Action onClick={() => void v.downloadChanged(updates)} disabled={v.busy}>
-      Download changed files
-    </Action>
-  );
-  const offerLatest = (
-    <Action onClick={() => void v.redownloadLatest()} disabled={v.busy}>
-      Re-download at latest…
-    </Action>
-  );
-  // No recorded revision: the check reports an update only for want of a baseline, so it says that instead.
-  if (upgrade.current === null)
-    return (
-      <Line>
-        <StatusMark kind="attention" word="No revision is recorded for this model, so there is nothing to compare." className="text-xs text-text" />
-        {offerChanged}
-        {offerLatest}
-      </Line>
-    );
-  if (!upgrade.hasUpdate && changed === 0) return <Good title={upgrade.current.value}>{`Up to date (${upgrade.current.short})`}</Good>;
+  const { check } = status;
+  if (check.up_to_date) return <Good>{check.line}</Good>;
   return (
     <Line>
-      <span title={`${upgrade.current.short} → ${upgrade.latest.short}`}>
-        <StatusMark
-          kind="attention"
-          word={changed > 0 ? `A newer revision exists: ${plural(changed, 'file', 'files')} changed` : 'A newer revision exists (may be README only)'}
-          className="text-xs text-text"
-        />
-      </span>
-      {offerChanged}
-      {upgrade.hasUpdate && offerLatest}
+      <StatusMark kind="attention" word={check.line} className="text-xs text-text" />
+      <Action onClick={() => void v.update(check)} disabled={v.busy}>
+        Update…
+      </Action>
     </Line>
   );
 };

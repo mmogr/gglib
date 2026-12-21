@@ -204,11 +204,14 @@ HF_TOKEN=hf_... gglib model download my-org/private-model -q Q4_K_M
 ```
 
 ### `check-updates`
-Check if downloaded models have updates on `HuggingFace` Hub: whether the
-repository has a commit newer than the one recorded for the model
-(`ModelOps::check_update`, the comparison `upgrade` makes before it
-downloads). Sends `HF_TOKEN` to the Hub when it is set: the token the CLI's
-core was built with, as `search`, `browse` and `upgrade` do.
+Check whether a downloaded model's files changed on `HuggingFace` Hub
+(`ModelOps::check_update`, the check `upgrade` gates on): each file recorded
+for the model is compared with what its repository holds now, by one request.
+Prints the check's line (`Up to date`, `1 file changed`) and, when the model
+is not up to date, one line per file (`changed  <path>`, `added`, `gone`) and
+the `upgrade` command. A model that did not come from the Hub is skipped.
+Sends `HF_TOKEN` to the Hub when it is set: the token the CLI's core was
+built with, as `search`, `browse` and `upgrade` do.
 
 **Module:** `check_updates.rs`
 
@@ -223,7 +226,7 @@ gglib model check-updates 1
 ```
 
 ### `upgrade`
-Update a model to the latest version from `HuggingFace` Hub.
+Download again the files of a model that changed on `HuggingFace` Hub.
 
 **Module:** `update_model.rs`
 
@@ -233,11 +236,11 @@ Update a model to the latest version from `HuggingFace` Hub.
 **Flow:**
 1. Refuse a model that is being served under this data root
    (`ModelOps::refuse_if_served`)
-2. Check if model has `HuggingFace` source
-3. Query Hub for latest version
-4. Download new version, drawn as one line on the download board
-5. Replace old file
-6. Update database metadata
+2. Check for updates (`ModelOps::check_update`); a model up to date ends here
+3. Print the check's line and each file that differs, and ask
+4. Download the variant, drawn as one line on the download board; a file
+   on disk is replaced once its new copy is in
+5. Rewrite the model's row and its file records
 
 **Example:**
 ```bash

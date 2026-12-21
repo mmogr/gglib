@@ -11,7 +11,9 @@ use super::*;
 use crate::domain::{Model, ModelFileRole, NewModel, NewModelFile, SameFile};
 use crate::ports::huggingface::fake_hub::{FakeHub, hub_file, undigested_file};
 use crate::ports::{AskedDownloads, FirstBytesParser, ModelFilesRepositoryPort};
+use crate::ports::{HfPortError, RepositoryError};
 use crate::services::model_projector::tests::OneModelRepo;
+use crate::services::{FileChange, FileChangeKind, UpdateCheckError};
 
 pub(super) const REPO: &str = "owner/zeta-GGUF";
 pub(super) const WEIGHTS: &str = "zeta.Q8_0.gguf";
@@ -63,7 +65,6 @@ pub(super) fn row(index: i32, name: &str, oid: &str) -> ModelFile {
 fn model_in(dir: &Path, quantization: &str) -> Model {
     let mut new = NewModel::new("zeta".to_owned(), dir.join(WEIGHTS), Some(7.0), Utc::now());
     new.hf_repo_id = Some(REPO.to_owned());
-    new.hf_filename = Some(WEIGHTS.to_owned());
     new.variant_label = (!quantization.is_empty()).then(|| quantization.to_owned());
     new.projector_path = Some(dir.join(PROJECTOR));
     Model::stored(1, &new)
@@ -85,7 +86,22 @@ pub(super) fn fixture_over(
     store: Arc<dyn ModelFilesRepositoryPort>,
     hub: FakeHub,
 ) -> Fixture {
-    fixture_queueing_on(dir, "Q8_0", store, hub, AskedDownloads::default())
+    let label = weights_label(&hub);
+    fixture_queueing_on(dir, &label, store, hub, AskedDownloads::default())
+}
+
+/// The label `hub`'s repository gives the model's weights, as a download
+/// stores it: the label of its variant whose files are `Q8_0`'s.
+pub(super) fn weights_label(hub: &FakeHub) -> String {
+    hub.repos
+        .first()
+        .and_then(|repo| {
+            repo.variants().into_iter().find(|variant| {
+                let first = &variant.file_paths[0];
+                first.contains("Q8_0") && !first.contains("mmproj")
+            })
+        })
+        .map_or_else(|| "Q8_0".to_owned(), |variant| variant.label)
 }
 
 /// [`fixture_over`], for a model stored as `quantization` whose repair
@@ -115,41 +131,102 @@ pub(super) fn fixture_queueing_on(
 
 // ── The update check ─────────────────────────────────────────────────────
 
-/// A projector whose SHA-256 on the Hub is not the one stored is a change,
-/// read from one request for the repository.
+/// A projector whose SHA-256 on the Hub is not the one stored is one
+/// changed file, read from one request for the repository.
 #[tokio::test]
-async fn the_update_check_reports_a_changed_projector_oid() {
+async fn the_update_check_reports_a_changed_projector_from_one_request() {
     let rows = vec![row(0, WEIGHTS, "w-oid"), row(1, PROJECTOR, "p-old")];
     let hub = FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 1, "w-oid")])
         .with_projector(REPO, hub_file("mmproj-BF16.gguf", 1, "other"))
         .with_projector(REPO, hub_file(PROJECTOR, 1, "p-new"));
     let f = fixture(Path::new("/models/zeta"), rows, hub);
 
-    let result = f.service.check_for_updates(1).await.unwrap();
+    let check = f.service.check_for_updates(1).await.unwrap();
 
-    assert!(result.update_available);
-    let details = result.details.expect("the change is described");
-    assert_eq!(details.changed_shards, 1);
-    let change = &details.changes[0];
-    assert_eq!(change.file_path, PROJECTOR);
-    assert_eq!(change.index, 1);
-    assert_eq!(change.old_oid, "p-old");
-    assert_eq!(change.new_oid, "p-new");
+    assert!(!check.up_to_date);
+    assert_eq!(
+        check.changes,
+        [FileChange {
+            path: PROJECTOR.to_owned(),
+            change: FileChangeKind::Changed,
+        }]
+    );
+    assert_eq!(check.line, "1 file changed");
     assert_eq!(f.hub.snapshots_of(REPO), 1);
 }
 
 #[tokio::test]
-async fn an_unchanged_projector_is_no_update() {
+async fn an_unchanged_model_is_up_to_date_from_one_request() {
     let rows = vec![row(0, WEIGHTS, "w-oid"), row(1, PROJECTOR, "p-oid")];
     let hub = FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 1, "w-oid")])
         .with_projector(REPO, hub_file(PROJECTOR, 1, "p-oid"));
     let f = fixture(Path::new("/models/zeta"), rows, hub);
 
-    let result = f.service.check_for_updates(1).await.unwrap();
+    let check = f.service.check_for_updates(1).await.unwrap();
 
-    assert!(!result.update_available);
-    assert!(result.details.is_none());
+    assert!(check.up_to_date);
+    assert_eq!(check.line, "Up to date");
     assert_eq!(f.hub.snapshots_of(REPO), 1);
+}
+
+/// A model stored with no label names no variant on the Hub: there is
+/// nothing to compare, and the Hub is not asked.
+#[tokio::test]
+async fn a_model_with_no_label_is_not_from_the_hub_and_the_hub_is_not_asked() {
+    let rows = vec![row(0, WEIGHTS, "w-oid")];
+    let hub = FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 1, "w-oid")]);
+    let f = fixture_queueing_on(
+        Path::new("/models/zeta"),
+        "",
+        Arc::new(Rows(rows)),
+        hub,
+        AskedDownloads::default(),
+    );
+
+    let refused = f.service.check_for_updates(1).await.unwrap_err();
+
+    assert!(
+        matches!(&refused, UpdateCheckError::NotFromHub { name } if name == "zeta"),
+        "{refused:?}"
+    );
+    assert_eq!(f.hub.snapshots_of(REPO), 0);
+}
+
+/// The Hub's rate limit, and a Hub that cannot be reached, are the Hub's
+/// own errors, kept as they are.
+#[tokio::test]
+async fn the_hubs_rate_limit_and_an_unreachable_hub_are_its_own_errors() {
+    let rows = || vec![row(0, WEIGHTS, "w-oid")];
+    let limited = fixture(
+        Path::new("/models/zeta"),
+        rows(),
+        FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 1, "w-oid")]).api_limited(),
+    );
+    let unreachable = fixture(
+        Path::new("/models/zeta"),
+        rows(),
+        FakeHub {
+            refusal: Some(|| HfPortError::Network {
+                message: "no route to host".to_owned(),
+            }),
+            ..FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 1, "w-oid")])
+        },
+    );
+
+    let limit = limited.service.check_for_updates(1).await.unwrap_err();
+    let down = unreachable.service.check_for_updates(1).await.unwrap_err();
+
+    assert!(
+        matches!(
+            &limit,
+            UpdateCheckError::Hub(HfPortError::RateLimited { .. })
+        ),
+        "{limit:?}"
+    );
+    assert_eq!(
+        down.to_string(),
+        "Could not ask Hugging Face: Network error: no route to host"
+    );
 }
 
 /// A model downloaded without a projector has no row for one, and the
@@ -161,11 +238,10 @@ async fn a_model_without_a_projector_row_checks_its_weights_alone() {
         .with_projector(REPO, hub_file(PROJECTOR, 1, "p-new"));
     let f = fixture(Path::new("/models/zeta"), rows, hub);
 
-    let result = f.service.check_for_updates(1).await.unwrap();
+    let check = f.service.check_for_updates(1).await.unwrap();
 
-    let details = result.details.expect("the weights changed");
-    assert_eq!(details.changed_shards, 1);
-    assert_eq!(details.changes[0].file_path, WEIGHTS);
+    assert_eq!(check.line, "1 file changed");
+    assert_eq!(check.changes[0].path, WEIGHTS);
     assert_eq!(f.hub.snapshots_of(REPO), 1);
 }
 
@@ -187,8 +263,14 @@ fn corrupt_projector_on_disk(dir: &Path) -> Vec<ModelFile> {
 async fn a_corrupt_projector_is_deleted_and_its_group_is_queued_again() {
     let dir = tempfile::tempdir().unwrap();
     let rows = corrupt_projector_on_disk(dir.path());
-    let hub = FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 7, "w-oid")])
-        .with_projector(REPO, hub_file(PROJECTOR, 9, "p-oid"));
+    let hub = FakeHub::repo(
+        REPO,
+        vec![
+            hub_file(WEIGHTS, 7, "w-oid"),
+            hub_file("zeta.Q4_K_M.gguf", 7, "q4"),
+        ],
+    )
+    .with_projector(REPO, hub_file(PROJECTOR, 9, "p-oid"));
     let f = fixture(dir.path(), rows, hub);
 
     let started = f.service.repair_model(1, None).await.unwrap();

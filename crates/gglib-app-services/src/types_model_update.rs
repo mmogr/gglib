@@ -11,6 +11,8 @@ use std::path::PathBuf;
 use gglib_core::domain::{ComponentRole, DefaultsOrigin, InferenceConfig, Model, ServerConfig};
 use serde::{Deserialize, Serialize};
 
+use crate::error::GuiError;
+
 /// Request body for updating a model. A field that is absent leaves its part
 /// of the row alone.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -69,7 +71,23 @@ impl UpdateModelRequest {
     /// linked is decided against the file itself, by
     /// `ModelOps::link_projector` and `ModelOps::link_components`, before
     /// the row is read.
-    pub fn apply_to(&self, model: &mut Model) {
+    ///
+    /// # Errors
+    ///
+    /// [`GuiError::ValidationFailed`], with nothing written, when the
+    /// request changes the label of a model that came from the Hub: there
+    /// the label names its variant, which is how it is found again. The
+    /// same label again is no change.
+    pub fn apply_to(&self, model: &mut Model) -> Result<(), GuiError> {
+        if let (Some(quantization), Some(repo)) = (&self.quantization, &model.hf_repo_id)
+            && model.variant_label.as_ref() != Some(quantization)
+        {
+            return Err(GuiError::ValidationFailed(format!(
+                "'{}' came from {repo}, where its label names its variant, so the label cannot \
+                 be edited.",
+                model.name
+            )));
+        }
         if let Some(name) = &self.name {
             model.name.clone_from(name);
         }
@@ -104,6 +122,7 @@ impl UpdateModelRequest {
         if let Some(server_defaults) = &self.server_defaults {
             model.server_defaults.clone_from(server_defaults);
         }
+        Ok(())
     }
 }
 

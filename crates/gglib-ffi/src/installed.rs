@@ -31,10 +31,8 @@ pub struct InstalledModel {
     pub quantization: Option<String>,
     /// The label its download asked the Hub for, as the repository's
     /// variant list calls it (`UD-Q4_K_XL`, or a one-file repository's
-    /// whole file name), when it came from one. An offer of [`Self::repo`]
-    /// is this model when its label is this. `None` too for a download
-    /// added before gglib kept labels: an app matching the Hub's offers
-    /// then falls back to [`Self::quantization`], the header's type.
+    /// whole file name), when it came from one: every download has one. An
+    /// offer of [`Self::repo`] is this model when its label is this.
     pub variant_label: Option<String>,
     /// The Hugging Face repository it was downloaded from
     /// (`unsloth/Qwen3-8B-GGUF`), when it came from one.

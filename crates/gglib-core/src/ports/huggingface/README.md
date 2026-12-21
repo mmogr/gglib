@@ -34,9 +34,8 @@ spelt in capitals (`variants_of`: `Q6_k` is `Q6_K`), and a request names one by
 its label in any case (`match_label`), or by its whole file name,
 as a pasted file's URL asks (`match_variant`). What a variant is comes
 from a 64 KiB head of its first file (`variant_role`, `read_roles`): a draft or
-helper is listed and never downloaded (`HELPER_FILES_REFUSAL`). A model stored
-without a label is found again by the variant that holds its file
-(`stored_label`). `download_group` answers what one download fetches, from the
+helper is listed and never downloaded (`HELPER_FILES_REFUSAL`). A downloaded
+model is found again by the label it was stored with. `download_group` answers what one download fetches, from the
 snapshot it is given: a variant's weights, and the repository's projector, the
 largest file whose head says it is one, the same for every variant, each with
 its SHA-256.

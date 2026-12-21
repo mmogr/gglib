@@ -5,11 +5,15 @@ use std::sync::Arc;
 
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
+use gglib_app_services::{ModelDeps, ModelOps};
 use gglib_core::domain::{ModelFileRole, NewModel, NewModelFile};
 use gglib_core::download::DownloadError;
 use gglib_core::ports::huggingface::fake_hub::{FakeHub, hub_file};
-use gglib_core::ports::{AskedDownloads, FirstBytesParser, ModelFilesRepositoryPort};
+use gglib_core::ports::{
+    AskedDownloads, FirstBytesParser, ModelFilesRepositoryPort, NoopEmitter, NoopModelRuntime,
+};
 use gglib_core::services::AppCore;
+use gglib_core::services::update_check_fixture as fixture;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 
@@ -27,13 +31,20 @@ const HUB_OID: &str = "newer";
 /// The id the queue gives a `Q8_0` download of [`REPO`].
 const QUEUED: &str = "owner/zeta-GGUF:Q8_0";
 
-/// A Hub holding [`REPO`], whose one variant is [`WEIGHTS`] under [`HUB_OID`].
+/// A Hub holding [`REPO`], whose `Q8_0` variant is [`WEIGHTS`] under
+/// [`HUB_OID`], beside a `Q4_K_M` one.
 fn hub() -> FakeHub {
-    FakeHub::repo(REPO, vec![hub_file(WEIGHTS, 7, HUB_OID)])
+    FakeHub::repo(
+        REPO,
+        vec![
+            hub_file(WEIGHTS, 7, HUB_OID),
+            hub_file("zeta.Q4_K_M.gguf", 7, "q4"),
+        ],
+    )
 }
 
 /// A daemon whose library is in `dir`, with [`hub`] and `queue` behind its
-/// verification service.
+/// verification service and its model operations.
 struct Library {
     state: AppState,
     files: Arc<dyn ModelFilesRepositoryPort>,
@@ -42,11 +53,16 @@ struct Library {
 }
 
 async fn library() -> Library {
-    library_queueing_on(AskedDownloads::default()).await
+    library_over(hub(), AskedDownloads::default()).await
 }
 
 /// [`library`], whose repairs queue on `queue`.
 async fn library_queueing_on(queue: AskedDownloads) -> Library {
+    library_over(hub(), queue).await
+}
+
+/// [`library`] over `hub`, whose repairs queue on `queue`.
+async fn library_over(hub: FakeHub, queue: AskedDownloads) -> Library {
     let (dir, state) = state().await;
     let url = format!("sqlite:{}", dir.path().join("gglib.db").display());
     let pool = sqlx::SqlitePool::connect(&url).await.unwrap();
@@ -56,10 +72,16 @@ async fn library_queueing_on(queue: AskedDownloads) -> Library {
     let mut state = Arc::into_inner(state).expect("the only holder");
     state.core = Arc::new(AppCore::new(
         repos,
-        Arc::new(hub()),
+        Arc::new(hub),
         queue.clone(),
         Arc::new(FirstBytesParser),
     ));
+    state.models = Arc::new(ModelOps::new(ModelDeps {
+        core: Arc::clone(&state.core),
+        runtime: Arc::new(NoopModelRuntime),
+        gguf_parser: Arc::new(FirstBytesParser),
+        emitter: Arc::new(NoopEmitter::new()),
+    }));
     Library {
         state: Arc::new(state),
         files,
@@ -134,7 +156,7 @@ async fn an_unknown_model_is_not_found_by_verify_check_updates_and_repair() {
 }
 
 #[tokio::test]
-async fn a_model_with_no_hugging_face_source_has_nothing_to_verify_or_repair_and_is_up_to_date() {
+async fn a_model_with_no_hugging_face_source_has_nothing_to_verify_check_or_repair() {
     let library = library().await;
     let id = library.local_model().await;
 
@@ -144,12 +166,10 @@ async fn a_model_with_no_hugging_face_source_has_nothing_to_verify_or_repair_and
     assert_eq!(body, json!({ "error": error, "status": 500 }));
 
     let (status, body) = library.check_updates(id).await;
-    assert_eq!(status, StatusCode::OK);
-    let result = json!({ "model_id": id, "update_available": false, "details": null });
-    assert_eq!(
-        body,
-        json!({ "result": result, "message": "Model is up to date" })
-    );
+    assert_eq!(status, StatusCode::CONFLICT);
+    let error = "'local' did not come from HuggingFace, so there is nothing to compare its \
+                 files with";
+    assert_eq!(body, json!({ "error": error, "status": 409 }));
 
     let (status, body) = library.repair(id).await;
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
@@ -192,16 +212,37 @@ async fn check_updates_answers_the_file_the_hub_has_changed() {
     let (status, body) = library.check_updates(id).await;
 
     assert_eq!(status, StatusCode::OK, "{body}");
-    let change = json!({
-        "index": 0,
-        "file_path": WEIGHTS,
-        "old_oid": HEALTHY_OID,
-        "new_oid": HUB_OID,
+    let change = json!({ "path": WEIGHTS, "change": "changed" });
+    let check = json!({
+        "model_id": id,
+        "up_to_date": false,
+        "changes": [change],
+        "line": "1 file changed",
     });
-    let details = json!({ "changed_shards": 1, "changes": [change] });
-    let result = json!({ "model_id": id, "update_available": true, "details": details });
-    let message = "Updates available: 1 shards can be updated";
-    assert_eq!(body, json!({ "result": result, "message": message }));
+    assert_eq!(body, check);
+}
+
+/// The route serves the check of the fixture `gglib model check-updates`'s
+/// test prints, with the same line.
+#[tokio::test]
+async fn check_updates_serves_the_shared_fixtures_line() {
+    let library = library_over(fixture::hub(), AskedDownloads::default()).await;
+    let model = fixture::model(library.dir.path());
+    let id = library.state.core.models().add(model).await.unwrap().id;
+    library
+        .files
+        .record(id, &fixture::records(id), &[])
+        .await
+        .unwrap();
+
+    let (status, body) = library.check_updates(id).await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["line"], fixture::LINE);
+    assert_eq!(
+        body["changes"],
+        json!([{ "path": fixture::CHANGED, "change": "changed" }])
+    );
 }
 
 #[tokio::test]

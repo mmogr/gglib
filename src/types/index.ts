@@ -54,9 +54,6 @@ export type SetCapabilitiesRequest = Partial<SetCapabilitiesBody>;
 /** What a retag pass changed (`POST /api/models/{id}/retag`). */
 export type { RetagResponse } from './generated/RetagResponse';
 
-/** Commit-SHA update check (`GET /api/models/{id}/upgrade-check`). */
-export type { UpgradeCheck } from './generated/UpgradeCheck';
-
 /** What `POST /api/models/{id}/upgrade` answers: the download it queued, if any. */
 export type { UpgradeQueued } from './generated/UpgradeQueued';
 
@@ -242,13 +239,6 @@ export type { ServerConfig };
  */
 export type { VariantFit } from './generated/VariantFit';
 export type { MissingInput } from './generated/MissingInput';
-
-/**
- * A model's revision told apart by the daemon: a commit sha shown short, a
- * ref whole (`ModelDetailDto.revision`).
- */
-export type { Revision } from './generated/Revision';
-export type { RevisionKind } from './generated/RevisionKind';
 
 // ============================================================================
 // Model Types
