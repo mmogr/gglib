@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.43.0-rc.1](https://github.com/mmogr/gglib/compare/v0.42.1-rc.1...v0.43.0-rc.1) (2026-12-21)
+
+
+### ⚠ BREAKING CHANGES
+
+* **download:** `gglib model repair` and `POST /api/models/{id}/repair` are removed: `gglib model upgrade` puts a changed, missing or damaged file right. `POST /api/models/{id}/upgrade` always answers a download's id, and the upgrade downloads with the `HF_TOKEN` of gglib's service. `damage` in the file-check report is a string or null. A repository that needs a token answers 403 with the type `hub_token_required`, and a missing repository or variant 404. A library of schema generation 14 is not opened.
+* **core:** a library of schema generation 12 or 13 is not opened. `GET /api/models/{id}/upgrade-check` is removed; `GET /api/models/{id}/updates` answers the one check (`model_id`, `up_to_date`, `changes`, `line`), and 409 for a model that is not from the Hub; `POST /api/models/{id}/upgrade` answers only the download's id. `gglib model inspect --json` and the model detail routes lose `hf_commit_sha`, `revision`, `hf_filename`, `download_date` and `last_update_check`. `gglib model update --quantization` is refused for a model from the Hub, the file-check verdict `unverifiable` is gone, and a model row whose `added_at`, expert counts, `file_type`, `tags` or `metadata` do not decode is an error.
+* **download:** a library of schema generation 12 is not opened. A part left by an earlier build is not carried on from, and a file on disk is kept only when it hashes to the SHA-256 Hugging Face lists for it. The Hub port's `read_head`, `read_range` and `fetch_generation_config` take a revision, the download phase `finalizing` and the file health `no_oid` are gone, and a download that names a repository that does not exist or a label no variant has fails with a not-found error and a new sentence, the route's status code unchanged.
+* **hf:** the Hub port (`HfClientPort`) loses `list_quantizations`, `list_gguf_files`, `get_quantization_files`, `get_commit_sha`, `get_model_info` and `file_at`; `snapshot` answers each. A model file Hugging Face gives no SHA-256 for is refused, with a sentence naming it, and is not downloaded.
+* **db:** gglib no longer opens a library an earlier gglib made. It refuses it, names the file, changes nothing in it and says how to start a new one: quit the desktop app, run `gglib daemon stop`, then move `gglib.db` aside with `gglib.db-wal` and `gglib.db-shm`. A new library has no chats, settings, tool servers, paired devices or benchmark history from the old one; the model files are not touched and are added again. The phone library sets the older library aside as `gglib.db.old` and makes a new one. The `database_backup` line of `gglib config paths` is gone, and `gglib_db::setup_database` takes only the path.
+
+### What gglib now does
+
+* **core:** one answer to "is there an update" ([3e5d2f2](https://github.com/mmogr/gglib/commit/3e5d2f2a6db0076036d3a02e00cbbb927ad7a975))
+* **download:** a download is one revision, and every byte is checked ([3e92900](https://github.com/mmogr/gglib/commit/3e92900f3567ee59f7e67b3a7a1ad00b8d5f08d3))
+* **download:** one way to bring a model's files up to date ([6d172d9](https://github.com/mmogr/gglib/commit/6d172d9b6de434c0630df81c59dfe76a6cead3d6))
+
+
+### Internal
+
+* **db:** a library is made from one schema, and an older one is refused ([03ae34c](https://github.com/mmogr/gglib/commit/03ae34cb016f7a06efef0b3c8735fd7c033fb75c))
+* **deps:** bump taiki-e/install-action ([#2418](https://github.com/mmogr/gglib/issues/2418)) ([2c92c88](https://github.com/mmogr/gglib/commit/2c92c88cc5d65ac605e7721547fac19c3faa92a5))
+* **deps:** bump the npm-compatible group with 4 updates ([#2416](https://github.com/mmogr/gglib/issues/2416)) ([8c5077b](https://github.com/mmogr/gglib/commit/8c5077bd2865293d23043bd4a150d7aea9b4e3aa))
+* **hf:** a repository is asked for once, as a snapshot ([24589cd](https://github.com/mmogr/gglib/commit/24589cdcc94cbaefa17675bce65b8e190fdfdece))
+
 ## [0.42.1-rc.1](https://github.com/mmogr/gglib/compare/v0.42.0-rc.2...v0.42.1-rc.1) (2026-12-14)
 
 
