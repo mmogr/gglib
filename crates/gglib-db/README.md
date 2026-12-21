@@ -38,8 +38,8 @@ This crate is in the **Infrastructure Layer** — it implements the repository p
 │                                                                                     │
 │  ┌───────────────┐  ┌───────────────┐                                               │
 │  │   factory.rs  │  │   setup.rs    │                                               │
-│  │  Connection   │  │   Migrations  │                                               │
-│  │   pooling     │  │   & schema    │                                               │
+│  │  Connection   │  │  schema.sql,  │                                               │
+│  │   pooling     │  │  open, refuse │                                               │
 │  └───────────────┘  └───────────────┘                                               │
 │                                                                                     │
 └─────────────────────────────────────────────────────────────────────────────────────┘
@@ -57,25 +57,11 @@ This crate is in the **Infrastructure Layer** — it implements the repository p
 - **`database_file.rs`** — The database and its directory made private to this user before `SQLite` opens them
 - **`factory.rs`** — Database connection factory and pooling
 - **`loop_guard_trip_writer.rs`** — The loop guard's batched writer: the sink the proxy records into, and the task that writes and prunes the log
-- **`setup.rs`** — Schema migrations and database initialization
-- **`setup_backup.rs`** — The copy of the database kept beside it, `<name>.gen<N>.bak`, from before an upgrade raised its generation; the first copy of a generation is kept and never written over, other generations' are removed, and an older build's refusal names it and how to put it back
-- **`setup_generation.rs`** — The schema generation, one number in its own `schema_generation` table that says which build's schema a file carries; a build that finds a higher one than its own refuses the file before touching it
+- **`schema.sql`** — Every table and index of a library, as a new one is made
+- **`setup.rs`** — The open: a new file is given `schema.sql` and its stamp in one transaction, a file of this generation is opened as it is, any other is refused and left as it was
+- **`setup_aside.rs`** — The open an app on a phone asks for: an older library renamed to `<db>.old`, its `-shm` and `-wal` first, and a new one made, one process-wide lock around it
+- **`setup_generation.rs`** — The schema generation, one number in its own `schema_generation` table that says which build's schema a file carries, and the two refusals, `NewerLibrary` and `OlderLibrary`
 - **`sqlite_init.rs`** — `SQLite` initialised once, on one thread, before `setup_database` or `setup_test_database` opens a pool
-- **`setup_attachments.rs`** — The `attachments` table (an image's bytes under the SHA-256 of them) and `message_attachments` (the images each message carries, in order), and the sweep of images no message carries
-- **`setup_models.rs`** — The `models` table: its definition, the columns added to it since (`image_family` the latest), its indexes, and the one-time rebuild that stops it reusing ids
-- **`setup_model_files.rs`** — The `model_files` table, and `models.projector_path` with the one-time link of each model to the projector among its own files
-- **`setup_model_components.rs`** — The `model_components` table: the files an image model draws with beside its weights, one row per role, gone with their model, indexed by path
-- **`setup_branches.rs`** — The columns a branched chat is recorded by (ADR 0017), added after the chat tables
-- **`setup_migrations.rs`** — The one-time passes over rows, numbered on `PRAGMA user_version`, and the runner that takes each once, in order, with its stamp
-- **`setup_recipes.rs`** — The one-time clearing of stored copies of the `reasoning` recipe from `models` rows
-- **`setup_settings.rs`** — Step 2: the one-time fold of the loop guard's `proxy_loop_detection` row into `loop_guard_mode`
-- **`setup_loop_guard.rs`** — The loop guard's log tables, and step 7: the guard is on or off, with no mode left in settings, the log or stored reports
-- **`setup_remote_grant.rs`** — The one-time copy of the remote tunnel's old list of MCP servers onto each server's own `allow_remote` flag
-- **`setup_unknown_params.rs`** — The one-time change of parameter counts stored as `0.0` to unknown
-- **`setup_format_tags.rs`** — Step 8: every `format:*` tag stripped from `models.tags`, the rest kept in order; text that is not a JSON array is left alone
-- **`setup_tool_flag.rs`** — Step 10: each model's tool bit in `capabilities` set to the `supports_tool_calls` its stored `template_caps` holds; a row with no answer, or text that is not JSON, is left alone
-- **`setup_chat_sampling.rs`** — Step 9: `temperature`, `top_p`, `top_k` and `repeat_penalty` stripped from every chat's `settings`, the rest kept in order; text that is not a JSON object is left alone
-- **`setup_mcp_servers.rs`** — The `mcp_servers` and `mcp_server_env` tables, and step 6: the stored SSE servers, which gglib never ran, deleted with their variables, `manual` servers made disabled `lazy` ones, and both tables rebuilt without `type` and `url`, keeping ids
 - **`repositories/`** — `SQLite` implementations of all repository ports
 
 ## Features
@@ -83,22 +69,19 @@ This crate is in the **Infrastructure Layer** — it implements the repository p
 - **Async `SQLite`** — Uses `sqlx` with async/await for non-blocking database access
 - **Trait Implementations** — Each repository implements its `gglib-core` port trait
 - **Connection Pooling** — Factory provides pooled connections for concurrent access
-- **Auto-Migration** — Schema setup runs automatically on first connection
+- **One schema** — A new library is made from `schema.sql` on its first open; a library of another generation is refused, never altered
 
 ## Usage
 
 ```rust,no_run
 use gglib_db::setup_database;
 use gglib_db::repositories::SqliteModelRepository;
-use gglib_core::ports::{ModelRepository, NoopGgufParser};
+use gglib_core::ports::ModelRepository;
 use std::path::Path;
 
 async fn example() {
-    // Initialize database. The parser reads a model file's header where a
-    // migration asks what the file is; the daemon passes the real one.
-    let pool = setup_database(Path::new("gglib.db"), &NoopGgufParser)
-        .await
-        .unwrap();
+    // Open the library, making it when the file is new.
+    let pool = setup_database(Path::new("gglib.db")).await.unwrap();
 
     // Use repository via trait
     let repo = SqliteModelRepository::new(pool);
@@ -112,51 +95,43 @@ async fn example() {
 2. **No Domain Logic** — Pure data access; business logic stays in `gglib-core::services` — except the loop guard log's writer, which owns its batching and pruning; the retention length comes from `gglib-core`
 3. **Pooled Connections** — All adapters share a connection pool for efficiency
 
-## Schema Migrations
+## The schema
 
-`create_schema()` is `CREATE TABLE IF NOT EXISTS` for the current shape, plus
-one `add_column_if_missing()` call per column that was added after the fact,
-and it is safe to run against a database of any older vintage. The one-time
-passes over rows are one numbered list in `setup_migrations.rs` (below). A database a newer build stamped with a higher schema
-generation is refused (`setup_generation.rs`).
+`schema.sql` is the whole schema of a library. `setup_database()` reads what
+the file holds before it writes anything:
 
-**An `ALTER` that fails is a failure.** `add_column_if_missing()` reads `PRAGMA
-table_info`, returns without doing anything if the column is already there, and
-otherwise runs the `ALTER` with `?` — so the idempotence comes from
-introspection and every error still surfaces. Those six migrations used to be
-written the other way round:
+- **Nothing:** `schema.sql` and the stamp of `SCHEMA_GENERATION` are written in
+  one `BEGIN IMMEDIATE` transaction, and what the file holds is asked again
+  under that lock. A crash part-way leaves an empty file, and of two processes
+  opening a new file at once, the CLI and the daemon at a first start, the
+  second finds the first's schema and writes nothing.
+- **This generation:** opened as it is; nothing is written.
+- **A newer generation:** refused with `NewerLibrary`.
+- **An older generation, or tables and no stamp:** refused with `OlderLibrary`,
+  whose text names the file and how to start a new library.
 
-```text
-let _ = sqlx::query("ALTER TABLE …").execute(pool).await;
-// Ignore error if column already exists
-```
+A refused file is left as it was. What it holds is read first without writing
+to it or to its `-wal`: as an immutable file, with no lock, when the `-wal`
+holds nothing, and through the `-wal` by a read-only connection when a gglib
+that stopped without closing the library left writes there, which writes only
+the `-shm`, `SQLite`'s index of the `-wal`, and makes it when it is not there. A
+file that reading finds new or of this generation is read again by a read-write
+connection before anything is made. An app on a
+phone, where nobody can move a file, opens with `setup_database_setting_aside()`
+instead, which renames an older library to `<db>.old` and makes a new one. No
+library is converted from one generation to another;
+until 1.0.0 a change to the schema makes a new library. `schema_snapshot.sql`,
+which a test compares against a new library, fails until `SCHEMA_GENERATION`
+is raised with the change.
 
-which absorbed `no such table`, `database is locked` and `database or disk is
-full` on exactly the same terms as the duplicate column it named. #796 is what
-that cost: an `ALTER` placed above the `CREATE` that makes its table failed
-silently, so every fresh install ran without `benchmark_runs.applied_json`
-until a second boot re-ran the migration.
-
-`is_unique_violation()` is the sanctioned shape of tolerance — one error code,
-named, with every other one propagated.
-`scripts/check_swallowed_db_errors.sh` fails the build if the discarded form
-comes back.
-
-**Schema setup deletes no user data.** `create_schema()` drops a table only when
-that table is the tombstone of a removed feature and provably never held a row
-(`download_queue`, the orchestrator pair). A schema this build cannot correctly
-write to is refused instead: if `chat_messages` predates the `'tool'` role, setup
-fails and names the database file, leaving every conversation where it is. That
-branch used to DROP both chat tables — silently, at boot, on a substring match
-against a stored CREATE statement. Beyond the two settings rows setup reclaims
-(below), this crate deletes rows on its own in two places. The
-loop guard's log is pruned by its writer, by age (90 days, today included) and
-by a row cap, whole days at a time. A stored image no message carries, last
-stored more than a day ago, is deleted when the daemon starts, and only then.
-An image is stored before the message that names it is saved, and the CLI
-stores one in its own process and may then start the daemon, so an unlinked
-image must outlive both an open of the database and a daemon's start; storing
-the same image again starts its day again.
+**Opening deletes no user data.** This crate deletes rows on its own in two
+places. The loop guard's log is pruned by its writer, by age (90 days, today
+included) and by a row cap, whole days at a time. A stored image no message
+carries, last stored more than a day ago, is deleted when the daemon starts,
+and only then. An image is stored before the message that names it is saved,
+and the CLI stores one in its own process and may then start the daemon, so an
+unlinked image must outlive both an open of the database and a daemon's start;
+storing the same image again starts its day again.
 
 **A model id is never reused.** `models.id` is `INTEGER PRIMARY KEY
 AUTOINCREMENT`, so removing a model never frees its id for the next one: an id
@@ -165,63 +140,8 @@ another machine names that model or none. Registering a model that is already
 there binds the row's own id, so an update takes no id from the sequence
 either.
 
-`SQLite` cannot add `AUTOINCREMENT` to a table in place, so a library whose
-`models` table was made without it is rebuilt once, near the end of
-`create_schema()`, after every table the rebuild reads exists:
-
-- Foreign keys are off for the rebuild, set on one connection outside its
-  transaction, so dropping the old table cascades into nothing and nulls no
-  conversation's model. That connection is detached on any error, so none goes
-  back to the pool with foreign keys off.
-- `BEGIN IMMEDIATE`, then the shape is asked again, so of two processes opening
-  one old library at once the second finds the work done.
-- Every column the two tables share is copied by name, ids and
-  `file_paths_json` included, and the indexes are made again.
-- `PRAGMA foreign_key_check`, counted once the lock is held, must report no
-  more rows than before. A row that already referenced no model does not stop
-  a library booting; one the rebuild orphaned would.
-- The sequence starts above the highest id anything holds: the models
-  themselves, the `model_id` of every table that references them (a row that
-  already referenced no model included, which a new model would otherwise take
-  over), every benchmark run's `model_ids` and the `default_model_id` setting.
-
-**A setting that is gone leaves no row, and takes no answer with it.**
-`Settings` reads the rows it has fields for and passes over the rest, and a
-write touches one row per field, so nothing else would ever remove a row whose
-setting is gone. Two steps do:
-
-- Step 2 folds `proxy_loop_detection`, the loop guard's first switch, into
-  `loop_guard_mode`: a `false` switch with no mode is stored as `"off"`, and
-  the switch's row is deleted.
-- Step 7 makes the guard on or off: a `loop_guard_mode` of `"off"` becomes
-  `loop_guard = false`, any other mode becomes no row (on), and the mode's row
-  goes with every row of a setting deleted before it that nothing reads. It
-  also drops the `mode` column from the loop guard's log, adding together scan
-  counts that differed only by mode, and removes `loop_guard_mode` from stored
-  agentic reports.
-
-The `PRAGMA user_version` ladder is the list in `setup_migrations.rs`: a file
-stamped `N` has had steps `1..=N`, each run once per database, in its own
-`BEGIN IMMEDIATE` transaction with its stamp. `1` is the canonical-path
-backfill (a blocking syscall per row, paid once per library), `2` the loop
-guard's fold above, `3` the stored copies of the `reasoning` recipe cleared,
-`4` the remote tunnel's old `--allow-mcp` list copied onto
-`mcp_servers.allow_remote` (only from a machine whose tunnel was on, and only a
-name exactly one server has), `5` the parameter counts stored as `0.0` made
-unknown, `6` the stored SSE MCP servers and their variables deleted,
-`manual` servers made disabled `lazy` ones, and `mcp_servers` rebuilt without
-its `type` and `url` columns, `7` the loop guard made on or off (above),
-`8` every `format:*` tag stripped from `models.tags`, `9` the four
-sampling keys `gglib chat` no longer saves stripped from each chat's
-`settings`, and `10` each launched model's tool bit set to llama-server's
-stored `supports_tool_calls`.
-Step 1 runs before the projector link,
-which reads the paths it rewrites; the rest run last, after the `models`
-rebuild. The column set is deliberately not on it. The `template_caps` column post-dates
-the first stamp, so a database stamped `1` or later may or may not carry it,
-and a version-gated `ALTER` that propagated errors would abort startup with
-`duplicate column name` on real installs. A column is added by asking the
-table its shape (`PRAGMA table_info`) instead.
+**An error from a query is never discarded.** `scripts/check_swallowed_db_errors.sh`
+fails the build on `let _ =` or `.ok();` over a query.
 
 ## Testing
 
@@ -235,9 +155,10 @@ which races scans against the loop guard writer's stop in a database file of its
 ### Test harness
 
 Use `setup_test_database()` (feature-gated under `test-utils`) for the test harness.
-`setup_test_database()` creates an in-memory `SQLite` database and runs the full production schema
-via `create_schema()`, so every test exercises the real schema including all columns and CHECK
-constraints.
+`setup_test_database()` creates an in-memory `SQLite` database and makes `schema.sql` in it as a
+new library gets it, so every test exercises the real schema including all columns and CHECK
+constraints. `write_older_database()` and `write_newer_database()` write a file of the generation
+below and above this build's, for a test of a refused library.
 
 ```rust,no_run
 #[cfg(test)]

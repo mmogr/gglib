@@ -6,4 +6,4 @@ mod config;
 
 pub use builder::CoreBootstrap;
 pub use built::BuiltCore;
-pub use config::BootstrapConfig;
+pub use config::{BootstrapConfig, OnOlderLibrary};

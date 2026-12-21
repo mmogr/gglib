@@ -7,9 +7,8 @@ use super::*;
 
 #[tokio::test]
 async fn test_load_returns_all_none_when_empty() {
-    let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+    let pool = crate::setup_test_database().await.unwrap();
     let repo = SqliteSettingsRepository::new(pool);
-    repo.ensure_table().await.unwrap();
 
     // Empty table → all fields are None; application layer supplies defaults.
     let settings = repo.load().await.unwrap();
@@ -18,9 +17,8 @@ async fn test_load_returns_all_none_when_empty() {
 
 #[tokio::test]
 async fn test_save_and_load() {
-    let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+    let pool = crate::setup_test_database().await.unwrap();
     let repo = SqliteSettingsRepository::new(pool);
-    repo.ensure_table().await.unwrap();
 
     let settings = Settings {
         default_context_size: Some(8192),
@@ -39,9 +37,8 @@ async fn test_save_and_load() {
 /// round-trips as its own row keyed by the serde field name.
 #[tokio::test]
 async fn test_save_and_load_proxy_host() {
-    let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+    let pool = crate::setup_test_database().await.unwrap();
     let repo = SqliteSettingsRepository::new(pool.clone());
-    repo.ensure_table().await.unwrap();
 
     let settings = Settings {
         proxy_host: Some("0.0.0.0".to_owned()),
@@ -68,9 +65,8 @@ async fn test_save_and_load_proxy_host() {
 
 #[tokio::test]
 async fn test_save_and_load_proxy_cache_on_disk() {
-    let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+    let pool = crate::setup_test_database().await.unwrap();
     let repo = SqliteSettingsRepository::new(pool);
-    repo.ensure_table().await.unwrap();
 
     let mut settings = Settings {
         proxy_cache_on_disk: Some(true),
@@ -88,9 +84,8 @@ async fn test_save_and_load_proxy_cache_on_disk() {
 
 #[tokio::test]
 async fn test_none_fields_are_deleted_from_db() {
-    let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+    let pool = crate::setup_test_database().await.unwrap();
     let repo = SqliteSettingsRepository::new(pool.clone());
-    repo.ensure_table().await.unwrap();
 
     // Save with a Some value — should create a row for proxy_port.
     let mut settings = Settings {
@@ -130,9 +125,8 @@ async fn test_none_fields_are_deleted_from_db() {
 /// rewrite of any of them, even to the value it already held, shows.
 #[tokio::test]
 async fn a_change_to_one_field_writes_only_its_row() {
-    let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+    let pool = crate::setup_test_database().await.unwrap();
     let repo = SqliteSettingsRepository::new(pool.clone());
-    repo.ensure_table().await.unwrap();
     repo.save(&Settings {
         proxy_port: Some(9090),
         proxy_host: Some("127.0.0.1".to_owned()),
@@ -172,9 +166,8 @@ async fn a_change_to_one_field_writes_only_its_row() {
 /// refusing.
 #[tokio::test]
 async fn a_refused_change_stores_nothing() {
-    let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+    let pool = crate::setup_test_database().await.unwrap();
     let repo = SqliteSettingsRepository::new(pool);
-    repo.ensure_table().await.unwrap();
     repo.save(&Settings {
         proxy_port: Some(9090),
         ..Settings::default()
@@ -199,9 +192,8 @@ async fn a_refused_change_stores_nothing() {
 /// A field a change clears loses its row, as `save` removes one.
 #[tokio::test]
 async fn a_field_a_change_clears_loses_its_row() {
-    let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+    let pool = crate::setup_test_database().await.unwrap();
     let repo = SqliteSettingsRepository::new(pool.clone());
-    repo.ensure_table().await.unwrap();
     repo.save(&Settings {
         proxy_port: Some(9090),
         ..Settings::default()
@@ -237,9 +229,7 @@ async fn an_existing_database_opens_with_its_settings_table_and_rows_unchanged()
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("gglib.db");
 
-    let pool = crate::setup_database(&path, &gglib_core::ports::NoopGgufParser)
-        .await
-        .unwrap();
+    let pool = crate::setup_database(&path).await.unwrap();
     let repo = SqliteSettingsRepository::new(pool.clone());
     repo.save(&Settings {
         proxy_port: Some(9191),
@@ -250,9 +240,7 @@ async fn an_existing_database_opens_with_its_settings_table_and_rows_unchanged()
     let (sql, stored) = (table_sql(&pool).await, repo.load().await.unwrap());
     pool.close().await;
 
-    let pool = crate::setup_database(&path, &gglib_core::ports::NoopGgufParser)
-        .await
-        .unwrap();
+    let pool = crate::setup_database(&path).await.unwrap();
     assert_eq!(table_sql(&pool).await, sql);
     let reopened = SqliteSettingsRepository::new(pool).load().await.unwrap();
     assert_eq!(reopened, stored);

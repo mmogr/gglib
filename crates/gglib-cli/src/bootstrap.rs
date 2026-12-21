@@ -83,21 +83,16 @@ pub struct CliContext {
 pub async fn bootstrap(command: &Commands) -> Result<CliContext> {
     // Resolve paths/env up-front so BootstrapConfig holds only resolved data.
     let bootstrap_config = BootstrapConfig::for_db(database_path()?);
-    let (ctx, upgraded_from) = bootstrap_with(bootstrap_config, Some(command)).await?;
-    if upgraded_from.is_some() {
-        crate::hand_over::say_who_is_left_behind();
-    }
-    Ok(ctx)
+    bootstrap_with(bootstrap_config, Some(command)).await
 }
 
 /// [`bootstrap`] over the database `bootstrap_config` names, so a test can
 /// point it at a temporary directory, asking the Hub as `command` does
-/// (with none, its rate limit is surfaced). With the context, the schema
-/// generation the library was upgraded from, when this upgraded it.
+/// (with none, its rate limit is surfaced).
 pub(crate) async fn bootstrap_with(
     bootstrap_config: BootstrapConfig,
     command: Option<&Commands>,
-) -> Result<(CliContext, Option<i64>)> {
+) -> Result<CliContext> {
     // The console owns the progress bars and routes log lines around them.
     // The CLI subscribes to no application events: a download monitor reads
     // the queue snapshot it draws, from the daemon or from the download
@@ -113,7 +108,6 @@ pub(crate) async fn bootstrap_with(
         gguf_parser,
         repos,
         pool,
-        upgraded_from,
     } = CoreBootstrap::build(bootstrap_config, emitter).await?;
 
     let bench_repo = Arc::new(SqliteBenchmarkRepository::new(pool.clone()));
@@ -135,7 +129,7 @@ pub(crate) async fn bootstrap_with(
         console,
         library_changes: Arc::default(),
     };
-    Ok((ctx, upgraded_from))
+    Ok(ctx)
 }
 
 /// `config` as the CLI builds its core from it: the Hub asked as `command`
@@ -160,7 +154,6 @@ pub(crate) async fn test_context(dir: &std::path::Path) -> CliContext {
     bootstrap_with(BootstrapConfig::for_db(dir.join("gglib.db")), None)
         .await
         .expect("the database opens")
-        .0
 }
 
 #[cfg(test)]

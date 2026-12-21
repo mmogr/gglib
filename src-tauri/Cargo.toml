@@ -56,6 +56,8 @@ gglib-core = { workspace = true, features = ["test-utils"] }
 tokio = { workspace = true, features = ["macros", "test-util"] }
 # A real directory for the CLI lookup in `daemon/launch.rs` to look in.
 tempfile = { workspace = true }
+# A stand-in daemon for the launch's wait to start (`daemon/wait_tests.rs`).
+gglib-test-proc = { workspace = true }
 
 [features]
 # This feature is used for production builds or when `devPath` points to the filesystem

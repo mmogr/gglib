@@ -25,28 +25,6 @@ impl SqliteSettingsRepository {
     pub fn new(pool: SqlitePool) -> Self {
         Self { pool }
     }
-
-    /// Ensure the settings table exists.
-    ///
-    /// The one definition of the table. `create_schema` runs it once as the
-    /// database opens; a table already there, and its rows, are left as they
-    /// are. Private to the crate, so that call is the only one a build makes.
-    pub(crate) async fn ensure_table(&self) -> Result<(), RepositoryError> {
-        sqlx::query(
-            r"
-            CREATE TABLE IF NOT EXISTS settings_kv (
-                key TEXT PRIMARY KEY NOT NULL,
-                value TEXT NOT NULL,
-                updated_at TEXT NOT NULL
-            )
-            ",
-        )
-        .execute(&self.pool)
-        .await
-        .map_err(storage)?;
-
-        Ok(())
-    }
 }
 
 #[async_trait]
@@ -195,7 +173,7 @@ async fn read(conn: &mut SqliteConnection) -> Result<Settings, RepositoryError> 
 }
 
 /// Every stored row's `key` and `value`, read over `conn`.
-pub(crate) async fn stored_rows(conn: &mut SqliteConnection) -> sqlx::Result<Vec<SqliteRow>> {
+async fn stored_rows(conn: &mut SqliteConnection) -> sqlx::Result<Vec<SqliteRow>> {
     sqlx::query("SELECT key, value FROM settings_kv")
         .fetch_all(conn)
         .await
@@ -204,7 +182,7 @@ pub(crate) async fn stored_rows(conn: &mut SqliteConnection) -> sqlx::Result<Vec
 /// Each row's value by its key, as the JSON it holds, or why this build
 /// cannot read the rows: a key or a value that is not text, or a value that
 /// is not JSON.
-pub(crate) fn values(rows: &[SqliteRow]) -> anyhow::Result<serde_json::Map<String, Value>> {
+fn values(rows: &[SqliteRow]) -> anyhow::Result<serde_json::Map<String, Value>> {
     let mut record = serde_json::Map::new();
     for row in rows {
         let key: String = row.try_get("key")?;
@@ -215,7 +193,7 @@ pub(crate) fn values(rows: &[SqliteRow]) -> anyhow::Result<serde_json::Map<Strin
 }
 
 /// Store `value` as `key`'s row, or remove the row when there is no value.
-pub(crate) async fn write_row(
+async fn write_row(
     conn: &mut SqliteConnection,
     key: &str,
     value: Option<&Value>,
@@ -236,7 +214,7 @@ pub(crate) async fn write_row(
 }
 
 /// The time a row is written at, as its `updated_at` holds it.
-pub(crate) fn now() -> String {
+fn now() -> String {
     chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string()
 }
 
@@ -247,10 +225,6 @@ fn storage(e: impl std::fmt::Display) -> RepositoryError {
 #[cfg(test)]
 #[path = "sqlite_settings_repository_tests.rs"]
 mod sqlite_settings_repository_tests;
-
-#[cfg(test)]
-#[path = "sqlite_settings_table_tests.rs"]
-mod sqlite_settings_table_tests;
 
 #[cfg(test)]
 #[path = "sqlite_settings_older_rows_tests.rs"]

@@ -36,19 +36,11 @@ use super::row_mappers::{
 /// identical. Hashing the string would move the key of *every* local row
 /// already in a user's library.
 ///
-/// A row registered under a non-canonical spelling before [#850] does move:
-/// `setup::backfill_local_model_keys` re-keys it from its resolved
-/// `file_path` on open. A library a Windows build wrote before generation 11
-/// is refused before that, since it stored every path in the verbatim form
-/// (`setup_generation.rs`).
-///
 /// `canonical_path` is the already-resolved string the caller is about to bind
 /// to `file_path`, passed in rather than recomputed. Resolving is a blocking
 /// syscall and this runs inside an async `insert`; taking it as an argument
 /// also makes it impossible for the key and the column to be derived from two
 /// different resolutions of the same path.
-///
-/// [#850]: https://github.com/mmogr/gglib/pull/850
 fn compute_model_key(model: &NewModel, canonical_path: &str) -> String {
     match (&model.hf_repo_id, &model.hf_commit_sha, &model.hf_filename) {
         (Some(repo), Some(sha), Some(filename)) => {
@@ -60,11 +52,7 @@ fn compute_model_key(model: &NewModel, canonical_path: &str) -> String {
 }
 
 /// The `local:` key for an already-canonical path string.
-///
-/// Split out so the startup backfill in `setup.rs` can recompute a stored
-/// row's key from its `file_path` column using exactly this function, rather
-/// than a second copy of the rule that could drift from it.
-pub(crate) fn local_model_key_for(canonical_path: &str) -> String {
+fn local_model_key_for(canonical_path: &str) -> String {
     use std::collections::hash_map::DefaultHasher;
     use std::hash::{Hash, Hasher};
     let mut hasher = DefaultHasher::new();
@@ -92,7 +80,7 @@ impl SqliteModelRepository {
         Ok(model)
     }
 
-    /// Get a reference to the underlying pool (for testing/migration only).
+    /// Get a reference to the underlying pool (for testing only).
     #[cfg(test)]
     pub fn pool(&self) -> &SqlitePool {
         &self.pool
@@ -241,14 +229,11 @@ impl ModelRepository for SqliteModelRepository {
         // The `json_each` arm catches sharded models: shard 2 of a group
         // already registered is the same duplicate as shard 1, but only
         // shard 1's path lives in `file_path` — the rest are in
-        // `file_paths_json`. `json_valid` guards a column written before that
-        // serialisation existed, since `json_each` errors on malformed input
-        // rather than returning no rows.
+        // `file_paths_json`, which every write fills from `path_list_json`.
         let query = format!(
             "SELECT {MODEL_SELECT_COLUMNS} FROM models \
              WHERE models.file_path = ?1 \
                 OR (models.file_paths_json IS NOT NULL \
-                    AND json_valid(models.file_paths_json) \
                     AND EXISTS (SELECT 1 FROM json_each(models.file_paths_json) \
                                 WHERE json_each.value = ?1)) \
              ORDER BY models.id LIMIT 1"
@@ -606,13 +591,11 @@ mod tests {
         assert_eq!(found.id, inserted.id);
     }
 
-    /// **Upgrade safety.** The key a previous build computed for an
-    /// already-canonical path must not move.
-    ///
-    /// Nothing re-keys a library whose `user_version` is stamped. If this
-    /// value shifts, every local row in such a library becomes unreachable by
-    /// `ON CONFLICT(model_key)` and the next registration of that file
-    /// silently appends a second row.
+    /// The key a previous build computed for an already-canonical path must
+    /// not move: a library outlives the build that made it, and nothing
+    /// re-keys its rows. If this value shifts, every local row in such a
+    /// library becomes unreachable by `ON CONFLICT(model_key)` and the next
+    /// registration of that file silently appends a second row.
     ///
     /// The expectation is recomputed by hashing the `PathBuf` rather than
     /// hardcoded, because `DefaultHasher`'s output is explicitly not

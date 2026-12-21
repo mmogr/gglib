@@ -246,10 +246,9 @@ desktop_app_1 = /Applications/gglib.app (0.42.0-rc.1)
   gglib shares it unless `GGLIB_DATA_DIR` names another;
   `data_root_source` says which, `default` here.
 - `daemon_port` is the daemon's management port, not the endpoint's.
-- `schema_generation`, after `models_source`, is the newest library this
-  build opens. Another copy reads it
-  to learn whether to hand a command over (see
-  [compatibility](../compatibility.md)).
+- `schema_generation`, after `models_source`, is the one library
+  generation this build opens. Another copy reads it to learn whether to
+  hand a command over (see [compatibility](../compatibility.md)).
 - `gglib_on_path_N` lists each `gglib` on `PATH` in the order a shell
   tries them, once each however many entries or links reach it. The first
   is the one `gglib` runs; the rest are shadowed. `this one` marks the

@@ -2,9 +2,8 @@
 //! first file names, and the bits per weight and parameter count of its
 //! tensors over every shard.
 //!
-//! One rule for the four places that read them: an import, a download's
-//! registration or upgrade, the start-up pass that fills a model added
-//! before they were kept, and a retag of a model that still has neither.
+//! One rule for the places that read them: an import, a download's
+//! registration or upgrade, and a retag of a model that still has neither.
 
 use std::path::{Path, PathBuf};
 
@@ -27,7 +26,7 @@ pub struct HeaderFacts {
 
 impl HeaderFacts {
     /// Whether the header gave neither its type nor its bits per weight, the
-    /// two the start-up pass and a retag fill. The count is not among them:
+    /// two a retag fills. The count is not among them:
     /// a stored count is its owner's, and is never filled over.
     #[must_use]
     pub const fn is_empty(&self) -> bool {
@@ -114,7 +113,7 @@ fn billions(elements: u64) -> Option<f64> {
 /// The facts the file at `path` states, when it is there and states any:
 /// [`header_facts`] over its parse, its shards found by llama.cpp's naming.
 #[must_use]
-pub fn read_header_facts(path: &Path, parser: &dyn GgufParserPort) -> Option<HeaderFacts> {
+fn read_header_facts(path: &Path, parser: &dyn GgufParserPort) -> Option<HeaderFacts> {
     if !path.is_file() {
         return None;
     }
@@ -128,8 +127,9 @@ pub fn read_header_facts(path: &Path, parser: &dyn GgufParserPort) -> Option<Hea
 /// answer whether any was filled.
 ///
 /// A fact already stored is never changed, and a file that is missing or
-/// unreadable leaves the model as it was: a model the start-up pass missed,
-/// its drive unmounted then, is filled by the first retag that finds it. A
+/// unreadable leaves the model as it was: a model whose file could not be
+/// read as it was added, its drive unmounted then, is filled by the first
+/// retag that finds it. A
 /// count is filled only where none is known: a stored one may be its
 /// owner's.
 pub(super) fn fill_missing_facts(model: &mut Model, parser: &dyn GgufParserPort) -> bool {
