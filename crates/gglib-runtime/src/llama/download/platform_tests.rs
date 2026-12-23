@@ -75,14 +75,6 @@ fn macos_and_linux_take_the_build_their_gpu_runs() {
             false,
         ),
         (
-            "macos",
-            "x86_64",
-            &none,
-            "bin-macos-x64.tar.gz",
-            "macOS x64 (Metal)",
-            false,
-        ),
-        (
             "linux",
             "x86_64",
             &vulkan,
@@ -256,9 +248,15 @@ fn the_vulkan_build_is_chosen_when_a_vulkan_device_is_a_gpu() {
 
 #[test]
 fn a_platform_with_no_build_says_so() {
+    let none = gpu(false, false, false);
     assert_eq!(
-        picked("freebsd", "x86_64", &gpu(false, false, false)),
+        picked("freebsd", "x86_64", &none),
         Err("llama.cpp publishes no pre-built build for freebsd on x86_64".to_owned())
+    );
+    // An Intel Mac: llama.cpp's releases have a macOS build for arm64 alone.
+    assert_eq!(
+        picked("macos", "x86_64", &none),
+        Err("llama.cpp publishes no pre-built build for macos on x86_64".to_owned())
     );
 }
 
