@@ -8,7 +8,9 @@
 # committed on the default branch, and the one the recorder just wrote at the
 # candidate. <recorder> is `ok`, or why the recorder did not run. On a
 # llama.cpp bump <in-process> says the same of the in-process engine's
-# recording into llama-inproc/; without it the body says nothing of it. The
+# recording into llama-inproc/; without it the body says nothing of it.
+# ENGINE_PIN_ASKED, when it is not empty, says the run was asked for this
+# release by name, and the body says what that skipped. The
 # Engine pins workflow (.github/workflows/engine-pins.yml) calls it;
 # CONTRIBUTING.md's "The engine pins" says what a reader does with the body.
 #
@@ -445,6 +447,12 @@ fi
 
 printf 'Moves %s from %s to %s: https://github.com/%s/compare/%s...%s\n\n' \
   "$TICK$CONSTANT$TICK" "$TICK$CURRENT$TICK" "$TICK$CANDIDATE$TICK" "$REPO" "$CURRENT" "$CANDIDATE"
+
+if [ -n "${ENGINE_PIN_ASKED:-}" ]; then
+  printf '**Asked for by name**, so it was not held to the rules a weekly candidate is: three days old%s. It was published %s.\n\n' \
+    "$([ "$ENGINE" != llama ] || printf ', and named by a `v*` release')" \
+    "$(gh release view "$CANDIDATE" -R "$REPO" --json publishedAt -q .publishedAt 2>/dev/null || echo 'at a time that could not be read')"
+fi
 
 # Reasons come from logs and probes: in a code span, nothing in them links
 # or mentions anyone.

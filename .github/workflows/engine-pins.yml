@@ -21,6 +21,13 @@ name: Engine pins
 # llama.cpp's candidate is the `b<n>` its newest `v*` release names in
 # `nightly-tag.txt`; stable-diffusion.cpp's is its newest `master-<n>-<sha>`
 # release by `n`. Both are taken only once three days old.
+#
+# A run by hand can name an engine, and a release of it: that release is
+# proposed once it has been out for an hour, whether or not a `v*` release
+# names it, and the pull request says so. It is still proposed once, and only
+# while no other pin pull request for the engine is open; a release that
+# cannot be proposed fails the run with the reason. With an engine alone, that
+# engine's candidate is picked as above and the other is left.
 
 on:
   schedule:
@@ -28,6 +35,17 @@ on:
     # is waiting at the start of the week. Cron here is always UTC.
     - cron: '23 17 * * 0'
   workflow_dispatch:
+    inputs:
+      engine:
+        description: 'Which engine to look at'
+        type: choice
+        options: [both, llama.cpp, stable-diffusion.cpp]
+        default: both
+      version:
+        description: 'A release tag of that engine to propose, for example b13642, once it has been out for an hour. Leave empty for the newest that is three days old.'
+        type: string
+        required: false
+        default: ''
 
 permissions: {}
 
@@ -100,16 +118,52 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ENGINE: ${{ matrix.engine }}
+          PRODUCT: ${{ matrix.product }}
           REPO: ${{ matrix.repo }}
           FILE: ${{ matrix.file }}
           CONSTANT: ${{ matrix.constant }}
+          ASKED_ENGINE: ${{ inputs.engine || 'both' }}
+          ASKED_VERSION: ${{ inputs.version }}
         run: |
+          asked=$(tr -d '[:space:]' <<< "$ASKED_VERSION")
+          if [[ -n $asked && $ASKED_ENGINE == both ]]; then
+            echo "::error::a version needs its engine: choose llama.cpp or stable-diffusion.cpp"
+            exit 1
+          fi
+          if [[ $ASKED_ENGINE != both && $ASKED_ENGINE != "$PRODUCT" ]]; then
+            echo "This run was asked for $ASKED_ENGINE alone; $PRODUCT was not looked at." >> "$GITHUB_STEP_SUMMARY"
+            echo "propose=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
           cutoff=$(date -u -d '3 days ago' +%Y-%m-%dT%H:%M:%SZ)
           current=$(sed -nE "s/.*$CONSTANT: &str = \"([^\"]+)\".*/\1/p" "$FILE")
           [[ -n $current ]] || { echo "::error::$CONSTANT is not in $FILE"; exit 1; }
 
           candidate=""
-          if [[ $ENGINE == llama ]]; then
+          if [[ -n $asked ]]; then
+            # A release asked for by name: of the engine's own form, before it
+            # is used for anything, and published. llama.cpp's b<n> are all
+            # prereleases, so that is not asked. Its files are uploaded after
+            # it appears, and a candidate is proposed once, so one from the
+            # last hour waits.
+            pattern='^b([0-9]+)$'
+            [[ $ENGINE == llama ]] || pattern='^master-([0-9]+)-[0-9a-f]+$'
+            [[ $asked =~ $pattern ]] \
+              || { echo "::error::the version is not a $PRODUCT release tag, which matches $pattern"; exit 1; }
+            if ! published=$(gh release view "$asked" -R "$REPO" --json publishedAt -q '.publishedAt // empty' \
+                2> "$RUNNER_TEMP/release.err"); then
+              if grep -qx 'release not found' "$RUNNER_TEMP/release.err"; then
+                echo "::error::$REPO has no release $asked"
+              else
+                cat "$RUNNER_TEMP/release.err"
+              fi
+              exit 1
+            fi
+            [[ -n $published && $published < $(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ) ]] \
+              || { echo "::error::$asked was published less than an hour ago (${published:-not yet}), and its files may not all be there. Run this again later."; exit 1; }
+            candidate=$asked
+          elif [[ $ENGINE == llama ]]; then
             # The newest v* release from before the cutoff, not a prerelease,
             # and the b<n> it names. A v* tag with no release is passed over;
             # any other failure to read one stops the step.
@@ -160,7 +214,21 @@ jobs:
             echo "candidate=$candidate"
             echo "branch=$branch"
           } >> "$GITHUB_OUTPUT"
-          if (( candidate_n <= current_n )); then
+          if [[ -n $asked ]]; then
+            # Asked for by name, it is proposed or the run says why not.
+            why=""
+            if (( candidate_n <= current_n )); then
+              why="$asked is not newer than the pin, $current"
+            elif [[ $waiting == "$branch" ]]; then
+              why="$asked is proposed already, and its pull request from $branch is open"
+            elif [[ $proposed != 0 ]]; then
+              why="$asked was proposed before, from $branch. Reopen that pull request instead"
+            elif [[ -n $waiting ]]; then
+              why="$waiting is still open. Merge or close its pull request first"
+            fi
+            [[ -z $why ]] || { echo "::error::$why"; exit 1; }
+            echo "propose=true" >> "$GITHUB_OUTPUT"
+          elif (( candidate_n <= current_n )); then
             echo "$CONSTANT is $current; upstream's newest release three days old is $candidate. Nothing to propose." >> "$GITHUB_STEP_SUMMARY"
             echo "propose=false" >> "$GITHUB_OUTPUT"
           elif [[ $proposed != 0 ]]; then
@@ -547,6 +615,7 @@ jobs:
           TAG: ${{ matrix.tag }}
           ENGINE: ${{ matrix.engine }}
           INPROC: ${{ steps.download-inproc.outcome }}
+          ASKED_VERSION: ${{ inputs.version }}
         run: |
           current=$(sed -nE "s/.*$CONSTANT: &str = \"([^\"]+)\".*/\1/p" "$FILE")
           cp -R contracts/upstream "$RUNNER_TEMP/upstream-before"
@@ -560,6 +629,9 @@ jobs:
           candidate=$(sed -nE "s/.*$CONSTANT: &str = \"([^\"]+)\".*/\1/p" "$FILE")
           [[ $candidate =~ $TAG && $candidate != "$current" ]] \
             || { echo "::error::the handover's pin is not a new $ENGINE release"; exit 1; }
+          asked=$(tr -d '[:space:]' <<< "$ASKED_VERSION")
+          [[ -z $asked || $candidate == "$asked" ]] \
+            || { echo "::error::the handover's pin is not $asked, the release this run was asked for"; exit 1; }
           git add -- "$FILE" contracts/upstream
           stray=$(git status --porcelain --untracked-files=all --no-renames | cut -c4- \
             | grep -vxF "$FILE" | grep -v '^contracts/upstream/' || true)
@@ -571,6 +643,7 @@ jobs:
             echo "current=$current"
             echo "candidate=$candidate"
             echo "branch=chore(deps)/$ENGINE-$candidate"
+            echo "asked=$asked"
           } >> "$GITHUB_OUTPUT"
           printf '%s\n' "$recorder" > "$RUNNER_TEMP/recorder.txt"
           if [[ $ENGINE == llama ]]; then
@@ -585,6 +658,7 @@ jobs:
           FILE: ${{ matrix.file }}
           CURRENT: ${{ steps.take.outputs.current }}
           CANDIDATE: ${{ steps.take.outputs.candidate }}
+          ENGINE_PIN_ASKED: ${{ steps.take.outputs.asked }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           recorder=$(cat "$RUNNER_TEMP/recorder.txt")
