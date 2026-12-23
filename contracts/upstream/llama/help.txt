@@ -36,6 +36,10 @@
                                         [(more
                                         info)](https://github.com/ggml-org/llama.cpp/pull/13194#issuecomment-2868343055)
                                         (env: LLAMA_ARG_SWA_FULL)
+--kv-offload-dir DIR                    keep the K/V of sparse attention layers in a file in DIR, mapped to
+                                        host memory (errors on unsupported models; Linux and macOS only,
+                                        default: off)
+                                        (env: LLAMA_ARG_KV_OFFLOAD_DIR)
 -fa,   --flash-attn [on|off|auto]       set Flash Attention use ('on', 'off', or 'auto', default: 'auto')
                                         (env: LLAMA_ARG_FLASH_ATTN)
 --perf, --no-perf                       whether to enable internal libllama performance timings (default:
@@ -133,6 +137,11 @@
                                         experts instead of uploading them to the GPU once the cache is full,
                                         from 0 to 1 (default: 0.00)
                                         (env: LLAMA_ARG_MOE_CACHE_CPU_SHARE)
+--moe-cache-fit                         pick the MoE cache arguments that are not given from the free memory
+                                        and the CPUs: the experts kept in the CPU, --moe-cache-mib,
+                                        --load-mode, --threads, --threads-batch, --ubatch-size and
+                                        --batch-size
+                                        (env: LLAMA_ARG_MOE_CACHE_FIT)
 -ncffn, --n-cpu-ffn N                   keep the dense FFN weights of the first N layers in the CPU
                                         (dense models; for MoE expert weights use --n-cpu-moe)
                                         (env: LLAMA_ARG_N_CPU_FFN)
@@ -458,6 +467,17 @@
                                         models, -1 - no limit, 0 - disable)[(more
                                         info)](https://github.com/ggml-org/llama.cpp/pull/16391)
                                         (env: LLAMA_ARG_CACHE_RAM)
+-cdisk, --cache-disk PATH               experimental: directory of the disk prompt cache: the prompts that are
+                                        dropped from the RAM cache are saved there and loaded back when
+                                        needed, also after a restart (default: disabled, requires cache-ram)
+                                        (env: LLAMA_ARG_CACHE_DISK)
+--cache-disk-max-size N                 set the maximum size of the disk prompt cache directory in MiB, the
+                                        oldest files are removed first (default: -1, -1 - no limit)
+                                        (env: LLAMA_ARG_CACHE_DISK_MAX_SIZE)
+--cache-disk-min-tokens N               minimum number of tokens for a prompt to be saved to the disk prompt
+                                        cache, and to gain when one is loaded, fewer tokens are faster to
+                                        process again than to load (default: 1024)
+                                        (env: LLAMA_ARG_CACHE_DISK_MIN_TOKENS)
 -kvu,  --kv-unified, -no-kvu, --no-kv-unified
                                         use single unified KV buffer shared across all sequences (default:
                                         enabled if number of slots is auto)
@@ -466,6 +486,11 @@
                                         save idle slots to the prompt cache on new task, and clear them when
                                         using unified KV (default: enabled, requires cache-ram)
                                         (env: LLAMA_ARG_CACHE_IDLE_SLOTS)
+--kv-unified-preempt, --no-kv-unified-preempt
+                                        when the unified KV cache is full, pause the newest request and
+                                        recompute it later instead of failing (default: enabled, requires
+                                        unified KV)
+                                        (env: LLAMA_ARG_KV_UNIFIED_PREEMPT)
 --context-shift, --no-context-shift     whether to use context shift on infinite text generation (default:
                                         disabled)
                                         (env: LLAMA_ARG_CONTEXT_SHIFT)
@@ -606,11 +631,8 @@
                                         note: for security reasons, this will limit --cors-origins to
                                         localhost by default
                                         (env: LLAMA_ARG_AGENT)
---ui-agent                              enable agent mode in Llama Chat with nothing enabled on the server:
-                                        the tools that run in the browser and MCP servers the browser reaches
-                                        itself, no server tools and no MCP proxy (default: disabled)
-                                        note: not needed with --agent, --tools or --ui-mcp-proxy, they enable
-                                        agent mode in Llama Chat too
+--ui-agent                              deprecated and ignored: Llama Chat offers the browser's tools and MCP
+                                        servers on any llama-server
                                         (env: LLAMA_ARG_UI_AGENT)
 --ui,  --webui, --no-ui, --no-webui     whether to enable Llama Chat, the built-in chat app (default: enabled)
                                         (env: LLAMA_ARG_UI)
@@ -674,12 +696,17 @@
 --models-memory-margin N                for router server, MiB of device memory to keep free per device,
                                         unload LRU models until a new one fits (default: 0, 0 = disabled)
                                         (env: LLAMA_ARG_MODELS_MEMORY_MARGIN)
+--service-sock PATH                     for router server, UNIX socket (ending in .sock) of the service API
+                                        used by 'llama service' (default: disabled)
+                                        (env: LLAMA_ARG_SERVICE_SOCK)
 --models-autoload, --no-models-autoload
                                         for router server, whether to automatically load models (default:
                                         enabled)
                                         (env: LLAMA_ARG_MODELS_AUTOLOAD)
 --jinja, --no-jinja                     whether to use jinja template engine for chat (default: enabled)
                                         (env: LLAMA_ARG_JINJA)
+--prompt-hints [on|off]                 add tool-choice hints to chat prompts ('on' or 'off', default: 'on')
+                                        (env: LLAMA_ARG_PROMPT_HINTS)
 --reasoning-format FORMAT               controls whether thought tags are allowed and/or extracted from the
                                         response, and in which format they're returned; one of:
                                         - none: leaves thoughts unparsed in `message.content`
@@ -755,6 +782,13 @@
                                         then it will be treated as a full message and not prefilled
                                         
                                         (env: LLAMA_ARG_PREFILL_ASSISTANT)
+--chat-input-special, --no-chat-input-special
+                                        experimental: whether to parse special tokens from user input messages
+                                        in chat completions, does not affect the raw /completions endpoint
+                                        (default: enabled)
+                                        note: this is not a security feature, do not rely on it to prevent
+                                        prompt injection
+                                        (env: LLAMA_ARG_CHAT_INPUT_SPECIAL)
 -sps,  --slot-prompt-similarity SIMILARITY
                                         how much the prompt of a request must match the prompt of a slot in
                                         order to use that slot (default: 0.10, 0.0 = disabled)

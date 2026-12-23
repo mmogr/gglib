@@ -129,7 +129,8 @@ pub fn check_prebuilt_availability() -> PrebuiltAvailability {
 /// The pre-built llama.cpp for `os` and `arch` (`std::env::consts`
 /// spellings), with `gpu` deciding between a platform's builds.
 ///
-/// - macOS: the Metal build for the architecture.
+/// - macOS `aarch64`: the Metal build. llama.cpp publishes none for an Intel
+///   Mac, which builds from source.
 /// - Linux `x86_64` and `aarch64`: the Vulkan build when a Vulkan GPU is there,
 ///   else the CPU build, with a warning. NVIDIA's CUDA builds come with a
 ///   440 MB runtime for one CUDA version; a CUDA build is made from source
@@ -153,7 +154,6 @@ pub(crate) fn llama_platform_asset(os: &str, arch: &str, gpu: &GpuInfo) -> Prebu
     };
     match (os, arch) {
         ("macos", "aarch64") => build("bin-macos-arm64.tar.gz", "macOS ARM64 (Metal)"),
-        ("macos", "x86_64") => build("bin-macos-x64.tar.gz", "macOS x64 (Metal)"),
         ("linux", "x86_64") if gpu.has_vulkan => {
             build("bin-ubuntu-vulkan-x64.tar.gz", "Linux x64 (Vulkan)")
         }

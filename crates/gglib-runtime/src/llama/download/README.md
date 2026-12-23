@@ -9,7 +9,7 @@ GitHub, which is how every install goes, from a checkout too, unless a source
 build is asked for or no download fits (`gglib_runtime::engine`).
 
 Platform support (`llama_platform_asset`):
-- macOS ARM64 and x64: Metal
+- macOS ARM64: Metal. An Intel Mac has no download and builds from source
 - Linux x64 and ARM64: Vulkan when a Vulkan GPU is there, else the CPU build,
   with a warning (CUDA is a source build, with `--build`)
 - Windows x64: CUDA 12.4 for an NVIDIA GPU whose driver runs it (551.61 or

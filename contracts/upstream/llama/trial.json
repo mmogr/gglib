@@ -1,16 +1,16 @@
 {
-  "release": "b12977",
+  "release": "b13642",
   "trial": {
     "backend": "Metal",
-    "binary": "version: 1.1.1-dev (build 12977, commit 1579b0254)",
-    "gglib": "0.41.0-rc.6 (d139ea1c3b33)",
-    "installed_at": "2026-12-04T15:26:48Z",
-    "machine": "macOS 27.2.1 arm64",
+    "binary": "version: 1.2.0-dev (build 13642, commit b580dc116)",
+    "gglib": "0.43.0-rc.1 (ec0e932e0bb4)",
+    "installed_at": "2026-12-23T06:44:36Z",
+    "machine": "macOS 27.3 arm64",
     "platform": "macOS ARM64 (Metal)",
-    "pull_request": 2339,
+    "pull_request": 2436,
     "used": {
       "pictures": 0,
-      "replies": 10
+      "replies": 25
     }
   }
 }
