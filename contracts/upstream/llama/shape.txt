@@ -77,7 +77,6 @@
 /props	model_path	string
 /props	total_slots	number
 /props	ui	bool
-/props	ui_agent	bool
 /props	ui_settings	object
 /slots	[]	object
 /slots	[].id	number

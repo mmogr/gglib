@@ -1,6 +1,6 @@
 {
   "bos_token": "<s>",
-  "build_info": "b12977-1579b0254",
+  "build_info": "b13642-b580dc116",
   "chat_template": "<redacted>",
   "chat_template_caps": {
     "reasoning_effort_levels": [],
@@ -89,6 +89,5 @@
   "model_path": "<redacted>",
   "total_slots": 1,
   "ui": true,
-  "ui_agent": false,
   "ui_settings": {}
 }
