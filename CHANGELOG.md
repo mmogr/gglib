@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.43.0-rc.2](https://github.com/mmogr/gglib/compare/v0.43.0-rc.1...v0.43.0-rc.2) (2026-12-26)
+
+
+### What gglib now does
+
+* **engine-pins:** a run by hand can name the release to propose ([#2434](https://github.com/mmogr/gglib/issues/2434)) ([4f545a8](https://github.com/mmogr/gglib/commit/4f545a87d2de44969d97b535fe8b620724a47847))
+
+
+### What it stopped getting wrong
+
+* **runtime:** an Intel Mac builds llama.cpp from source, since llama.cpp's releases no longer have a build for it ([3b8c04f](https://github.com/mmogr/gglib/commit/3b8c04fcfd32eee4346fd2d0f7df45025f300392))
+
+
+### Internal
+
+* **deps:** bump @types/react from 19.3.3 to 19.3.4 in the react group ([#2430](https://github.com/mmogr/gglib/issues/2430)) ([fd5e90a](https://github.com/mmogr/gglib/commit/fd5e90af69c91d6f0125affe4ed3cd67a61c325d))
+* **deps:** bump css-what ([#2435](https://github.com/mmogr/gglib/issues/2435)) ([8139517](https://github.com/mmogr/gglib/commit/8139517dbb3b6371e62e5462badfc531f495122e))
+* **deps:** bump release-please in /scripts/release-please ([#2437](https://github.com/mmogr/gglib/issues/2437)) ([31300a1](https://github.com/mmogr/gglib/commit/31300a1a65b75d0663baabffed7739031624ba7a))
+* **deps:** bump taiki-e/install-action ([#2438](https://github.com/mmogr/gglib/issues/2438)) ([da785d4](https://github.com/mmogr/gglib/commit/da785d43c51dfe3ff0b52327dbbed0ca1110a195))
+* **deps:** bump the cargo-compatible group across 1 directory with 38 updates ([#2428](https://github.com/mmogr/gglib/issues/2428)) ([e25c612](https://github.com/mmogr/gglib/commit/e25c612642d5f675d506b901d692ea5371ecdba2))
+* **deps:** bump the npm-compatible group with 6 updates ([#2432](https://github.com/mmogr/gglib/issues/2432)) ([5b7161f](https://github.com/mmogr/gglib/commit/5b7161fa32b13918350a98f8dcb0c62882cbe340))
+* **deps:** bump typescript-eslint ([#2431](https://github.com/mmogr/gglib/issues/2431)) ([9f77c65](https://github.com/mmogr/gglib/commit/9f77c65eec1e531252bc3cc4d327748aa9f2fbad))
+* **deps:** move llama.cpp's pin from b12977 to b13642 ([3b8c04f](https://github.com/mmogr/gglib/commit/3b8c04fcfd32eee4346fd2d0f7df45025f300392))
+
 ## [0.43.0-rc.1](https://github.com/mmogr/gglib/compare/v0.42.1-rc.1...v0.43.0-rc.1) (2026-12-21)
 
 
