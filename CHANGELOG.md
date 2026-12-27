@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.43.1-rc.1](https://github.com/mmogr/gglib/compare/v0.43.0-rc.2...v0.43.1-rc.1) (2026-12-27)
+
+
+### Internal
+
+* a bump names every flag and route its engine added ([#2447](https://github.com/mmogr/gglib/issues/2447)) ([eb0aa7f](https://github.com/mmogr/gglib/commit/eb0aa7fa2f690883f8a07df379f51c6397e96cdf))
+* **deps:** move stable-diffusion.cpp's pin from master-1176-c4adf9c to master-1288-addada6 ([#2439](https://github.com/mmogr/gglib/issues/2439)) ([3d61488](https://github.com/mmogr/gglib/commit/3d61488183eb056490df77f0195f4d9cd5a065e7))
+* the engine trial runs for llama.cpp ([#2445](https://github.com/mmogr/gglib/issues/2445)) ([5efdb98](https://github.com/mmogr/gglib/commit/5efdb98995dfd4d52d5d34442fa9989f152c76c2))
+* the engine trial runs itself, for stable-diffusion.cpp ([#2444](https://github.com/mmogr/gglib/issues/2444)) ([8c2daa6](https://github.com/mmogr/gglib/commit/8c2daa602702a4fae9cd0143054661f3879b33e3))
+
 ## [0.43.0-rc.2](https://github.com/mmogr/gglib/compare/v0.43.0-rc.1...v0.43.0-rc.2) (2026-12-26)
 
 
