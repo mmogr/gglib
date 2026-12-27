@@ -4,7 +4,7 @@ name: Engine pins
 # that is at least three days old, as a pull request for a person to check
 # and merge (CONTRIBUTING.md, "The engine pins"). The job picks the tag,
 # edits the pin's one line, builds gglib, installs the candidate and records
-# what it answers into contracts/upstream/ (on a llama.cpp bump, with tier 3's
+# what it answers, and the routes it holds, into contracts/upstream/ (on a llama.cpp bump, with tier 3's
 # real small model too, and the in-process engine built at the candidate on
 # macOS into llama-inproc/), and opens the pull request with both in one
 # commit. Its body, from scripts/engine_pin_body.sh, leads with the ADR
@@ -300,6 +300,16 @@ jobs:
           cargo test --locked -p gglib-runtime --lib -- --ignored --nocapture --exact \
             engine_contract_tests::the_pinned_llama_server_answers_as_contracts_upstream_records \
             2>&1 | tee "$RUNNER_TEMP/record.log"
+
+      # The routes each server holds, into contracts/upstream/<engine>/
+      # routes.txt. A list that cannot be read is removed rather than left as
+      # the last release's, and the pull request's body says it is missing.
+      - name: Record the candidate's routes
+        if: steps.pick.outputs.propose == 'true' && steps.engines.outcome == 'success'
+        continue-on-error: true
+        env:
+          ENGINES: ${{ steps.engines.outputs.engines }}
+        run: scripts/record_routes.sh "$ENGINES"
 
       # Tier 3, on a llama.cpp bump only: a real small model, uncached, and
       # six booleans into contracts/upstream/llama/tier3/, which no check

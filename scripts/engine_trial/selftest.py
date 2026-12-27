@@ -53,6 +53,9 @@ REAL_OLD = "~/Downloads/sd-master-1288-trial-2026-12-26/backup-sd-master-1176/bi
 REAL_NEW = "~/Library/Application Support/gglib/.sd/bin/sd-server"
 REAL_LINES = ("commit c4adf9c", "commit addada6")
 REAL_FLAGS = {"--allow-download-dir", "--allow-download-host", "--attn-type", "--autodl", "--download-threads", "--max-ram"}
+# Of those, the ones that download a model, as gglib does itself, and two it has nothing like.
+REAL_DOWNLOADS = {"--allow-download-dir", "--allow-download-host", "--autodl", "--download-threads", "/sdcpp/v1/dgl/downloads"}
+REAL_UNMATCHED = {"--attn-type", "--max-ram"}
 REAL_ROUTES = {
     "/loras", "/sdcpp/v1/dgl/downloads", "/sdcpp/v1/dgl/models/check", "/sdcpp/v1/dgl/template", "/sdcpp/v1/dgl/templates",
     "/sdcpp/v1/media-files", "/sdcpp/v1/media/metadata", "/sdcpp/v1/media/upload",
@@ -162,18 +165,23 @@ class Planted:
                 "created_at TEXT NOT NULL DEFAULT (datetime('now')))"
             )
         came = ["--quick", "--mcp-more <n>"] if engine == "llama" else ["--max-ram <string>"]
+        # The recording is of another build of the engine, whose binary can hold a route this machine's does not.
+        routes = ["/v1/systemone", "/v1/recorded"] if engine == "llama" else ["/loras"]
         for commit, release in ((BASE_COMMIT, self.old), (HEAD_COMMIT, self.new), (LATER_COMMIT, self.new)):
-            self.commit(commit, release, ["--gone"] if release == self.old else came)
+            old = release == self.old
+            self.commit(commit, release, ["--gone"] if old else came, ["/gone-route"] if old else routes)
         self.pull(HEAD_COMMIT)
         self.port, self.endpoint = 0, ""
         self.behave()
 
-    def commit(self, commit: str, release: str, flags: list[str]) -> None:
+    def commit(self, commit: str, release: str, flags: list[str], routes: list[str]) -> None:
         for engine, pin in {"llama": LLAMA_OLD, "sd": OLD_RELEASE, self.engine: release}.items():
             spec = common.ENGINES[engine]
             plant_file(os.path.join(self.root, "commits", commit, spec["pin_file"]), RUST.format(constant=spec["constant"], release=pin))
         text = "Svr Options:\n" + "".join(f"  {flag:<30} what it does\n" for flag in flags)
         plant_file(os.path.join(self.root, "commits", commit, f"contracts/upstream/{self.engine}/help.txt"), text)
+        listed = "".join(f"{route}\n" for route in ["/v1/models", *routes])
+        plant_file(os.path.join(self.root, "commits", commit, f"contracts/upstream/{self.engine}/routes.txt"), listed)
 
     def pull(self, head: str, red: str = "Test (Rust)") -> None:
         fields = {
@@ -537,8 +545,8 @@ def picture_files(results: Results) -> None:
 
 def added(results: Results) -> None:
     check = results.check
-    rows = additions.rows_for("sd", NEW_RELEASE, ["--autodl", "--max-steps", "/loras", "/sdcpp/v1/jobs/new"])
-    want = {"--autodl": "", "--max-steps": "sd-recipes", "/loras": "", "/sdcpp/v1/jobs/new": "sd-recipes"}
+    rows = additions.rows_for("sd", NEW_RELEASE, ["--max-ram", "--max-steps", "/loras", "/sdcpp/v1/jobs/new"])
+    want = {"--max-ram": "", "--max-steps": "sd-recipes", "/loras": "", "/sdcpp/v1/jobs/new": "sd-recipes"}
     check("additions are matched by engine_pin_overlaps.sh", rows == want, rows)
     # Nothing is matched where the rows cannot be read, which is not the same as matching none.
     with tempfile.TemporaryDirectory() as folder:
@@ -556,7 +564,7 @@ def added(results: Results) -> None:
             if text is not None:
                 plant_file(table, text)
             with mock.patch.object(additions, "script", return_value=matcher), mock.patch.dict(os.environ, PATH=path):
-                found = additions.listed("sd", NEW_RELEASE, {"--autodl"}, set(), {})
+                found = additions.listed("sd", NEW_RELEASE, {"--max-ram"}, set(), {})
             check(f"an addition is {'matched' if not row else 'asked about alone'} with {name}",
                   found[0]["row"] == row and additions.does_nothing(found[0]) == (not row), found)
 
@@ -567,7 +575,7 @@ def added(results: Results) -> None:
         matched("an empty file of rows", "", "unread")
         with mock.patch.object(additions, "run", side_effect=Refusal("it did not finish")):
             matched("a match that does not finish", whole, "unread")
-        with mock.patch.object(additions, "run", return_value=(1, "--autodl\t\n")):
+        with mock.patch.object(additions, "run", return_value=(1, "--max-ram\t\n")):
             matched("a match that fails after it answers", whole, "unread")
     for name, row, get, quiet in (
         ("--max-ram", "", None, True), ("--no-cache", "", None, False), ("--disable-x", "", None, False),
@@ -594,12 +602,32 @@ def added(results: Results) -> None:
     untold = [line.split(",")[0] for line in alone.splitlines() if additions.CANNOT_TELL in line]
     check("a 404 and a 405 are said to tell nothing", untold == ["/missing", "/post-only"], said)
 
+    # A server's routes, printed as contracts/upstream/<engine>/routes.txt holds them.
+    with tempfile.TemporaryDirectory() as folder:
+        server = os.path.join(folder, "sd-server")
+        text = [b"/v1/models", b"/sdcpp/v1/jobs/([A-Za-z0-9_\\-]+)/cancel", b"/slots/:id_slot", b"/usr/lib/ssl", b"/lib64/ld-linux-x86-64.so.2", b"/loras", b"/a (note)"]
+        with open(server, "wb") as handle:
+            handle.write(b"\0" + b"\0".join(text) + b"\0")
+        code, said = heard(lambda: additions.list_routes(server) or 0)
+        want = "/loras\n/sdcpp/v1/jobs/{id}/cancel\n/slots/:id_slot\n/v1/models\n"
+        check("a server's routes are printed, sorted", (code, said) == (0, want), said)
+        plant_file(server, "no server")
+        results.refused("a file with no route", lambda: additions.list_routes(server), "holds no route")
+        results.refused("a server that is not there", lambda: additions.list_routes(os.path.join(folder, "none", "x")), "could not be read")
+
+    rows = additions.rows_for("sd", NEW_RELEASE, sorted(REAL_DOWNLOADS | REAL_UNMATCHED))
+    check("sd-server's downloader is a row's", rows == {**dict.fromkeys(REAL_DOWNLOADS, "sd-download"), **dict.fromkeys(REAL_UNMATCHED, "")}, rows)
+
     old, new = os.path.expanduser(REAL_OLD), os.path.expanduser(REAL_NEW)
     lines = tuple((common.version_of("sd", path) or "").rpartition(", ")[2] for path in (old, new))
     if lines == REAL_LINES:
         found = additions.between(old, new)
         check("the real new flags are read", found["flags"] == REAL_FLAGS, sorted(found["flags"]))
         check("the real new routes are read", found["routes"] == REAL_ROUTES, sorted(found["routes"]))
+        rows = additions.rows_for("sd", "master-1288-addada6", sorted(found["flags"] | found["routes"]))
+        near = {name for name, row in rows.items() if row == "sd-download"}
+        check("the real downloader is a row's, and nothing else is", near == REAL_DOWNLOADS, near)
+        check("two real flags match no row", all(rows.get(name) == "" for name in REAL_UNMATCHED), rows)
     else:
         print("  the two real sd-server releases are not on this machine, so what one added was read on planted ones alone", file=sys.stderr)
 
@@ -634,7 +662,7 @@ def a_good_run(results: Results, machine: Planted) -> None:
     names = [(a["name"], a["row"], a["get"]) for a in state_now["additions"]]
     check("the additions are read", names == [("--max-ram", "", None), ("/loras", "", "403")], names)
     check("a new route is asked once, and an old one is not", asked == ["/loras"], asked)
-    check("what went is read", state_now["gone"] == ["--gone"], state_now["gone"])
+    check("what went is read", state_now["gone"] == ["--gone", "/gone-route"], state_now["gone"])
     pair = state_now["compared"][0]["pairs"]["plain"]
     check("the pictures are compared", (pair["share"], pair["largest"]) == (0.25, 9), pair)
     check("one seed draws one picture", state_now["compared"][0]["same_twice"] is True)
@@ -680,27 +708,34 @@ def approvals(results: Results, machine: Planted, trial: state.Trial, printed: s
     with open(posted, encoding="utf-8") as handle:
         check("what is posted is what --print shows", code == 0 and handle.read() == printed)
 
-    # An addition a person decides, and a commit after the run with a flag the run did not see.
+    # An addition a person decides, and a commit after the run with a flag and a route the run did not see.
     trial.state["additions"].append({"name": "/sdcpp/v1/jobs/new", "row": "sd-recipes", "get": "404"})
     trial.save()
     written = report.written(trial)
     check("the report says what a 404 does not tell", f"Of a route that answered 404 or 405, {additions.CANNOT_TELL}." in written, written)
-    machine.commit(LATER_COMMIT, NEW_RELEASE, ["--max-ram <string>", "--no-late"])
+    machine.commit(LATER_COMMIT, NEW_RELEASE, ["--max-ram <string>", "--no-late"], ["/loras", "/late"])
     machine.pull(LATER_COMMIT)
     _, printed = heard(lambda: approval.approve(9, True))
     undecided = json.loads(printed.split("```json\n")[1].split("```")[0])["decisions"]
-    want = {"--max-ram": "nothing to do", "/loras": "nothing to do", "/sdcpp/v1/jobs/new": "undecided", "--no-late": "undecided"}
+    want = {"--max-ram": "nothing to do", "/loras": "nothing to do", "/sdcpp/v1/jobs/new": "undecided", "--no-late": "undecided", "/late": "undecided"}
     check("--print leaves what a person decides undecided", undecided == want, undecided)
     refused("an addition not decided", lambda: approval.approve(9, False, answers("y", "", "")), "was not decided")
-    code, said = heard(lambda: approval.approve(9, False, answers("y", "", "4", "3", "", "#12 `x`", "1", NEW_RELEASE)))
+    code, said = heard(lambda: approval.approve(9, False, answers("y", "", "4", "3", "", "#12 `x`", "1", "2", "#13", NEW_RELEASE)))
     with open(posted, encoding="utf-8") as handle:
         facts = json.loads(handle.read().split("```json\n")[1].split("```")[0])
-    want.update({"/sdcpp/v1/jobs/new": "it replaces gglib's code: #12 x", "--no-late": "nothing to do"})
+    want.update({"/sdcpp/v1/jobs/new": "it replaces gglib's code: #12 x", "--no-late": "nothing to do", "/late": "gglib should use it: #13"})
     check("the decisions are posted", facts["decisions"] == want, facts["decisions"])
     check("the commit approved is the pull request's head now", facts["head"] == LATER_COMMIT, facts["head"])
     check("what changed since the run is shown", "since the run: README.md" in said, said)
 
-    machine.commit(LATER_COMMIT, "master-1098-b521db4", [])
+    machine.commit(LATER_COMMIT, NEW_RELEASE, ["--max-ram <string>"], ["/loras"])
+    listed = os.path.join(machine.root, "commits", LATER_COMMIT, "contracts/upstream/sd/routes.txt")
+    plant_file(listed, "")
+    refused("an empty list of routes", lambda: approval.approve(9, True), "sd/routes.txt lists nothing at the pull request's head")
+    os.unlink(listed)
+    refused("no list of routes", lambda: approval.approve(9, True), "sd/routes.txt could not be read at the pull request's head")
+
+    machine.commit(LATER_COMMIT, "master-1098-b521db4", [], [])
     refused("a pull request that proposes another release", lambda: approval.approve(9, True), "now proposes", "master-1098-b521db4")
     machine.pull(HEAD_COMMIT)
     with mock.patch.object(approval, "installed", return_value=("{}", OLD_LINE)):
@@ -1016,7 +1051,7 @@ def llama_runs(results: Results, machine: Planted) -> None:
         check("the endpoint is asked for the model by its own name", asked.count("/v1/chat/completions Chat") == 2, asked)
         check("a new llama route is asked once", asked.count("/v1/systemone") == 1 and "/health" not in asked, asked)
         names = [(a["name"], a["row"], a["get"]) for a in trial.state["additions"]]
-        want_names = [("--mcp-more", "mcp-gateway", None), ("--quick", "", None), ("/v1/systemone", "", "404")]
+        want_names = [("--mcp-more", "mcp-gateway", None), ("--quick", "", None), ("/v1/recorded", "", "404"), ("/v1/systemone", "", "404")]
         check("llama's additions are read", names == want_names, names)
         check("a slower candidate is shown", "Chat: the candidate writes 28.0 tokens a second, and the old engine 40.0" in said, said)
         with open(trial.path("report.md"), encoding="utf-8") as handle:
@@ -1121,7 +1156,7 @@ def llama_approval(results: Results, machine: Planted, trial: state.Trial) -> No
     check("no line is filled while a flag is undecided", "/approve" not in printed + errors.getvalue(), errors.getvalue())
 
     questions: list[str] = []
-    given = ["", "2", "#12", "1", LLAMA_NEW]
+    given = ["", "2", "#12", "1", "1", LLAMA_NEW]
 
     def answer(question: str) -> str:
         questions.append(question)
@@ -1134,7 +1169,7 @@ def llama_approval(results: Results, machine: Planted, trial: state.Trial) -> No
             "--mcp-more, gglib should use it: #12; --quick, nothing to do")
     asked_alone = [line for line in said.splitlines() if line.startswith("/v1/systemone, a route")]
     check("a new llama route that answered 404 is asked about alone", len(asked_alone) == 1 and additions.CANNOT_TELL in asked_alone[0]
-          and questions.count("1, 2 or 3: ") == 2, (asked_alone, questions))
+          and questions.count("1, 2 or 3: ") == 3, (asked_alone, questions))
     check("the reading's line is filled from the decisions", line == want, line)
     check("the reading's line has its condition above it", "If the `ADR criterion moved` check is red" in condition.splitlines()[-1], condition)
     with open(os.path.join(machine.root, "posted.md"), encoding="utf-8") as handle:

@@ -2,7 +2,7 @@
   "residency": {
     "engine": "llama",
     "adr": "0009",
-    "paths": ["crates/gglib-runtime/src/process/residency", "crates/gglib-runtime/src/process/admission", "crates/gglib-proxy/src/slot_eviction.rs"],
+    "paths": ["crates/gglib-runtime/src/process/residency", "crates/gglib-runtime/src/process/admission", "crates/gglib-proxy/src/slot_eviction.rs", "crates/gglib-proxy/src/cache_lifecycle.rs", "crates/gglib-proxy/src/slot_cache_state.rs", "crates/gglib-proxy/src/slots.rs"],
     "upstream": {
       "paths": ["tools/server/server-models.cpp", "tools/server/server-models.h", "tools/server/server-models-sched.cpp", "tools/server/server-models-sched.h"],
       "headings": ["## Using multiple models", "### Routing requests", "### Memory-based unloading", "### POST `/models/load`", "### POST `/models/unload`", "### GET `/models`"],
@@ -14,14 +14,14 @@
   "context-fit": {
     "engine": "llama",
     "adr": "0009",
-    "paths": ["crates/gglib-runtime/src/process/residency/context.rs", "crates/gglib-proxy/src/models_endpoint.rs"],
+    "paths": ["crates/gglib-runtime/src/process/residency/context.rs", "crates/gglib-proxy/src/models_endpoint.rs", "crates/gglib-proxy/src/token_calibration.rs", "crates/gglib-core/src/request_pipeline/truncation.rs", "crates/gglib-core/src/request_pipeline/truncation_parts.rs", "crates/gglib-core/src/request_pipeline/measure.rs", "crates/gglib-core/src/request_pipeline/images.rs", "crates/gglib-core/src/request_pipeline/image_size.rs", "crates/gglib-core/src/request_pipeline/audio.rs"],
     "upstream": {
       "paths": ["common/fit.cpp", "common/fit.h"],
       "headings": [],
-      "ids": ["params:fit_", "params:n_ctx", "env:LLAMA_ARG_FIT", "env:LLAMA_ARG_CTX_SIZE"],
-      "phrases": ["fit the context", "fit-target", "fit-ctx", "context size"]
+      "ids": ["params:fit_", "params:n_ctx", "params:ctx_shift", "env:LLAMA_ARG_FIT", "env:LLAMA_ARG_CTX_SIZE", "env:LLAMA_ARG_CONTEXT_SHIFT"],
+      "phrases": ["fit the context", "fit-target", "fit-ctx", "context size", "context shift", "compaction"]
     },
-    "readings": ["help_defaults.fit"]
+    "readings": ["help_defaults.fit", "over_context.*"]
   },
   "tunnel": {
     "engine": "llama",
@@ -50,7 +50,7 @@
   "reasoning-history": {
     "engine": "llama",
     "adr": "0020",
-    "paths": ["crates/gglib-core/src/normalize/history.rs", "crates/gglib-core/src/request_pipeline/messages.rs"],
+    "paths": ["crates/gglib-core/src/normalize/history.rs", "crates/gglib-core/src/request_pipeline/messages.rs", "crates/gglib-core/src/request_pipeline/thinking_off.rs"],
     "upstream": {
       "paths": ["common/reasoning-budget.cpp", "common/reasoning-budget.h", "common/chat.cpp", "common/parsers/"],
       "headings": [],
@@ -62,7 +62,7 @@
   "tool-calls": {
     "engine": "llama",
     "adr": "0002",
-    "paths": ["crates/gglib-core/src/normalize", "crates/gglib-proxy/src/repair.rs"],
+    "paths": ["crates/gglib-core/src/normalize", "crates/gglib-proxy/src/repair.rs", "crates/gglib-core/src/request_pipeline/validate.rs"],
     "upstream": {
       "paths": ["common/chat.cpp", "common/chat.h", "common/chat-peg-parser.cpp", "common/chat-peg-parser.h", "common/chat-auto-parser.h", "common/chat-auto-parser-generator.cpp", "common/chat-auto-parser-helpers.cpp", "common/chat-auto-parser-helpers.h", "common/chat-diff-analyzer.cpp", "common/parsers/", "common/peg-parser.cpp", "common/peg-parser.h", "common/json-schema-to-grammar.cpp", "common/json-schema-to-grammar.h"],
       "headings": ["### POST `/v1/chat/completions`"],
@@ -116,6 +116,18 @@
       "headings": ["## Model management", "### Recipe feature declarations", "### User recipe format", "#### `POST /v1/images/generations`", "#### `POST /sdcpp/v1/jobs/{id}/cancel`"],
       "ids": ["route:/v1/images", "route:/sdcpp/v1/models", "route:/sdcpp/v1/jobs"],
       "phrases": ["recipe", "preset", "idempotent", "model load", "resolution", "dimension", "width", "height", "hires", "steps", "cfg", "size constraint", "multiple of", "cancel"]
+    },
+    "readings": []
+  },
+  "sd-download": {
+    "engine": "sd",
+    "adr": null,
+    "paths": ["crates/gglib-download", "crates/gglib-hf"],
+    "upstream": {
+      "paths": ["examples/common/download.cpp", "examples/common/download.h", "examples/common/download_file.cpp", "examples/common/download_http.cpp", "examples/common/dgl_model_sources.cpp", "examples/server/routes_dgl.cpp"],
+      "headings": ["### Model file downloads"],
+      "ids": ["route:/sdcpp/v1/dgl/downloads"],
+      "phrases": ["download", "autodl", "hugging face", "huggingface"]
     },
     "readings": []
   }

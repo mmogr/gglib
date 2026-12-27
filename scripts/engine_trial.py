@@ -7,6 +7,7 @@ Usage:
     ./scripts/engine_trial.py approve PR --print        # print that comment; ask and post nothing
     ./scripts/engine_trial.py revert PR                 # put back what was installed before
     ./scripts/engine_trial.py rehearse llama|sd [--models …]  # every check, the installed engine on both sides
+    ./scripts/engine_trial.py routes <server program>   # print the routes a server holds
     ./scripts/engine_trial.py --self-test
 
 A pin pull request moves the release of llama.cpp or stable-diffusion.cpp
@@ -29,7 +30,8 @@ models and database.
 5. It makes the same checks on the candidate.
 6. It lists the flags and routes the candidate added, asks each new route one
    GET on the server gglib started, and matches each addition against
-   contracts/upstream/overlaps.json.
+   contracts/upstream/overlaps.json. What the pull request's recordings of
+   the Linux engine gained (help.txt, routes.txt) is listed too.
 7. It writes the report, with the speeds or the pairs of pictures, and
    recommends.
 
@@ -88,6 +90,11 @@ llama.cpp gained flags, `approve` also prints, and does not post, an `/approve`
 line made of the decisions, for the case where the `ADR criterion moved` check
 is red on `help_diff.options`.
 
+`routes` prints the URL paths a server program and the libraries beside it hold,
+one a line and sorted, by the reading step 6 makes. It starts nothing.
+scripts/record_routes.sh keeps what it prints of the pinned engines' Linux
+builds in contracts/upstream/<engine>/routes.txt.
+
 `--self-test` drives all of this against a planted gglib, engine and GitHub in
 a scratch folder, and holds the comment to
 scripts/fixtures/engine-trial-comment.txt, the sample record_trial.sh's own
@@ -109,6 +116,7 @@ import sys
 
 # The package beside this file: a folder that is a package is imported before
 # a module of the same name.
+from engine_trial.additions import list_routes
 from engine_trial.approval import approve
 from engine_trial.common import ENGINES, Refusal
 from engine_trial.runner import revert, start
@@ -137,6 +145,8 @@ def main() -> int:
             command.add_argument("--models", default="", help="ids of the models to check: chat models for llama.cpp, image models for stable-diffusion.cpp")
         if name == "approve":
             command.add_argument("--print", action="store_true", dest="print_only", help="print the comment; ask and post nothing")
+    routes = commands.add_parser("routes", help="print the routes a server program holds; starts nothing")
+    routes.add_argument("server", help="the path of a llama-server or an sd-server")
     args = parser.parse_args()
     try:
         if args.command == "run":
@@ -145,6 +155,9 @@ def main() -> int:
             return start(None, args.engine, args.models)
         if args.command == "approve":
             return approve(args.pr, args.print_only)
+        if args.command == "routes":
+            list_routes(args.server)
+            return 0
         return revert(args.pr)
     except Refusal as refusal:
         print(f"✗ {refusal}", file=sys.stderr)

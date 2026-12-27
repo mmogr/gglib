@@ -40,7 +40,8 @@
 # - the engine was used: at least one reply for llama.cpp, at least one
 #   picture for stable-diffusion.cpp;
 # - every flag <head>'s recorded help.txt lists and <base>'s does not has a
-#   decision, and not `undecided`. engine_pin_body.sh reads the flags;
+#   decision, and not `undecided`, and so has every route of its routes.txt.
+#   engine_pin_body.sh reads the flags;
 # - the release is not already on record as tried at this commit. At another
 #   one it is recorded again: that is how a later commit is approved.
 #
@@ -68,6 +69,16 @@ PLAIN='^[ -_a-~]{1,200}$'
 # pin <checkout> <file> <constant>: the release the constant names there.
 pin() {
   sed -nE "s/.*$3: &str = \"([^\"]+)\".*/\1/p" "$1/$2" 2>/dev/null | head -1
+}
+
+listed_flags() { "$SCRIPTS/engine_pin_body.sh" flags "$1"; }
+
+# The routes a routes.txt lists. It fails on an empty list, and on a line that
+# is no route a comment could name: a refusal quotes them on the pull request.
+listed_routes() {
+  [ -s "$1" ] || return 1
+  ! grep -qvE '^/[A-Za-z0-9_.{}:/-]{0,199}$' "$1" || return 1
+  cat "$1"
 }
 
 # record <base> <head> <comment> <number>: check, write, print the subject.
@@ -172,26 +183,29 @@ record() {
     return 1
   fi
 
-  local side help undecided
-  for side in base head; do
-    help=${!side}/contracts/upstream/$engine/help.txt
-    if ! "$SCRIPTS/engine_pin_body.sh" flags "$help" >"$block.$side" 2>/dev/null; then
-      rm -f "$block" "$block".*
-      echo "the flags in the $side's contracts/upstream/$engine/help.txt could not be read" >&2
+  local kind side recording undecided
+  for kind in flags routes; do
+    recording=contracts/upstream/$engine/help.txt
+    [ "$kind" = flags ] || recording=contracts/upstream/$engine/routes.txt
+    for side in base head; do
+      if ! "listed_$kind" "${!side}/$recording" >"$block.$side" 2>/dev/null; then
+        rm -f "$block" "$block".*
+        echo "the $kind in the $side's $recording could not be read" >&2
+        return 1
+      fi
+      sort -u -o "$block.$side" "$block.$side"
+    done
+    comm -13 "$block.base" "$block.head" >"$block.new"
+    undecided=$(jq -r --rawfile new "$block.new" '
+      .decisions as $d | [$new | split("\n")[] | select(. != "") | select(($d[.] // "undecided") | startswith("undecided"))]
+      | join(", ")' "$block")
+    rm -f "$block".*
+    if [ -n "$undecided" ]; then
+      rm -f "$block"
+      echo "$release adds $kind with no decision: $undecided" >&2
       return 1
     fi
-    sort -u -o "$block.$side" "$block.$side"
   done
-  comm -13 "$block.base" "$block.head" >"$block.new"
-  undecided=$(jq -r --rawfile new "$block.new" '
-    .decisions as $d | [$new | split("\n")[] | select(. != "") | select(($d[.] // "undecided") | startswith("undecided"))]
-    | join(", ")' "$block")
-  rm -f "$block".*
-  if [ -n "$undecided" ]; then
-    rm -f "$block"
-    echo "$release adds flags with no decision: $undecided" >&2
-    return 1
-  fi
 
   local trial=$head/contracts/upstream/$engine/trial.json
   if [ -f "$trial" ] && jq -e --arg r "$release" --arg at "$at" \
@@ -215,16 +229,23 @@ record() {
 
 # ── Self-test: the sample recorded, each fault refused ──────────────────────
 
-# plant <dir> <llama pin> <sd pin> [<flag>...]: a checkout with the two pin
-# files and each engine's recorded help, which lists the flags.
+# plant <dir> <llama pin> <sd pin> [<flag or route>...]: a checkout with the
+# two pin files and each engine's recorded help and routes, which list them.
 plant() {
   mkdir -p "$1/crates/gglib-core/src/domain" "$1/crates/gglib-runtime/src/sd/install" \
     "$1/contracts/upstream/llama" "$1/contracts/upstream/sd"
   printf 'pub const PINNED_LLAMA_RELEASE: &str = "%s";\n' "$2" >"$1/crates/gglib-core/src/domain/engine_pins.rs"
   printf '//! notes\npub const PINNED_SD_RELEASE: &str = "%s";\n' "$3" >"$1/crates/gglib-runtime/src/sd/install/release.rs"
-  local engine
+  local engine name
   for engine in llama sd; do
-    printf '  %s  what it does\n' --port "${@:4}" >"$1/contracts/upstream/$engine/help.txt"
+    printf '  --port  what it does\n' >"$1/contracts/upstream/$engine/help.txt"
+    printf '/v1/models\n' >"$1/contracts/upstream/$engine/routes.txt"
+    for name in "${@:4}"; do
+      case $name in
+        /*) printf '%s\n' "$name" >>"$1/contracts/upstream/$engine/routes.txt" ;;
+        *) printf '  %s  what it does\n' "$name" >>"$1/contracts/upstream/$engine/help.txt" ;;
+      esac
+    done
   done
 }
 
@@ -244,7 +265,7 @@ selftest() {
   local dir status=0 out head sample
   dir=$(mktemp -d)
   plant "$dir/base" b12359 master-1025-8ee08e3
-  plant "$dir/head" b12359 master-1094-3bad892 --max-ram
+  plant "$dir/head" b12359 master-1094-3bad892 --max-ram /loras
   local seed='{"note":"the pin when trials began; it was not tried under them","release":"master-1025-8ee08e3","trial":null}'
   echo "$seed" >"$dir/head/contracts/upstream/sd/trial.json"
   local trial=$dir/head/contracts/upstream/sd/trial.json
@@ -288,9 +309,10 @@ selftest() {
   fi
   [ "$(jq -r .trial.head "$trial")" = "$head" ] || { echo "❌ self-test: the later commit was not recorded"; status=1; }
 
-  # 3. A llama.cpp bump, composed in the sample's form, with a new flag: it
-  #    is refused with no reply counted and with the flag undecided.
-  plant "$dir/head-llama" b12400 master-1025-8ee08e3 --quick
+  # 3. A llama.cpp bump, composed in the sample's form, with a new flag and
+  #    a new route: it is refused with no reply counted, with the flag
+  #    undecided, and with no decision for the route.
+  plant "$dir/head-llama" b12400 master-1025-8ee08e3 --quick '/v1/jobs/{id}'
   at "$(commit "$dir/head-llama")" "$SAMPLE" >"$dir/sample-llama.txt"
   sed -e 's|^/tried sd master-1094-3bad892$|/tried llama b12400|' \
       -e 's|"engine": "sd"|"engine": "llama"|' \
@@ -298,6 +320,7 @@ selftest() {
       -e 's|"binary": "[^"]*"|"binary": "version: 1.0.0-dev (build 12400, commit b1b770d90)"|' \
       -e 's|"platform": "[^"]*"|"platform": "macOS ARM64 (Metal)"|' \
       -e 's|"--max-ram": |"--quick": |' \
+      -e 's|"/loras": |"/v1/jobs/{id}": |' \
       -e 's|"pictures": 2|"pictures": 0|' "$dir/sample-llama.txt" >"$dir/llama.txt"
   sed -e 's|"replies": 2|"replies": 0|' "$dir/llama.txt" >"$dir/llama-unused.txt"
   if out=$(record "$dir/base" "$dir/head-llama" "$dir/llama-unused.txt" 2090 2>&1) \
@@ -308,6 +331,11 @@ selftest() {
   if out=$(record "$dir/base" "$dir/head-llama" "$dir/llama-undecided.txt" 2090 2>&1) \
       || ! grep -qF "b12400 adds flags with no decision: --quick" <<<"$out"; then
     echo "❌ self-test: a llama.cpp flag left undecided was not refused for it: $out"; status=1
+  fi
+  sed -e 's|"/v1/jobs/{id}": |"/v1/jobs": |' "$dir/llama.txt" >"$dir/llama-route.txt"
+  if out=$(record "$dir/base" "$dir/head-llama" "$dir/llama-route.txt" 2090 2>&1) \
+      || ! grep -qF "b12400 adds routes with no decision: /v1/jobs/{id}" <<<"$out"; then
+    echo "❌ self-test: a llama.cpp route with no decision was not refused for it: $out"; status=1
   fi
   if ! out=$(record "$dir/base" "$dir/head-llama" "$dir/llama.txt" 2090 2>&1) \
       || [ "$out" != "chore(contracts): llama.cpp b12400 was tried" ]; then
@@ -341,6 +369,8 @@ selftest() {
     's|"--max-ram": "[^"]*",||@adds flags with no decision: --max-ram' \
     's|"--max-ram": "[^"]*"|"--max-ram": "undecided"|@adds flags with no decision: --max-ram' \
     's|"--max-ram": "[^"]*"|"--max-ram": "undecided: later"|@adds flags with no decision: --max-ram' \
+    's|"/loras": "[^"]*"|"/x": "nothing to do"|@adds routes with no decision: /loras' \
+    's|"/loras": "[^"]*"|"/loras": "undecided"|@adds routes with no decision: /loras' \
     's|"machine": "[^"]*"|"machine": "m\\n"|@holds a newline' \
     's|"head": "\([^"]*\)"|"head": "\1\\n"|@holds a newline' \
     's|"installed_at": "\([^"]*\)"|"installed_at": "\1\\n"|@holds a newline' \
@@ -366,7 +396,23 @@ selftest() {
       || { echo "❌ self-test: a refused comment ('$program') changed trial.json"; status=1; echo "$seed" >"$trial"; }
   done
 
-  # 5. A number that is none, and a comment with nothing in it.
+  # 5. A list of routes that is not there, is empty or holds a line that is
+  #    no route, on either side.
+  local side list
+  for side in base head; do
+    list=$dir/$side/contracts/upstream/sd/routes.txt
+    cp "$list" "$dir/routes.txt"
+    for fault in none empty '/a @mmogr' 'v1/models'; do
+      case $fault in none) rm "$list" ;; empty) : >"$list" ;; *) printf '/loras\n%s\n' "$fault" >"$list" ;; esac
+      if out=$(record "$dir/base" "$dir/head" "$sample" 2073 2>&1) \
+          || ! grep -qF "the routes in the $side's contracts/upstream/sd/routes.txt could not be read" <<<"$out"; then
+        echo "❌ self-test: the $side's list of routes ($fault) was not refused for it: $out"; status=1
+      fi
+      cp "$dir/routes.txt" "$list"
+    done
+  done
+
+  # 6. A number that is none, and a comment with nothing in it.
   if out=$(record "$dir/base" "$dir/head" "$dir/good.txt" '2073; rm' 2>&1); then
     echo "❌ self-test: a pull request number that is not one was accepted"; status=1
   fi

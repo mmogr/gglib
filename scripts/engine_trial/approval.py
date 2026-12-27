@@ -27,7 +27,7 @@ from .common import (
     this_machine,
     used_since,
 )
-from .pull import changed_since, pull_request, recorded_flags
+from .pull import changed_since, pull_request, recorded
 from .runner import settings_now
 from .state import DONE, Trial
 
@@ -149,10 +149,11 @@ def approve(number: int, print_only: bool, question: Ask = ask) -> int:
     if used[ENGINES[engine]["used"]] < 1:
         raise Refusal(f"gglib keeps no {ENGINES[engine]['used']} saved during the run; was its chat deleted? Run the trial again")
 
-    # The recording may have gained a flag since the run: it is decided too.
+    # The recordings may have gained a flag or a route since the run: it is decided too.
     known = {addition["name"] for addition in state["additions"]}
-    late = recorded_flags(pr)[0] - known
-    found = state["additions"] + additions.listed(engine, state["candidate"], late, set(), {})
+    came = recorded(pr)
+    late = additions.listed(engine, state["candidate"], came["flags"] - known, came["routes"] - known, {})
+    found = state["additions"] + late
 
     if not print_only:
         for text in report.recommendation(state):

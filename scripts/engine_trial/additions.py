@@ -18,10 +18,12 @@ from .pull import flags_in
 
 # A whole C string that reads as a URL path: a lower-case first segment of
 # three characters or more, or a version such as `v1`, and no folder every
-# system has at its root.
-SEGMENT = rb"(?:[a-z][a-z0-9_.-]*|\{[a-z_]+\}|:[a-z_]+)"
+# system has at its root. sd-server writes a parameter as a group of a regular
+# expression, `([A-Za-z0-9_\-]+)`, which is kept as `{id}`.
+GROUP = rb"\([^()/\x00]{1,40}\)"
+SEGMENT = rb"(?:[a-z][a-z0-9_.-]*|\{[a-z_]+\}|:[a-z_]+|" + GROUP + rb")"
 ROUTE = re.compile(
-    rb"(?<=\x00)/(?!(?:bin|dev|etc|home|lib|mnt|opt|proc|root|run|sbin|sys|tmp|usr|var)[/\x00])"
+    rb"(?<=\x00)/(?!(?:bin|dev|etc|home|lib|lib64|mnt|opt|proc|root|run|sbin|sys|tmp|usr|var)[/\x00])"
     rb"(?:[a-z][a-z0-9_.-]{2,}|v[0-9])(?:/" + SEGMENT + rb")*/?(?=\x00)"
 )
 
@@ -43,8 +45,19 @@ def routes_in(binary: str) -> set[str]:
     found: set[str] = set()
     for path in paths:
         with open(path, "rb") as handle:
-            found |= {route.decode("ascii") for route in ROUTE.findall(handle.read())}
+            found |= {re.sub(GROUP, b"{id}", route).decode("ascii") for route in ROUTE.findall(handle.read())}
     return found
+
+
+def list_routes(binary: str) -> None:
+    """Print the routes of a server, one a line and sorted: what contracts/upstream/<engine>/routes.txt holds."""
+    try:
+        found = routes_in(binary)
+    except OSError as err:
+        raise Refusal(f"{binary} could not be read: {err.strerror}") from err
+    if not found:
+        raise Refusal(f"{binary} holds no route, so it is not a server gglib starts, or this cannot read it")
+    print("\n".join(sorted(found)))
 
 
 def help_flags(binary: str) -> set[str]:

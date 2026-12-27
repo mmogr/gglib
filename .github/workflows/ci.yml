@@ -858,6 +858,43 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           exit 1
 
+      # The routes each pinned server holds, read out of the programs into
+      # contracts/upstream/<engine>/routes.txt (record_routes.sh says how).
+      # Linux only, where the committed lists are recorded. Unlike the
+      # recording above it blocks: the same program gives the same list, no
+      # server or model is run for it, and scripts/check_sd_routes.py,
+      # scripts/record_trial.sh and a bump's body take the committed list as
+      # what the engine holds. The artifact below is uploaded either way.
+      - name: Check contracts/upstream lists every route the pinned engines hold
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          ENGINES: ${{ steps.engines.outputs.engines }}
+        run: |
+          lists=(contracts/upstream/llama/routes.txt contracts/upstream/sd/routes.txt)
+          if ! scripts/record_routes.sh "$ENGINES"; then
+            echo "::error title=the routes could not be read::Read this step's log: scripts/record_routes.sh could not list what a pinned server holds."
+            exit 1
+          fi
+          changed=$(git status --porcelain -- "${lists[@]}")
+          if [[ -z $changed ]]; then
+            echo "Both routes.txt files list what the pinned engines hold." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          names=$(awk '{print $2}' <<<"$changed" | paste -sd, - | sed 's/,/, /g')
+          echo "::error title=the recorded routes are stale::$names is missing or differs from what the pinned engines hold. Download artifact \`upstream-recordings\` from this run and commit its llama/routes.txt and sd/routes.txt under contracts/upstream/."
+          git add --intent-to-add -- "${lists[@]}"
+          {
+            echo "### The routes the pinned engines hold are not the ones recorded"
+            echo
+            echo "Commit \`llama/routes.txt\` and \`sd/routes.txt\` from this run's artifact \`upstream-recordings\` under \`contracts/upstream/\`."
+            echo
+            echo '```diff'
+            git diff -- "${lists[@]}" | head -c 60000
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+
       # The in-process engine, a phone's: gglib-engine-llama over llama.cpp's
       # own llama.xcframework at the pin, asked the same questions on the same
       # models, into contracts/upstream/llama-inproc (engine_contract_inproc.rs

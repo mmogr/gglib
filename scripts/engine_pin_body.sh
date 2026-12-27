@@ -19,9 +19,11 @@
 # new observed.json that an ADR's criterion names and that differs from its
 # entry in approvals.json, with the criterion as observed.json quotes it,
 # checked against the ADR file, after one line for each tool question the
-# engine refused, as check_adr_readings.sh knows one. Then one line of what else the recording saw,
-# the tier-3 probes (contracts/upstream/llama/tier3/), what upstream did near
-# each gglib feature contracts/upstream/overlaps.json names
+# engine refused, as check_adr_readings.sh knows one. Then one line of what
+# else the recording saw, with every flag of `--help` (help.txt) and every
+# route of the server (routes.txt) that came or went by name, the tier-3
+# probes (contracts/upstream/llama/tier3/), what upstream did near each gglib
+# feature contracts/upstream/overlaps.json names
 # (engine_pin_overlaps.sh), and the upstream commits in the range that touch a
 # file an ADR in docs/adr/ cites, read with `gh api`. Every body has the
 # trial's box: the engine tried on the owner's machine, which the Engine trial
@@ -33,7 +35,7 @@
 # per line: the one reading of a help text's flags, which scripts/engine_trial.py
 # and scripts/record_trial.sh ask for too.
 # `self-test`, which `make enforce` runs, holds the readings' part of the body
-# to planted trees.
+# and the flags and routes in its recorded line to planted trees.
 #
 # Backticks in the printf formats below are Markdown, not command substitution.
 # shellcheck disable=SC2016
@@ -70,12 +72,12 @@ case $ENGINE in
   *) echo "engine must be llama or sd, not $ENGINE" >&2; exit 2 ;;
 esac
 
-# `name` for each value, with up to five names after a count.
+# `name` for each value, the first $2 of them, or all without it.
 names() {
-  local count
+  local count most=${2:-}
   count=$(grep -c . <<<"$1" || true)
-  head -5 <<<"$1" | sed "s/.*/$TICK&$TICK/" | paste -sd, - | sed 's/,/, /g' \
-    | { read -r list; [ "$count" -gt 5 ] && list="$list, …"; echo "$list"; }
+  head -n "${most:-$count}" <<<"$1" | sed "s/.*/$TICK&$TICK/" | paste -sd, - | sed 's/,/, /g' \
+    | { read -r list; [ "$count" -gt "${most:-$count}" ] && list="$list, …"; echo "$list"; }
 }
 
 # "1 thing", "2 things".
@@ -83,16 +85,17 @@ plural() {
   if [ "$1" = 1 ]; then echo "1 $2"; else echo "$1 ${2}s"; fi
 }
 
-# "+2 (`a`, `b`) −0", or "unchanged", from the lines of two files.
+# "+2 (`a`, `b`) −0", or "unchanged", from the lines of two files, with the
+# first $3 names of each, or all without it.
 delta() {
   local added removed out=""
   added=$(comm -13 <(sort -u "$1") <(sort -u "$2"))
   removed=$(comm -23 <(sort -u "$1") <(sort -u "$2"))
   [ -z "$added$removed" ] && { echo unchanged; return; }
   out="+$(grep -c . <<<"$added" || true)"
-  [ -n "$added" ] && out="$out ($(names "$added"))"
+  [ -n "$added" ] && out="$out ($(names "$added" "${3-}"))"
   out="$out −$(grep -c . <<<"$removed" || true)"
-  [ -n "$removed" ] && out="$out ($(names "$removed"))"
+  [ -n "$removed" ] && out="$out ($(names "$removed" "${3-}"))"
   echo "$out"
 }
 
@@ -198,11 +201,24 @@ readings_section() {
 
 # --- what else the recording saw -------------------------------------------
 
+# The routes that came and went, from the recorded lists: every one by name.
+routes_delta() {
+  local before=$BEFORE/$ENGINE/routes.txt after=$AFTER/$ENGINE/routes.txt
+  if [ ! -s "$after" ]; then
+    echo 'not recorded'
+  elif [ ! -s "$before" ]; then
+    echo "not compared, since the last recording has no list of them ($(grep -c . "$after") now)"
+  else
+    delta "$before" "$after"
+  fi
+}
+
 recorded_line() {
   local side
   if [ "$ENGINE" = sd ]; then
     options "$BEFORE/sd/help.txt" "$TMP/sd.before"; options "$AFTER/sd/help.txt" "$TMP/sd.after"
-    printf 'Recorded on %s: sd-server `--help` options %s.\n\n' "$CANDIDATE" "$(delta "$TMP/sd.before" "$TMP/sd.after")"
+    printf 'Recorded on %s: sd-server `--help` options %s; routes %s.\n\n' \
+      "$CANDIDATE" "$(delta "$TMP/sd.before" "$TMP/sd.after")" "$(routes_delta)"
     return
   fi
   for side in before after; do
@@ -217,12 +233,12 @@ recorded_line() {
   local shape others
   shape=$(comm -3 <(sort "$TMP/shape.before") <(sort "$TMP/shape.after") | grep -c . || true)
   others=$(comm -3 <(sort "$TMP/plain.before") <(sort "$TMP/plain.after") | sed 's/^\t//' | cut -f1 | sort -u)
-  printf 'Recorded on %s: `--help` options %s; `/props` keys %s; `/slots` keys %s; %s' \
-    "$CANDIDATE" "$(delta "$TMP/help.before" "$TMP/help.after")" \
-    "$(delta "$TMP/props.before" "$TMP/props.after")" "$(delta "$TMP/slots.before" "$TMP/slots.after")" \
+  printf 'Recorded on %s: `--help` options %s; routes %s; `/props` keys %s; `/slots` keys %s; %s' \
+    "$CANDIDATE" "$(delta "$TMP/help.before" "$TMP/help.after")" "$(routes_delta)" \
+    "$(delta "$TMP/props.before" "$TMP/props.after" 5)" "$(delta "$TMP/slots.before" "$TMP/slots.after" 5)" \
     "$(plural "$shape" "shape.txt line") changed"
   if [ -n "$others" ]; then
-    printf '; %s no ADR names changed (%s)' "$(plural "$(grep -c . <<<"$others")" reading)" "$(names "$others")"
+    printf '; %s no ADR names changed (%s)' "$(plural "$(grep -c . <<<"$others")" reading)" "$(names "$others" 5)"
   fi
   printf '.\n\n'
 }
@@ -367,11 +383,12 @@ commits_section() {
 
 # --- self-test -------------------------------------------------------------
 
-# reads <name>: readings_section prints what stdin holds, byte for byte.
+# reads <name> [<section>]: the section, or readings_section, prints what
+# stdin holds, byte for byte.
 reads() {
   local want got
   want=$(cat)
-  got=$(readings_section)
+  got=$("${2:-readings_section}")
   [ "$got" = "$want" ] && return 0
   echo "❌ engine_pin_body.sh self-test: $1:"
   diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") | sed 's/^/     /'
@@ -443,6 +460,44 @@ BODY
   reads 'gone before' <<'BODY' || status=1
 **1 ADR criterion moved. This PR is red until it is approved.**
 - `unknown`: 1 → gone, remove its entry. ADR ? (its quote is no longer in docs/adr/?-…). Approve with a `/approve <reading> <note>` comment on this PR.
+BODY
+
+  # Every flag and route is named, past five, for either engine; other keys are cut at five.
+  local side engine
+  echo '{}' | tee "$BEFORE/llama/observed.json" > "$now"
+  CANDIDATE=b2
+  for side in "$BEFORE" "$AFTER"; do
+    for engine in llama sd; do
+      mkdir -p "$side/$engine"
+      printf '  --port N  a port\n' > "$side/$engine/help.txt"
+      printf '/v1/models\n' > "$side/$engine/routes.txt"
+    done
+    printf '/props\tkept\tnumber\n' > "$side/llama/shape.txt"
+  done
+  for engine in llama sd; do
+    printf '  --old  gone\n' >> "$BEFORE/$engine/help.txt"
+    printf '/old\n' >> "$BEFORE/$engine/routes.txt"
+    printf '  --%s  new\n' a b c d e f >> "$AFTER/$engine/help.txt"
+    printf '/%s\n' a b c d e 'jobs/{id}' >> "$AFTER/$engine/routes.txt"
+  done
+  printf '/props\t%s\tnumber\n' a b c d e f >> "$AFTER/llama/shape.txt"
+  ENGINE=sd
+  reads 'an sd-server that gained six flags and six routes' recorded_line <<'BODY' || status=1
+Recorded on b2: sd-server `--help` options +6 (`--a`, `--b`, `--c`, `--d`, `--e`, `--f`) −1 (`--old`); routes +6 (`/a`, `/b`, `/c`, `/d`, `/e`, `/jobs/{id}`) −1 (`/old`).
+BODY
+  ENGINE=llama
+  reads 'a llama-server that gained six flags and six routes' recorded_line <<'BODY' || status=1
+Recorded on b2: `--help` options +6 (`--a`, `--b`, `--c`, `--d`, `--e`, `--f`) −1 (`--old`); routes +6 (`/a`, `/b`, `/c`, `/d`, `/e`, `/jobs/{id}`) −1 (`/old`); `/props` keys +6 (`a`, `b`, `c`, `d`, `e`, …) −0; `/slots` keys unchanged; 6 shape.txt lines changed.
+BODY
+  ENGINE=sd
+  cp "$BEFORE/sd/help.txt" "$AFTER/sd/help.txt"
+  rm "$BEFORE/sd/routes.txt"
+  reads 'a first list of routes' recorded_line <<'BODY' || status=1
+Recorded on b2: sd-server `--help` options unchanged; routes not compared, since the last recording has no list of them (7 now).
+BODY
+  rm "$AFTER/sd/routes.txt"
+  reads 'no list of routes' recorded_line <<'BODY' || status=1
+Recorded on b2: sd-server `--help` options unchanged; routes not recorded.
 BODY
   return "$status"
 }

@@ -31,9 +31,11 @@
 #      names it;
 #   3. a README (llama) or api.md (sd) heading whose section grew, to the row
 #      one of whose headings it starts with;
-#   4. a route llama-server registers that came or went, to the row whose
-#      `route:` identifier it starts with; one that went that gglib asks is
-#      said in bold outside the fold;
+#   4. a route that came or went, to the row whose `route:` identifier it
+#      starts with; one that went that gglib asks is said in bold outside the
+#      fold. llama-server's are the ones its source registers, each with its
+#      method; sd-server's are the recordings' (sd/routes.txt), and what
+#      gglib asks of it is check_sd_routes.py's reading;
 #   5. a commit in the range that touches a file a row names and whose subject
 #      uses one of the row's words, under that row; a commit that touches a
 #      row's file but says none of its words waits in the fold at the end;
@@ -69,7 +71,7 @@ case $ENGINE in
   llama) REPO=ggml-org/llama.cpp PRODUCT=llama.cpp SERVER=tools/server
          README=tools/server/README.md ARGS=common/arg.cpp ROUTES=tools/server/server.cpp ;;
   sd)    REPO=leejet/stable-diffusion.cpp PRODUCT=stable-diffusion.cpp SERVER=examples/server
-         README=examples/server/api.md ARGS='' ROUTES='' ;;
+         README=examples/server/api.md ARGS='' ;;
   *) echo "engine must be llama or sd, not $ENGINE" >&2; exit 2 ;;
 esac
 
@@ -239,7 +241,15 @@ fetch "$README" "$CANDIDATE" "$TMP/readme.after" || unread "$README at $CANDIDAT
 if [ -n "$ARGS" ]; then
   fetch "$ARGS" "$CANDIDATE" "$TMP/args.after" || unread "$ARGS at $CANDIDATE"
 fi
-if [ -n "$ROUTES" ]; then
+if [ "$ENGINE" = sd ]; then
+  for side in before after; do
+    from=$BEFORE
+    [ "$side" = after ] && from=$AFTER
+    if ! grep '^/' "$from/sd/routes.txt" > "$TMP/routes.$side" 2>/dev/null; then
+      UNREAD+=("sd-server's routes: the recording $side the bump has no sd/routes.txt")
+    fi
+  done
+else
   fetch "$ROUTES" "$CURRENT" "$TMP/routes.before" || unread "$ROUTES at $CURRENT"
   fetch "$ROUTES" "$CANDIDATE" "$TMP/routes.after" || unread "$ROUTES at $CANDIDATE"
 fi
@@ -317,33 +327,43 @@ headings_section() {
 }
 
 # 4. Routes that came or went, by the row whose `route:` identifier they
-# start with; a gone route gglib asks is said outside the fold.
+# start with; a gone route gglib asks is said outside the fold. A line of a
+# list is a route, after its method where the list has one.
 routes_section() {
   [ -s "$TMP/routes.before" ] && [ -s "$TMP/routes.after" ] || return 0
   local side
   for side in before after; do
+    if [ "$ENGINE" = sd ]; then
+      sort -u "$TMP/routes.$side" > "$TMP/routes.$side.list"
+      continue
+    fi
     { grep -oE 'ctx_http\.(get|post|ws|del|put) *\("[^"]+"' "$TMP/routes.$side" || true; } \
       | sed -E 's/ctx_http\.([a-z]+) *\("([^"]+)"/\1 \2/' | sort -u > "$TMP/routes.$side.list"
   done
-  # The routes gglib asks: the recorder's endpoints, and the chat route the
-  # recorder names as its own constant.
+  # The routes gglib asks llama-server: the recorder's endpoints, and the chat
+  # route the recorder names as its own constant.
   local asked
-  asked=$( { cut -f1 "$AFTER/llama/shape.txt" 2>/dev/null | grep '^/' | sed 's/ .*//'
+  if [ "$ENGINE" = sd ]; then
+    asked=$("$ROOT_DIR/scripts/check_sd_routes.py" --asked) || UNREAD+=("the routes gglib asks sd-server")
+  else asked=$( { cut -f1 "$AFTER/llama/shape.txt" 2>/dev/null | grep '^/' | sed 's/ .*//'
              sed -nE 's/.*const CHAT: &str = "([^"]+)".*/\1/p' "$ROOT_DIR/crates/gglib-runtime/src/engine_contract_readings.rs"; } | sort -u || true)
-  local verb route hit
-  while read -r verb route; do
+  fi
+  local line route hit
+  while IFS= read -r line; do
+    route=${line##* }
     [ -n "$route" ] || continue
     hit=$(id_row "route:$route" || true)
-    if [ -n "$hit" ]; then near "$hit" "new route $(code "$verb $route")"; else UNMATCHED+=("new route $(code "$verb $route")"); fi
+    if [ -n "$hit" ]; then near "$hit" "new route $(code "$line")"; else UNMATCHED+=("new route $(code "$line")"); fi
   done < <(comm -13 "$TMP/routes.before.list" "$TMP/routes.after.list")
-  while read -r verb route; do
+  while IFS= read -r line; do
+    route=${line##* }
     [ -n "$route" ] || continue
     if grep -qxF "$route" <<<"$asked"; then
-      LOUD+=("**route $(code "$verb $route") is gone at $CANDIDATE, and gglib asks it.**")
+      LOUD+=("**route $(code "$line") is gone at $CANDIDATE, and gglib asks it.**")
       continue
     fi
     hit=$(id_row "route:$route" || true)
-    if [ -n "$hit" ]; then near "$hit" "route $(code "$verb $route") is gone"; else UNMATCHED+=("route $(code "$verb $route") is gone"); fi
+    if [ -n "$hit" ]; then near "$hit" "route $(code "$line") is gone"; else UNMATCHED+=("route $(code "$line") is gone"); fi
   done < <(comm -23 "$TMP/routes.before.list" "$TMP/routes.after.list")
 }
 
