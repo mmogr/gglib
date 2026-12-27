@@ -26,13 +26,16 @@ pub const PINNED_SD_RELEASE: &str = "master-1288-addada6";
 /// system can have and run them.
 ///
 /// It moves with the pin, in the same commit. Upstream builds each release on
-/// one Ubuntu image, and a build needs at least that image's glibc:
-/// `master-1025-8ee08e3` was built on Ubuntu 24.04 and asks for 2.38, and
-/// from `master-1044-f8ea2e1` they are built on Ubuntu 26.04 and ask for
-/// 2.43. CI reads the installed build and holds this to it
+/// one Ubuntu image, and a build asks for the newest glibc version among the
+/// symbols it links there, which is that image's glibc or older: Ubuntu 24.04
+/// has 2.39, and a build made on it asks for 2.38. `master-1025-8ee08e3` was
+/// built on Ubuntu 24.04 and asks for 2.38, from `master-1044-f8ea2e1` they
+/// were built on Ubuntu 26.04 and asked for 2.43, and from
+/// `master-1217-e3a0da8` they are built on Ubuntu 24.04 again and ask for
+/// 2.38. CI reads the installed build and holds this to it
 /// (`the_floor_is_the_glibc_the_pinned_linux_build_asks_for`), so a pin
 /// whose builds ask for another version cannot merge without it.
-pub(crate) const PINNED_SD_LINUX_GLIBC: Glibc = Glibc(2, 43);
+pub(crate) const PINNED_SD_LINUX_GLIBC: Glibc = Glibc(2, 38);
 
 /// Environment override for [`PINNED_SD_RELEASE`]: a release tag, or
 /// `latest` for upstream's newest. Unset or blank installs the pin.
