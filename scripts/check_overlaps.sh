@@ -138,7 +138,9 @@ selftest() {
   # Built into gglib: lib, orphan, deep/nested, listed. For tests: the rest.
   local b=$dir/crates/b/src
   printf 'mod orphan;\nmod listed;\n#[cfg(test)]\n#[path = "loaded.rs"]\nmod by_path;\n#[cfg(all(test, unix))]\nmod fixtures;\n' > "$b/lib.rs"
-  touch "$b/orphan.rs" "$b/listed.rs" "$b/deep/nested.rs" "$b/orphan_tests.rs" "$b/loaded.rs" "$b/helper.rs"
+  touch "$b/orphan.rs" "$b/listed.rs" "$b/deep/nested.rs" "$b/orphan_tests.rs" "$b/loaded.rs"
+  mkdir "$b/fixtures"
+  touch "$b/fixtures/helper.rs"
   printf 'mod helper;\n' > "$b/fixtures.rs"
   jq -n '
     def up: {paths: [], headings: [], ids: [], phrases: []};

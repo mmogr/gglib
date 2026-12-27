@@ -451,6 +451,8 @@ enforce: ## Run the architecture enforcement checks
 	@# whose code rewrites a request for an engine, or its reply, is under no row
 	@# and not in rewriting.json with why no engine could do it.
 	@./scripts/check_overlaps.sh
+	@# Which Rust files are built into gglib, for that check and check_sd_routes.py.
+	@./scripts/shipped_rust.py --self-test
 	@# contracts/upstream/<engine>/routes.txt is recorded from the engines in CI,
 	@# so what reads and refuses it is held here on planted servers.
 	@./scripts/record_routes.sh --self-test

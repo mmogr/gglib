@@ -13,7 +13,7 @@ llama-server's routes are asked from several crates and are not held yet
 (#2441).
 
 A URL is read from a string that starts with a server's address
-(`http://127.0.0.1:{port}/…`, `{base_url}/…`) or with the path itself, outside
+(`http://127.0.0.1:{port}/…`, or any one placeholder: `{base_url}/…`, `{}/…`) or with the path itself, outside
 comments. One put together in another way is not seen. No route found at all
 fails, so a client that moved does not pass unread.
 
@@ -38,14 +38,14 @@ from shipped_rust import shipped
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CLIENT = "crates/gglib-runtime/src/sd/server"
 LIST = "contracts/upstream/sd/routes.txt"
-URL = re.compile(r'"(?:https?://[^"/]+|\{[a-z_]+\})?(/[a-z][^"?\s]*)["?]')
+URL = re.compile(r'"(?:https?://[^"/]+|\{[^{}]*\})?(/[a-z][^"?\s]*)["?]')
 PARAMETER = re.compile(r"\{[^{}/]*\}")
 
 
 def asked(root: str) -> dict[str, str]:
     """Each route the client asks, by the file that asks it first."""
     found: dict[str, str] = {}
-    for path in shipped(root, CLIENT):
+    for path in shipped(root, [CLIENT]):
         with open(os.path.join(root, path), encoding="utf-8") as handle:
             code = [line for line in handle if not line.lstrip().startswith("//")]
         for route in URL.findall("".join(code)):
@@ -110,6 +110,10 @@ def self_test() -> list[str]:
             'const HEALTH: &str = "/v1/models";\n',
         )
         expect("the routes asked", sorted(asked(root)), ["/v1/caps", "/v1/draw", "/v1/jobs/{id}/cancel", "/v1/models"])
+        for form in ("{}", "{0}", "{base2}", "{self.base}", "http://{}:{}", "https://[::1]:{port}"):
+            plant(f"{CLIENT}/forms.rs", f'client.get(format!("{form}/v1/nope", base))\n')
+            expect(f"a URL that starts with {form}", "/v1/nope" in asked(root), True)
+        plant(f"{CLIENT}/forms.rs", "")
         expect("no list", [LIST in line and "upstream-recordings" in line for line in problems(root)], [True])
         plant(LIST, "")
         expect("an empty list", len(problems(root)), 1)
