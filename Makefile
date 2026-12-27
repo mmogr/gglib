@@ -447,9 +447,20 @@ enforce: ## Run the architecture enforcement checks
 	@./scripts/check_diagram_names.py --check
 	@# contracts/upstream/overlaps.json names each gglib feature an engine could
 	@# come to do itself, and what of upstream to watch for it. This fails when a
-	@# row names a path or an ADR the tree no longer has, or a Tier A
-	@# compensation stage has no row.
+	@# row names a path or an ADR the tree no longer has, or a file in a folder
+	@# whose code rewrites a request for an engine, or its reply, is under no row
+	@# and not in rewriting.json with why no engine could do it.
 	@./scripts/check_overlaps.sh
+	@# Which Rust files are built into gglib, for that check and check_sd_routes.py.
+	@./scripts/shipped_rust.py --self-test
+	@# What an engine pin pull request's body says upstream did near each row,
+	@# on a planted upstream: no request leaves the machine.
+	@./scripts/engine_pin_overlaps.sh self-test
+	@# contracts/upstream/<engine>/routes.txt is recorded from the engines in CI,
+	@# so what reads and refuses it is held here on planted servers.
+	@./scripts/record_routes.sh --self-test
+	@# Every route gglib asks sd-server is one the pinned sd-server holds.
+	@./scripts/check_sd_routes.py
 	@# What an engine pin pull request's body says of the readings that moved
 	@# and the questions the engine refused, on planted trees.
 	@./scripts/engine_pin_body.sh self-test
@@ -477,6 +488,8 @@ record-upstream: ## Record contracts/upstream again from the pinned engines
 		exit 1; \
 	}
 	$(CARGO) test -p gglib-runtime --lib engine_contract -- --ignored
+	@if [ "$$(uname -s)" = Linux ]; then ./scripts/record_routes.sh "$$GGLIB_ENGINES_DIR"; \
+	else echo "routes.txt is not recorded here: it is read from the engines' Linux builds"; fi
 
 # Try the engine a pin pull request proposes, on this machine: scripts/
 # engine_trial.py says how. `engine-trial` checks the engine the `gglib` on

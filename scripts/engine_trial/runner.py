@@ -12,7 +12,7 @@ import time
 from . import additions, llama, models, report, sd
 from .checks import NEW, OLD
 from .common import ENGINES, LIMITS, Refusal, gglib, installed, names_release, read_settings, run, said
-from .pull import other_files, pull_request, recorded_flags, red_checks
+from .pull import other_files, pull_request, recorded, red_checks
 from .state import BLOCKED, DONE, PUT_BACK, RUNNING, Trial, is_live, refuse_unfinished
 
 # What a run writes beside three copies of the engine: pictures, logs, a cut model file.
@@ -137,7 +137,7 @@ def start(number: int | None, engine: str | None, asked: str) -> int:
     candidate = pr["candidate"] if pr else str(json.loads(record).get("version", "unknown"))
     used = PARTS[engine].look(program, settings, asked)
     loaded = models.loaded(program, settings["database_path"], PARTS[engine].Checks.images)
-    recorded = recorded_flags(pr) if pr else (set(), set())
+    came = recorded(pr) if pr else {}
     need = 3 * folder_size(os.path.join(settings["resource_root"], spec["folder"])) + ROOM
     free = shutil.disk_usage(settings["resource_root"]).free
     if free < need:
@@ -176,7 +176,7 @@ def start(number: int | None, engine: str | None, asked: str) -> int:
     with stopping():
         try:
             trial.save()
-            carry_out(trial, program, recorded)
+            carry_out(trial, program, came)
             return finish(trial, program)
         except BaseException as error:
             try:
@@ -224,7 +224,7 @@ def confirm(trial: Trial, side: str) -> str:
     return line
 
 
-def carry_out(trial: Trial, program: str, recorded: tuple[set[str], set[str]]) -> None:
+def carry_out(trial: Trial, program: str, came: dict[str, set[str]]) -> None:
     state, spec = trial.state, ENGINES[trial.engine]
     trial.say("Saving a copy of the installed engine")
     trial.save_engine()
@@ -255,14 +255,15 @@ def carry_out(trial: Trial, program: str, recorded: tuple[set[str], set[str]]) -
     state["finished"] = time.time()
 
     trial.say("Reading what the candidate added")
-    found = additions.between(trial.saved_server, trial.server)
+    # The recordings are of the Linux engine, and the binaries here are this machine's.
+    found = {kind: names | came.get(kind, set()) for kind, names in additions.between(trial.saved_server, trial.server).items()}
     process = checks.engine_process()
     port = process["port"] if process else None
     answers = {route: additions.ask_route(port, route) for route in sorted(found["routes"])} if port else {}
     state["additions"] = additions.listed(
-        trial.engine, state["candidate"], found["flags"] | recorded[0], found["routes"], answers
+        trial.engine, state["candidate"], found["flags"], found["routes"], answers
     )
-    state["gone"] = sorted(found["flags_gone"] | recorded[1]) + sorted(found["routes_gone"])
+    state["gone"] = sorted(found["flags_gone"]) + sorted(found["routes_gone"])
 
     PARTS[trial.engine].compare(trial, program)
     report.write(trial)

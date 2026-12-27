@@ -110,8 +110,18 @@ def flags_in(help_text: str) -> set[str]:
         return set(said([script("engine_pin_body.sh"), "flags", path]).split())
 
 
-def recorded_flags(pr: dict) -> tuple[set[str], set[str]]:
-    """The flags the pull request's recording of `--help` gained and lost."""
-    path = f"contracts/upstream/{pr['engine']}/help.txt"
-    base, head = (flags_in(file_at(pr["repo"], path, pr[side])) for side in ("base", "head"))
-    return head - base, base - head
+def recorded(pr: dict) -> dict[str, set[str]]:
+    """What the pull request's recordings of the engine gained and lost, as `additions.between` says it of two binaries."""
+    found: dict[str, set[str]] = {}
+    for kind, name, read in (("flags", "help.txt", flags_in), ("routes", "routes.txt", lambda text: set(text.split()))):
+        path = f"contracts/upstream/{pr['engine']}/{name}"
+        listed: dict[str, set[str]] = {}
+        for side in ("base", "head"):
+            try:
+                listed[side] = read(file_at(pr["repo"], path, pr[side]))
+            except Refusal as err:
+                raise Refusal(f"{path} could not be read at the pull request's {side}: {err}") from err
+            if not listed[side]:
+                raise Refusal(f"{path} lists nothing at the pull request's {side}")
+        found[kind], found[f"{kind}_gone"] = listed["head"] - listed["base"], listed["base"] - listed["head"]
+    return found

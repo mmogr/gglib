@@ -1,0 +1,172 @@
+{
+  "folders": [
+    "crates/gglib-core/src/request_pipeline",
+    "crates/gglib-core/src/normalize",
+    "crates/gglib-proxy/src",
+    "crates/gglib-runtime/src/ports_impl/llm_completion",
+    "crates/gglib-runtime/src/sd/server",
+    "crates/gglib-agent/src/context_pruning"
+  ],
+  "not_an_engines": [
+    {
+      "why": "It runs the request's stages in their order and holds none of them.",
+      "paths": [
+        "crates/gglib-core/src/request_pipeline/apply.rs",
+        "crates/gglib-core/src/request_pipeline/mod.rs"
+      ]
+    },
+    {
+      "why": "It works out what a request means from the profiles, settings and model entries gglib stores, which no engine reads.",
+      "paths": [
+        "crates/gglib-core/src/request_pipeline/explain.rs",
+        "crates/gglib-core/src/request_pipeline/model_context.rs",
+        "crates/gglib-core/src/request_pipeline/profile_route.rs",
+        "crates/gglib-core/src/request_pipeline/resolve.rs",
+        "crates/gglib-core/src/request_pipeline/sampling.rs"
+      ]
+    },
+    {
+      "why": "It decides which `{model}:{profile}` names gglib's own model list offers, from the profiles gglib stores.",
+      "paths": [
+        "crates/gglib-proxy/src/profiles.rs"
+      ]
+    },
+    {
+      "why": "It writes one log line of the settings that were resolved, and changes no request.",
+      "paths": [
+        "crates/gglib-core/src/request_pipeline/sampling_log.rs"
+      ]
+    },
+    {
+      "why": "It walks the two shapes of a message's content for the stages that call it, and decides nothing itself.",
+      "paths": [
+        "crates/gglib-core/src/request_pipeline/content.rs"
+      ]
+    },
+    {
+      "why": "It refuses a request before a model is loaded for it, when there is no engine yet to refuse it.",
+      "paths": [
+        "crates/gglib-core/src/request_pipeline/chat_runtime.rs",
+        "crates/gglib-proxy/src/body_limit.rs",
+        "crates/gglib-proxy/src/image_refusal.rs"
+      ]
+    },
+    {
+      "why": "It puts into a request what only gglib holds: pictures stored under its own ids, and what its own drawing tool drew.",
+      "paths": [
+        "crates/gglib-core/src/request_pipeline/drawn_note.rs",
+        "crates/gglib-core/src/request_pipeline/drawn_picture.rs",
+        "crates/gglib-runtime/src/ports_impl/llm_completion/images.rs"
+      ]
+    },
+    {
+      "why": "It limits a turn of gglib's own agent loop, and an engine cannot tell such a turn from any other request.",
+      "paths": [
+        "crates/gglib-runtime/src/ports_impl/llm_completion/turn_limit.rs"
+      ]
+    },
+    {
+      "why": "It is gglib's end of an HTTP exchange, with the engine or with the client: it writes a request, sends it, reads, times or retries it, or passes a reply on, and the engine is the other end.",
+      "paths": [
+        "crates/gglib-runtime/src/ports_impl/llm_completion/body.rs",
+        "crates/gglib-runtime/src/ports_impl/llm_completion/builder.rs",
+        "crates/gglib-runtime/src/ports_impl/llm_completion/door.rs",
+        "crates/gglib-runtime/src/ports_impl/llm_completion/mod.rs",
+        "crates/gglib-runtime/src/ports_impl/llm_completion/retry/classify.rs",
+        "crates/gglib-runtime/src/ports_impl/llm_completion/retry/execute.rs",
+        "crates/gglib-runtime/src/ports_impl/llm_completion/retry/headers.rs",
+        "crates/gglib-runtime/src/ports_impl/llm_completion/retry/mod.rs",
+        "crates/gglib-runtime/src/ports_impl/llm_completion/stream.rs",
+        "crates/gglib-runtime/src/ports_impl/llm_completion/writing_time.rs",
+        "crates/gglib-proxy/src/client_send.rs",
+        "crates/gglib-proxy/src/control.rs",
+        "crates/gglib-proxy/src/embeddings.rs",
+        "crates/gglib-proxy/src/forward.rs",
+        "crates/gglib-proxy/src/forward_unary.rs",
+        "crates/gglib-proxy/src/loopback.rs",
+        "crates/gglib-proxy/src/unary_body.rs",
+        "crates/gglib-proxy/src/upstream_read.rs"
+      ]
+    },
+    {
+      "why": "It writes into a reply what only gglib knows: the name the client asked by, the context it launched the model with, the messages it shortened, and its own error codes.",
+      "paths": [
+        "crates/gglib-proxy/src/frame_edit.rs",
+        "crates/gglib-proxy/src/usage_reading.rs"
+      ]
+    },
+    {
+      "why": "It steadies what a client changes from one request to the next, such as the time in its system prompt, and an engine has to render what it is sent.",
+      "paths": [
+        "crates/gglib-proxy/src/canonicalization.rs"
+      ]
+    },
+    {
+      "why": "It names the conversation of a request that names none, for gglib's own books.",
+      "paths": [
+        "crates/gglib-proxy/src/fallback_session.rs"
+      ]
+    },
+    {
+      "why": "It judges whether a client's agent repeats itself from turn to turn, and what to tell it: ADR 0001 keeps that as gglib's policy, since an engine has no opinion about clients.",
+      "paths": [
+        "crates/gglib-proxy/src/loop_guard.rs",
+        "crates/gglib-proxy/src/loop_guard_end.rs",
+        "crates/gglib-proxy/src/loop_guard_note.rs",
+        "crates/gglib-proxy/src/loop_guard_step.rs",
+        "crates/gglib-proxy/src/loop_guard_wire.rs"
+      ]
+    },
+    {
+      "why": "It is gglib's own reading of what was sent, answered or served, and changes no request and no reply.",
+      "paths": [
+        "crates/gglib-proxy/src/audit_records.rs",
+        "crates/gglib-proxy/src/connections.rs",
+        "crates/gglib-proxy/src/dashboard.rs",
+        "crates/gglib-proxy/src/generation.rs",
+        "crates/gglib-proxy/src/interventions.rs",
+        "crates/gglib-proxy/src/metrics.rs",
+        "crates/gglib-proxy/src/observers.rs",
+        "crates/gglib-proxy/src/props.rs",
+        "crates/gglib-proxy/src/sampling_audit.rs",
+        "crates/gglib-proxy/src/slots_poller.rs"
+      ]
+    },
+    {
+      "why": "It counts a llama-server's empty, broken and silent replies and raises the flag that has gglib restart it, and a server that has gone wrong cannot be the one that notices.",
+      "paths": [
+        "crates/gglib-proxy/src/upstream_health.rs"
+      ]
+    },
+    {
+      "why": "It is part of gglib's own endpoint (its routes, access, catalogue, chats, runs, pictures and error codes), and edits no request or reply of an engine itself.",
+      "paths": [
+        "crates/gglib-proxy/src/access/mod.rs",
+        "crates/gglib-proxy/src/admin.rs",
+        "crates/gglib-proxy/src/chats/attachments.rs",
+        "crates/gglib-proxy/src/chats/guard.rs",
+        "crates/gglib-proxy/src/chats/handlers.rs",
+        "crates/gglib-proxy/src/chats/mod.rs",
+        "crates/gglib-proxy/src/error_codes.rs",
+        "crates/gglib-proxy/src/host_facts.rs",
+        "crates/gglib-proxy/src/images.rs",
+        "crates/gglib-proxy/src/images_stream.rs",
+        "crates/gglib-proxy/src/lib.rs",
+        "crates/gglib-proxy/src/load_endpoint.rs",
+        "crates/gglib-proxy/src/model_detail_endpoint.rs",
+        "crates/gglib-proxy/src/models.rs",
+        "crates/gglib-proxy/src/models_gglib.rs",
+        "crates/gglib-proxy/src/models_list.rs",
+        "crates/gglib-proxy/src/refusal.rs",
+        "crates/gglib-proxy/src/router.rs",
+        "crates/gglib-proxy/src/runs/handlers.rs",
+        "crates/gglib-proxy/src/runs/mod.rs",
+        "crates/gglib-proxy/src/runs/scope.rs",
+        "crates/gglib-proxy/src/runs/sse.rs",
+        "crates/gglib-proxy/src/runs/turn.rs",
+        "crates/gglib-proxy/src/serve_config.rs",
+        "crates/gglib-proxy/src/server.rs"
+      ]
+    }
+  ]
+}
