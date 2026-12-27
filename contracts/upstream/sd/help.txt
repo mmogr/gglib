@@ -1,4 +1,4 @@
-stable-diffusion.cpp version unknown, commit addada6
+stable-diffusion.cpp version unknown, commit 43c763e
 Usage: sd-server [options]
 
 Svr Options:
@@ -79,6 +79,8 @@ Context Options:
                                            explicit budget; a negative value reserves that much free VRAM
   --max-ram <string>                       optional host memory budget in GiB for managed weight buffers. 0 disables the
                                            explicit limit
+  --segmented-compute <string>             segmented graph execution: auto (default, memory-based selection), on (force
+                                           segmented execution when supported), or off (monolithic execution)
   -t, --threads <int>                      positive number of computation threads; unset uses the library CPU core
                                            selection
   --conditioning-cache-size <int>          maximum cached conditioning results; unset uses the library default, 0
@@ -87,8 +89,6 @@ Context Options:
                                            'name<TAB>description' per line), and exit; the names are the device names
                                            accepted by --backend and --params-backend
   --disable-prefetch                       disable asynchronous weight prefetch (defaults to false)
-  --disable-segmented-compute              force monolithic graph execution even when automatic graph cutting is needed
-                                           (defaults to false)
   --eager-load                             read weights at model load as capacity allows; sd-server loads the startup
                                            model before listening (defaults to false)
   --force-sdxl-vae-conv-scale              force use of conv scale on sdxl vae
@@ -117,7 +117,7 @@ Context Options:
                                            options and their aliases merge in order
   --flash-attn                             alias of --attn-type with on mapped to flash: on|off|auto or module
                                            assignments, e.g. auto,te=off,vae=on
-  --sage-attn                              alias of --attn-type diffusion=sage: native CUDA SageAttention in the
+  --sage-attn                              alias of --attn-type diffusion=sage: CUDA, HIP or Vulkan SageAttention in the
                                            diffusion model, with flash attention fallback
   --fa                                     deprecated; use --attn-type flash
   --diffusion-fa                           deprecated; use --attn-type off,diffusion=flash
