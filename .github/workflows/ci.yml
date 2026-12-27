@@ -1201,6 +1201,16 @@ jobs:
             exit 1
           fi
 
+      # The record names the commit the owner approved. A commit after it that
+      # changes anything but the records is one nobody approved: the owner
+      # approves again, which needs no new run.
+      - name: Nothing changed since an engine bump was approved
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: ./scripts/check_trial_head.py "$PR" --base HEAD^1 --head HEAD
+
       # scripts/apple/ffi-inputs-changed.sh reads gglib-ffi's closure with
       # `cargo tree`.
       - name: Install Rust toolchain

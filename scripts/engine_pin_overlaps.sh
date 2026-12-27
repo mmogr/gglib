@@ -3,6 +3,16 @@
 # pin pull request's body to stdout.
 #
 #   engine_pin_overlaps.sh <llama|sd> <current> <candidate> <before> <after>
+#   engine_pin_overlaps.sh match <llama|sd> <candidate> <flag or route>...
+#
+# `match` says which row each flag (`--name`) and route (`/path`) given
+# belongs to, for scripts/engine_trial.py, by the rules below: one
+# `<name><TAB><row>` line each, the row empty where none matches. A route
+# goes to the row whose `route:` identifier it starts with. A flag goes to the
+# row whose identifier matches most of those `common/arg.cpp` gives it at
+# <candidate>, or, for sd-server, whose flags have no such table, to the row
+# whose words its name uses. It exits 1 when the rows, or `common/arg.cpp`,
+# cannot be read, since every name would look like one that matches none.
 #
 # <before> and <after> are folders laid out as contracts/upstream, as
 # engine_pin_body.sh takes them, which calls this. The rows of
@@ -42,8 +52,15 @@
 
 set -euo pipefail
 
-[ $# -eq 5 ] || { sed -n '5p' "$0" | sed 's/^# *//' >&2; exit 2; }
-ENGINE=$1 CURRENT=$2 CANDIDATE=$3 BEFORE=$4 AFTER=$5
+MATCH=''
+if [ "${1-}" = match ]; then
+  [ $# -ge 4 ] || { sed -n '6p' "$0" | sed 's/^# *//' >&2; exit 2; }
+  MATCH=1 ENGINE=$2 CANDIDATE=$3
+  shift 3
+else
+  [ $# -eq 5 ] || { sed -n '5p' "$0" | sed 's/^# *//' >&2; exit 2; }
+  ENGINE=$1 CURRENT=$2 CANDIDATE=$3 BEFORE=$4 AFTER=$5
+fi
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TABLE=$ROOT_DIR/contracts/upstream/overlaps.json
 TICK='`'
@@ -129,6 +146,29 @@ id_row() {
   [ -n "$best" ] && echo "$best"
 }
 
+# flag_ids <flag>: the identifiers behind a flag, from $TMP/args.after: from
+# the option list naming it (`{"-f", "--flag"}`) to the next option's add_opt.
+flag_ids() {
+  local block
+  block=$(awk -v f="\"$1\"" '
+    !on { i = index($0, f); j = index($0, "{"); if (i && j && j < i) { on = 1; print; next } }
+    on && /add_opt\(/ { exit } on { print }' "$TMP/args.after")
+  { grep -oE 'params\.[A-Za-z0-9_.]+' <<<"$block" | sed 's/^params\./params:/' || true
+    grep -oE 'set_env\("[A-Z0-9_]+"' <<<"$block" | sed -E 's/set_env\("(.*)"/env:\1/' || true; } | sort -u
+}
+
+# says_words <row> <text>: whether the text uses one of the row's phrases,
+# case-insensitive, at a word start.
+says_words() {
+  local lower phrase
+  lower=$(tr '[:upper:]' '[:lower:]' <<<"$2" | tr '_/-' '   ')
+  while IFS= read -r phrase; do
+    [ -n "$phrase" ] || continue
+    if grep -qE "(^|[^a-z0-9])$(pattern "$phrase")" <<<"$lower"; then return 0; fi
+  done < <(row_list "$1" .upstream.phrases)
+  return 1
+}
+
 # heading_row <heading>: the row one of whose headings the README heading
 # starts with (a README heading carries a description after the name), or
 # nothing.
@@ -149,6 +189,42 @@ path_row() {
     if jq -e --arg p "$1" '[.upstream.paths[]] | index($p) != null' <<<"$json" >/dev/null; then echo "$id"; return; fi
   done < <(rows)
 }
+
+# --- match -----------------------------------------------------------------
+
+# match_row <flag or route>: the row it belongs to, or nothing.
+match_row() {
+  local ids id json
+  case $1 in
+    /*) id_row "route:$1" ;;
+    *)
+      if [ -n "$ARGS" ]; then
+        ids=$(flag_ids "$1")
+        # shellcheck disable=SC2086
+        [ -z "$ids" ] || id_row $ids
+      else
+        while IFS=$'\t' read -r id json; do
+          if says_words "$id" "$1"; then echo "$id"; return; fi
+        done < <(rows)
+      fi ;;
+  esac
+}
+
+if [ -n "$MATCH" ]; then
+  # `rows` is read in process substitutions below, where its failure is lost.
+  if ! rows > "$TMP/rows" || ! [ -s "$TMP/rows" ]; then
+    echo "the $ENGINE rows of contracts/upstream/overlaps.json could not be read" >&2
+    exit 1
+  fi
+  if [ -n "$ARGS" ] && ! fetch "$ARGS" "$CANDIDATE" "$TMP/args.after"; then
+    echo "$ARGS at $CANDIDATE could not be read: $(head -1 "$TMP/gh.err")" >&2
+    exit 1
+  fi
+  for name in "$@"; do
+    printf '%s\t%s\n' "$name" "$(match_row "$name" || true)"
+  done
+  exit 0
+fi
 
 # --- the readings ----------------------------------------------------------
 
@@ -177,18 +253,12 @@ options_section() {
   done
   comm -13 <(sort "$TMP/options.before") <(sort "$TMP/options.after") > "$TMP/options.new"
   [ -s "$TMP/options.new" ] || return 0
-  local line flag block ids hit changed with
+  local line flag ids hit changed with
   while IFS= read -r line; do
     flag=$(sed -E 's/^\| `([^`, ]+).*/\1/' <<<"$line")
     changed=""
     grep -qE "^\| ${TICK}${flag}([ ,\`])" "$TMP/options.before" && changed=" (text changed)"
-    # The identifiers behind the flag: from the option list naming it
-    # (`{"-f", "--flag"}`) to the next option's add_opt.
-    block=$(awk -v f="\"$flag\"" '
-      !on { i = index($0, f); j = index($0, "{"); if (i && j && j < i) { on = 1; print; next } }
-      on && /add_opt\(/ { exit } on { print }' "$TMP/args.after")
-    ids=$( { grep -oE 'params\.[A-Za-z0-9_.]+' <<<"$block" | sed 's/^params\./params:/' || true
-            grep -oE 'set_env\("[A-Z0-9_]+"' <<<"$block" | sed -E 's/set_env\("(.*)"/env:\1/' || true; } | sort -u)
+    ids=$(flag_ids "$flag")
     with=""
     [ -n "$ids" ] && with=" ($(paste -sd, - <<<"$ids" | sed 's/,/, /g'))"
     hit=""
@@ -302,7 +372,7 @@ commits_section() {
   # Attribute: the subject uses one of the row's phrases (case-insensitive,
   # at a word start). A commit is named once per row; one named by no row
   # waits in the fold, once, with the rows whose files it touches.
-  local sha subject url lower phrase hit
+  local sha subject url
   declare -A seen=() attributed=() touches=() subjects=() urls=()
   while IFS=$'\t' read -r id sha subject url; do
     [ -n "$sha" ] || continue
@@ -310,13 +380,7 @@ commits_section() {
     seen[$id $sha]=1
     subjects[$sha]=$subject urls[$sha]=$url
     touches[$sha]+="${touches[$sha]:+, }$id"
-    lower=$(tr '[:upper:]' '[:lower:]' <<<"$subject" | tr '_/-' '   ')
-    hit=""
-    while IFS= read -r phrase; do
-      [ -n "$phrase" ] || continue
-      if grep -qE "(^|[^a-z0-9])$(pattern "$phrase")" <<<"$lower"; then hit=1; break; fi
-    done < <(row_list "$id" .upstream.phrases)
-    if [ -n "$hit" ]; then
+    if says_words "$id" "$subject"; then
       attributed[$sha]=1
       near "$id" "[$(code "${sha:0:9}")]($url) $(code "$subject")"
     fi
