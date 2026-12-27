@@ -1,16 +1,16 @@
 {
-  "release": "master-1176-c4adf9c",
+  "release": "master-1288-addada6",
   "trial": {
     "backend": "Metal",
-    "binary": "stable-diffusion.cpp version unknown, commit c4adf9c",
-    "gglib": "0.42.0-rc.1 (a1468c8fcabe)",
-    "installed_at": "2026-12-13T09:36:27Z",
-    "machine": "macOS 27.2.1 arm64",
+    "binary": "stable-diffusion.cpp version unknown, commit addada6",
+    "gglib": "0.43.0-rc.2 (f2c4cd5b3e6c)",
+    "installed_at": "2026-12-26T12:52:11Z",
+    "machine": "macOS 27.3 arm64",
     "platform": "macOS universal (Metal)",
-    "pull_request": 2364,
+    "pull_request": 2439,
     "used": {
-      "pictures": 1,
-      "replies": 2
+      "pictures": 3,
+      "replies": 14
     }
   }
 }
