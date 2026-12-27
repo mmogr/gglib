@@ -3,21 +3,23 @@ name: Engine trial
 # A comment on a pin pull request records that its engine was tried, so
 # nobody edits contracts/upstream/<engine>/trial.json by hand. The owner tries
 # the candidate on their own machine (`make engine-trial PR=<number>`, which
-# is scripts/engine_trial.py), uses gglib, and `make engine-trial-approve`
-# posts the comment:
+# is scripts/engine_trial.py), and `make engine-trial-approve` posts the
+# comment:
 #
 #   /tried sd master-1094-3bad892
 #
 #   ```json
-#   { what the script saw: the binary, the platform, the machine, what was used }
+#   { the commit approved, what the script saw, and what was decided about
+#     each flag and route the release added }
 #   ```
 #
 # scripts/record_trial.sh checks the comment against the pull request, whose
-# head must pin that engine at that release, and writes trial.json on the
-# pull request's branch; this workflow commits that one file and pushes it
+# head must be the commit approved and pin that engine at that release, and
+# writes trial.json on the pull request's branch; this workflow commits that one file and pushes it
 # with the GitHub App token, which starts CI on the new head, where
 # `Test (Rust)` holds the record to the pin. The file stays the record, so
-# main is green after the merge. Then the trial's box in the pull request's
+# main is green after the merge, and `Scope` fails a later commit that changes
+# anything but the records (scripts/check_trial_head.py). Then the trial's box in the pull request's
 # body is ticked, for the reader: nothing reads the box. The comment gets 👀
 # when the run starts, 🚀 when the push is made, and one reply saying what
 # was wrong when nothing was pushed.

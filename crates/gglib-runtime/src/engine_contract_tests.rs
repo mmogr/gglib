@@ -187,8 +187,8 @@ fn the_recording_is_of_the_pinned_sd_server() {
 /// Each engine's pinned release is the one on record as tried
 /// (`contracts/upstream/<engine>/trial.json`), so a pin does not move
 /// without its engine being used for real first: on the owner's machine,
-/// with the gglib they use, which CI cannot do. `make engine-trial` installs
-/// a pin pull request's engine there, and `make engine-trial-approve` says so
+/// with the gglib they use, which CI cannot do. `make engine-trial` tries a
+/// pin pull request's engine there, and `make engine-trial-approve` says so
 /// on the pull request, whose `/tried` comment the Engine trial workflow
 /// records on the branch (`scripts/record_trial.sh`). Until then a pull
 /// request that moves a pin fails here, on every OS.
@@ -213,7 +213,7 @@ fn each_pinned_engine_is_the_release_on_record_as_tried() {
             Some(pin),
             "{product} is pinned at {pin} and has not been tried there. Try this pull \
              request's engine on your own machine with `make engine-trial PR=<its number>`, \
-             use gglib, then `make engine-trial-approve PR=<its number>`"
+             then approve it with `make engine-trial-approve PR=<its number>`"
         );
     }
 }

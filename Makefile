@@ -6,7 +6,7 @@
         fmt lint doc doc-check readmes dev pre-commit release \
         lint-web typecheck-web deadcode-web test-web boundaries unused-deps enforce \
         adr-readings record-upstream record-upstream-inproc bindings bindings-check \
-        engine-trial engine-trial-approve engine-trial-revert \
+        engine-trial engine-trial-rehearse engine-trial-approve engine-trial-revert \
         ffi-binding ffi-binding-check ffi-xcframework ffi-xcframework-fast ffi-smoke \
         clean clean-gui clean-llama clean-all path-check \
         check-deps check-deps-bootstrap check-rust \
@@ -415,8 +415,14 @@ enforce: ## Run the architecture enforcement checks
 	@# fixtures pin the cards and the annotations.
 	@./scripts/boundary_card.py --self-test
 	@# engine_trial.py runs only on the owner's machine, when a pin pull request
-	@# is tried, so its readers and its refusals are held here, on every change.
+	@# is tried, so a whole run, its refusals and its approval are held here on
+	@# a planted machine, on every change.
 	@./scripts/engine_trial.py --self-test
+	@# record_trial.sh runs only on a `/tried` comment, so what it records and
+	@# what it refuses are held here, on planted checkouts.
+	@./scripts/record_trial.sh --self-test
+	@# What fails a bump that changed after it was approved, on planted commits.
+	@./scripts/check_trial_head.py --self-test
 	@# ts-rs reads Rust types, not serde's behaviour, so two annotations stand
 	@# between the generated bindings and a new class of lie: i64 becomes a
 	@# `bigint` no `JSON.parse` can produce, and `skip_serializing_if` becomes a
@@ -473,16 +479,23 @@ record-upstream: ## Record contracts/upstream again from the pinned engines
 	$(CARGO) test -p gglib-runtime --lib engine_contract -- --ignored
 
 # Try the engine a pin pull request proposes, on this machine: scripts/
-# engine_trial.py says how. `engine-trial` installs the candidate over the
-# engine the `gglib` on PATH uses; after using gglib, `engine-trial-approve`
+# engine_trial.py says how. `engine-trial` checks the engine the `gglib` on
+# PATH uses, installs the candidate over it, makes the same checks and
+# reports; one that fails a check is taken out again. `engine-trial-approve`
 # says on the pull request that it works, which is what lets the bump merge,
-# and `engine-trial-revert` puts back what was installed before. Not this
-# checkout's build: the trial is of the gglib the owner uses.
-engine-trial: ## Install a pin pull request's engine over yours, to try it (PR=<number>)
+# and `engine-trial-revert` puts back what was installed before.
+# `engine-trial-rehearse` makes every check with the installed engine on both
+# sides, and installs and posts nothing. Not this checkout's build: the trial
+# is of the gglib the owner uses.
+engine-trial: ## Try a pin pull request's engine on this machine, against yours (PR=<number> [MODELS="7 9"])
 	@[ -n "$(PR)" ] || { echo "✗ name the pull request: make engine-trial PR=<number>"; exit 1; }
-	@./scripts/engine_trial.py start $(PR)
+	@./scripts/engine_trial.py run $(PR) $(if $(MODELS),--models "$(MODELS)")
 
-engine-trial-approve: ## Say on a pin pull request that its engine works here (PR=<number>)
+engine-trial-rehearse: ## Make every check of an engine trial with the engine you have (ENGINE=sd [MODELS="7 9"])
+	@[ -n "$(ENGINE)" ] || { echo "✗ name the engine: make engine-trial-rehearse ENGINE=sd"; exit 1; }
+	@./scripts/engine_trial.py rehearse $(ENGINE) $(if $(MODELS),--models "$(MODELS)")
+
+engine-trial-approve: ## Approve a pin pull request whose engine passed its trial here (PR=<number>)
 	@[ -n "$(PR)" ] || { echo "✗ name the pull request: make engine-trial-approve PR=<number>"; exit 1; }
 	@./scripts/engine_trial.py approve $(PR)
 

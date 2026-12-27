@@ -2,6 +2,7 @@
 # Write the body of an engine pin pull request to stdout.
 #
 #   engine_pin_body.sh <llama|sd> <current> <candidate> <before> <after> <recorder> <run url> [<in-process>]
+#   engine_pin_body.sh flags <help file>
 #   engine_pin_body.sh self-test
 #
 # <before> and <after> are folders laid out as contracts/upstream: the one
@@ -28,6 +29,9 @@
 # stable-diffusion.cpp body has no tier 3; its commit list also
 # covers sd-server's folder, examples/server/, less its frontend, which no ADR
 # cites by file. Nothing in it fails: a part that cannot be read says so.
+# `flags` prints the first flag of each option a recorded `--help` lists, one
+# per line: the one reading of a help text's flags, which scripts/engine_trial.py
+# and scripts/record_trial.sh ask for too.
 # `self-test`, which `make enforce` runs, holds the readings' part of the body
 # to planted trees.
 #
@@ -35,6 +39,19 @@
 # shellcheck disable=SC2016
 
 set -euo pipefail
+
+# The first flag of each option a --help lists: a line indented eight spaces
+# or fewer whose first word is a flag, as pinned_engines_tests.rs reads it.
+options() {
+  [ -f "$1" ] || { : > "$2"; return; }
+  awk '{ match($0, /^ */) } RLENGTH <= 8 && $1 ~ /^--?[A-Za-z0-9]/ { sub(/,$/, "", $1); print $1 }' "$1" > "$2"
+}
+
+if [ "${1-}" = flags ]; then
+  [ $# -eq 2 ] && [ -f "$2" ] || { sed -n '5p' "$0" | sed 's/^# *//' >&2; exit 2; }
+  options "$2" /dev/stdout
+  exit 0
+fi
 
 [ "$*" != self-test ] || set -- llama b1 b2 '' '' ok self-test
 [ $# -eq 7 ] || [ $# -eq 8 ] || { sed -n '4p' "$0" | sed 's/^# *//' >&2; exit 2; }
@@ -81,13 +98,6 @@ delta() {
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-
-# The first flag of each option a --help lists: a line indented eight spaces
-# or fewer whose first word is a flag, as pinned_engines_tests.rs reads it.
-options() {
-  [ -f "$1" ] || { : > "$2"; return; }
-  awk '{ match($0, /^ */) } RLENGTH <= 8 && $1 ~ /^--?[A-Za-z0-9]/ { sub(/,$/, "", $1); print $1 }' "$1" > "$2"
-}
 
 # The key paths shape.txt lists under the endpoints matching $3.
 keys() {
@@ -467,7 +477,7 @@ if [ "$RECORDER" = ok ]; then
 fi
 # The one step CI cannot do. engine-trial.yml ticks this line by its first
 # words, `- [ ] Try `, for the reader; `Test (Rust)` reads the record.
-printf -- '- [ ] Try %s on your own machine before merging: `make engine-trial PR=<this number>`, use gglib, then `make engine-trial-approve PR=<this number>`. `Test (Rust)` is red until the trial is recorded.\n\n' "$TICK$CANDIDATE$TICK"
+printf -- '- [ ] Try %s on your own machine before merging: `make engine-trial PR=<this number>` runs the trial, then `make engine-trial-approve PR=<this number>`. `Test (Rust)` is red until the trial is recorded.\n\n' "$TICK$CANDIDATE$TICK"
 if [ "$RECORDER" = ok ]; then
   recorded_line
 fi

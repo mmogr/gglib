@@ -4,15 +4,27 @@
 {
   "backend": "Metal",
   "binary": "stable-diffusion.cpp version unknown, commit 3bad892",
+  "decisions": {
+    "--max-ram": "nothing to do",
+    "/loras": "nothing to do"
+  },
   "engine": "sd",
   "gglib": "0.38.0-rc.1",
+  "head": "4b1d2c3e4b1d2c3e4b1d2c3e4b1d2c3e4b1d2c3e",
   "installed_at": "2026-11-17T09:30:00Z",
   "machine": "macOS 27.2 arm64",
   "platform": "macOS universal (Metal)",
+  "ran": {
+    "checks": 8,
+    "models": [
+      "Z-Image-Turbo"
+    ],
+    "seconds": 2940
+  },
   "release": "master-1094-3bad892",
   "used": {
-    "pictures": 1,
-    "replies": 3
+    "pictures": 2,
+    "replies": 2
   }
 }
 ```
