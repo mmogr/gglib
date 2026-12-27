@@ -4,6 +4,7 @@
 #
 #   engine_pin_overlaps.sh <llama|sd> <current> <candidate> <before> <after>
 #   engine_pin_overlaps.sh match <llama|sd> <candidate> <flag or route>...
+#   engine_pin_overlaps.sh self-test
 #
 # `match` says which row each flag (`--name`) and route (`/path`) given
 # belongs to, for scripts/engine_trial.py, by the rules below: one
@@ -40,8 +41,9 @@
 #      uses one of the row's words, under that row; a commit that touches a
 #      row's file but says none of its words waits in the fold at the end;
 #   6. a plain reading a row names that changed between the two recordings;
-#   7. a path or heading a row names that the candidate no longer has, said,
-#      never dropped;
+#   7. a path or heading a row names that <current> has and the candidate no
+#      longer has, said, never dropped. One that neither has came later than
+#      both, and is not said;
 #   8. one fold of what came that matched no row.
 #
 # Nothing here fails: a part that cannot be read says so and is left out of
@@ -49,10 +51,126 @@
 # it: in code spans, backticks removed, `#N` made plain so nothing links,
 # mentions or closes here.
 #
+# `self-test`, which `make enforce` runs, reads a planted upstream through a
+# stand-in for `gh`.
+#
 # Backticks in the printf formats below are Markdown, not command substitution.
 # shellcheck disable=SC2016
 
 set -euo pipefail
+
+# selftest: a copy of this script beside a planted table, an upstream of two
+# releases, and a `gh` that reads it from the folder.
+selftest() {
+  local dir status=0 out name row
+  dir=$(mktemp -d)
+  local here up=$dir/up
+  here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+  mkdir -p "$dir/scripts" "$dir/bin" "$dir/contracts/upstream" "$dir/before/sd" "$dir/after/sd"
+  cp "$here/engine_pin_overlaps.sh" "$here/engine_pin_body.sh" "$dir/scripts/"
+  printf '#!/bin/sh\necho /asked\n' >"$dir/scripts/check_sd_routes.py"
+  cat >"$dir/bin/gh" <<'GH'
+#!/usr/bin/env bash
+for arg in "$@"; do
+  case $arg in
+    repos/*/contents/*) tag=${arg##*ref=} path=${arg#*/contents/}; exec cat "$UPSTREAM/$tag/${path%%\?*}" ;;
+    repos/*/git/trees/*) tag=${arg##*/trees/}; cd "$UPSTREAM/${tag%%\?*}" && find . -type f | sed 's|^\./||'; exit ;;
+    repos/*/commits/*) echo 'abc 2026-01-01T00:00:00Z'; exit ;;
+    repos/*/commits\?*) exit ;;
+  esac
+done
+exit 1
+GH
+  chmod +x "$dir/bin/gh" "$dir/scripts/check_sd_routes.py"
+
+  # The flags of llama.cpp's own prompt cache, as common/arg.cpp has them,
+  # against the table gglib has.
+  mkdir -p "$up/b2/common"
+  cp "$here/../contracts/upstream/overlaps.json" "$dir/contracts/upstream/overlaps.json"
+  cat >"$up/b2/common/arg.cpp" <<'CPP'
+    add_opt(common_arg(
+        {"-cdisk", "--cache-disk"}, "PATH",
+            params.cache_disk_path = value;
+    ).set_env("LLAMA_ARG_CACHE_DISK"));
+    add_opt(common_arg(
+        {"--cache-disk-max-size"}, "N",
+            params.cache_disk_max_size_mib = value;
+    ).set_env("LLAMA_ARG_CACHE_DISK_MAX_SIZE"));
+    add_opt(common_arg(
+        {"--cache-disk-min-tokens"}, "N",
+            params.cache_disk_min_tokens = value;
+    ).set_env("LLAMA_ARG_CACHE_DISK_MIN_TOKENS"));
+    add_opt(common_arg(
+        {"--slot-save-path"}, "PATH",
+            params.slot_save_path = value;
+    ).set_env("LLAMA_ARG_SLOT_SAVE_PATH"));
+    add_opt(common_arg(
+        {"--moe-cache-fit"},
+            params.moe_cache_fit = true;
+    ).set_env("LLAMA_ARG_MOE_CACHE_FIT"));
+CPP
+  out=$(UPSTREAM=$up PATH=$dir/bin:$PATH "$dir/scripts/engine_pin_overlaps.sh" match llama b2 \
+    -cdisk --cache-disk --cache-disk-max-size --cache-disk-min-tokens --slot-save-path --moe-cache-fit) || status=1
+  while read -r name row; do
+    if ! grep -qxF -- "$name"$'\t'"$row" <<<"$out"; then
+      echo "❌ self-test: $name is not under \"$row\": $out"; status=1
+    fi
+  done <<'ROWS'
+-cdisk slot-cache
+--cache-disk slot-cache
+--cache-disk-max-size slot-cache
+--cache-disk-min-tokens slot-cache
+--slot-save-path slot-cache
+--moe-cache-fit
+ROWS
+
+  # A row whose files and headings are at neither release, at both, or gone.
+  jq -n '{later: {engine: "sd", adr: null, paths: [], readings: [], upstream: {
+      paths: ["src/later.cpp", "src/kept.cpp", "src/gone.cpp"], ids: ["route:/near"], phrases: [],
+      headings: ["## Later", "## Kept", "## Gone"]}}}' >"$dir/contracts/upstream/overlaps.json"
+  mkdir -p "$up/m1/src" "$up/m1/examples/server" "$up/m2/src" "$up/m2/examples/server"
+  touch "$up/m1/src/kept.cpp" "$up/m1/src/gone.cpp" "$up/m2/src/kept.cpp"
+  printf '## Kept\n## Gone\n' >"$up/m1/examples/server/api.md"
+  printf '## Kept\n' >"$up/m2/examples/server/api.md"
+  printf '/asked\n/kept\n' >"$dir/before/sd/routes.txt"
+  printf '/kept\n/near/new\n/other\n' >"$dir/after/sd/routes.txt"
+  bump() { UPSTREAM=$up PATH=$dir/bin:$PATH "$dir/scripts/engine_pin_overlaps.sh" sd m1 m2 "$dir/before" "$dir/after"; }
+  out=$(bump) || status=1
+  if [ "$out" != "$(cat <<'BODY'
+### Upstream work near gglib's own features
+
+- **route `/asked` is gone at m2, and gglib asks it.**
+
+**later**
+- new route `/near/new`
+- **`src/gone.cpp` is not at m2**: the row names a path upstream moved or dropped
+- **heading `## Gone` is not in examples/server/api.md at m2**
+
+<details><summary>1 things that came and matched no row</summary>
+
+- new route `/other`
+
+</details>
+BODY
+)" ]; then
+    echo "❌ self-test: the planted bump's section is"; echo "$out"; status=1
+  fi
+
+  # A list that holds more than routes is not quoted.
+  printf '/kept\n/a`b @mmogr\n' >"$dir/after/sd/routes.txt"
+  out=$(bump) || status=1
+  if grep -qF mmogr <<<"$out" || ! grep -qF 'the recording after the bump has no sd/routes.txt, or' <<<"$out"; then
+    echo "❌ self-test: a list that holds more than routes was read: $out"; status=1
+  fi
+  rm -rf "$dir"
+  return "$status"
+}
+
+if [ "$*" = self-test ]; then
+  selftest || { echo "engine_pin_overlaps.sh: the self-test failed" >&2; exit 1; }
+  echo "engine_pin_overlaps.sh: the self-test passed."
+  exit 0
+fi
 
 MATCH=''
 if [ "${1-}" = match ]; then
@@ -245,8 +363,8 @@ if [ "$ENGINE" = sd ]; then
   for side in before after; do
     from=$BEFORE
     [ "$side" = after ] && from=$AFTER
-    if ! grep '^/' "$from/sd/routes.txt" > "$TMP/routes.$side" 2>/dev/null; then
-      UNREAD+=("sd-server's routes: the recording $side the bump has no sd/routes.txt")
+    if ! "$ROOT_DIR/scripts/engine_pin_body.sh" routes "$from/sd/routes.txt" > "$TMP/routes.$side" 2>/dev/null; then
+      UNREAD+=("sd-server's routes: the recording $side the bump has no sd/routes.txt, or one that holds more than routes")
     fi
   done
 else
@@ -430,27 +548,30 @@ readings_section() {
   done < <(rows)
 }
 
-# 7. Paths and headings a row names that the candidate no longer has.
+# 7. Paths and headings a row names that were there at the current pin and are
+# not at the candidate.
 staleness_section() {
-  [ -s "$TMP/tree.after" ] || return 0
+  [ -s "$TMP/tree.before" ] && [ -s "$TMP/tree.after" ] || return 0
   local id path heading
   while IFS=$'\t' read -r id json; do
     while IFS= read -r path; do
       [ -n "$path" ] || continue
-      if ! grep -qE "^${path%/}(/|$)" "$TMP/tree.after"; then
+      if grep -qE "^${path%/}(/|$)" "$TMP/tree.before" && ! grep -qE "^${path%/}(/|$)" "$TMP/tree.after"; then
         near "$id" "**$(code "$path") is not at $CANDIDATE**: the row names a path upstream moved or dropped"
       fi
     done < <(row_list "$id" .upstream.paths)
-    if [ -s "$TMP/readme.after" ]; then
+    if [ -s "$TMP/readme.before" ] && [ -s "$TMP/readme.after" ]; then
       while IFS= read -r heading; do
         [ -n "$heading" ] || continue
-        if ! awk -v h="$heading" 'index($0, h) == 1 { found = 1 } END { exit !found }' "$TMP/readme.after"; then
+        if has_heading "$heading" "$TMP/readme.before" && ! has_heading "$heading" "$TMP/readme.after"; then
           near "$id" "**heading $(code "$heading") is not in $README at $CANDIDATE**"
         fi
       done < <(row_list "$id" .upstream.headings)
     fi
   done < <(rows)
 }
+
+has_heading() { awk -v h="$1" 'index($0, h) == 1 { found = 1 } END { exit !found }' "$2"; }
 
 options_section
 new_modules_section

@@ -41,7 +41,7 @@
 #   picture for stable-diffusion.cpp;
 # - every flag <head>'s recorded help.txt lists and <base>'s does not has a
 #   decision, and not `undecided`, and so has every route of its routes.txt.
-#   engine_pin_body.sh reads the flags;
+#   engine_pin_body.sh reads both;
 # - the release is not already on record as tried at this commit. At another
 #   one it is recorded again: that is how a later commit is approved.
 #
@@ -73,13 +73,9 @@ pin() {
 
 listed_flags() { "$SCRIPTS/engine_pin_body.sh" flags "$1"; }
 
-# The routes a routes.txt lists. It fails on an empty list, and on a line that
-# is no route a comment could name: a refusal quotes them on the pull request.
-listed_routes() {
-  [ -s "$1" ] || return 1
-  ! grep -qvE '^/[A-Za-z0-9_.{}:/-]{0,199}$' "$1" || return 1
-  cat "$1"
-}
+# It fails on an empty list, and on a line that is no route: a refusal quotes
+# them on the pull request.
+listed_routes() { "$SCRIPTS/engine_pin_body.sh" routes "$1"; }
 
 # record <base> <head> <comment> <number>: check, write, print the subject.
 # Returns 1 with the problem on stderr.
@@ -396,14 +392,14 @@ selftest() {
       || { echo "❌ self-test: a refused comment ('$program') changed trial.json"; status=1; echo "$seed" >"$trial"; }
   done
 
-  # 5. A list of routes that is not there, is empty or holds a line that is
-  #    no route, on either side.
+  # 5. A list of routes that is not there, is empty, or holds a NUL byte or a
+  #    line that is no route, on either side.
   local side list
   for side in base head; do
     list=$dir/$side/contracts/upstream/sd/routes.txt
     cp "$list" "$dir/routes.txt"
-    for fault in none empty '/a @mmogr' 'v1/models'; do
-      case $fault in none) rm "$list" ;; empty) : >"$list" ;; *) printf '/loras\n%s\n' "$fault" >"$list" ;; esac
+    for fault in none empty nul '/a @mmogr' 'v1/models'; do
+      case $fault in none) rm "$list" ;; empty) : >"$list" ;; nul) printf '/loras\n/a\0b\n' >"$list" ;; *) printf '/loras\n%s\n' "$fault" >"$list" ;; esac
       if out=$(record "$dir/base" "$dir/head" "$sample" 2073 2>&1) \
           || ! grep -qF "the routes in the $side's contracts/upstream/sd/routes.txt could not be read" <<<"$out"; then
         echo "❌ self-test: the $side's list of routes ($fault) was not refused for it: $out"; status=1

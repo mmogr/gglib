@@ -3,6 +3,7 @@
 #
 #   engine_pin_body.sh <llama|sd> <current> <candidate> <before> <after> <recorder> <run url> [<in-process>]
 #   engine_pin_body.sh flags <help file>
+#   engine_pin_body.sh routes <routes file>
 #   engine_pin_body.sh self-test
 #
 # <before> and <after> are folders laid out as contracts/upstream: the one
@@ -21,9 +22,9 @@
 # checked against the ADR file, after one line for each tool question the
 # engine refused, as check_adr_readings.sh knows one. Then one line of what
 # else the recording saw, with every flag of `--help` (help.txt) and every
-# route of the server (routes.txt) that came or went by name, the tier-3
-# probes (contracts/upstream/llama/tier3/), what upstream did near each gglib
-# feature contracts/upstream/overlaps.json names
+# route the server's Linux build holds as text (routes.txt) that came or went
+# by name, the tier-3 probes (contracts/upstream/llama/tier3/), what upstream
+# did near each gglib feature contracts/upstream/overlaps.json names
 # (engine_pin_overlaps.sh), and the upstream commits in the range that touch a
 # file an ADR in docs/adr/ cites, read with `gh api`. Every body has the
 # trial's box: the engine tried on the owner's machine, which the Engine trial
@@ -33,7 +34,11 @@
 # cites by file. Nothing in it fails: a part that cannot be read says so.
 # `flags` prints the first flag of each option a recorded `--help` lists, one
 # per line: the one reading of a help text's flags, which scripts/engine_trial.py
-# and scripts/record_trial.sh ask for too.
+# and scripts/record_trial.sh ask for too. `routes` prints a routes.txt, and
+# fails when it is missing or empty, holds a NUL byte, or has a line that is
+# not a route: what a list says reaches a pull request, and a recording job's
+# list is not trusted to hold routes. engine_pin_overlaps.sh and
+# record_trial.sh read theirs with it.
 # `self-test`, which `make enforce` runs, holds the readings' part of the body
 # and the flags and routes in its recorded line to planted trees.
 #
@@ -55,6 +60,21 @@ if [ "${1-}" = flags ]; then
   exit 0
 fi
 
+# A route: a path of the characters a URL's path and its parameters have.
+ROUTE='^/[A-Za-z0-9_.{}:/-]{0,199}$'
+
+listed_routes() {
+  [ -s "$1" ] && tr -d '\0' < "$1" | cmp -s - "$1" || return 1
+  ! LC_ALL=C grep -qvE "$ROUTE" "$1" || return 1
+  cat "$1"
+}
+
+if [ "${1-}" = routes ]; then
+  [ $# -eq 2 ] || { sed -n '6p' "$0" | sed 's/^# *//' >&2; exit 2; }
+  listed_routes "$2" || { echo "$2 is missing or empty, or holds a line that is not a route" >&2; exit 1; }
+  exit 0
+fi
+
 [ "$*" != self-test ] || set -- llama b1 b2 '' '' ok self-test
 [ $# -eq 7 ] || [ $# -eq 8 ] || { sed -n '4p' "$0" | sed 's/^# *//' >&2; exit 2; }
 ENGINE=$1 CURRENT=$2 CANDIDATE=$3 BEFORE=$4 AFTER=$5 RECORDER=$6 RUN_URL=$7 INPROC=${8-}
@@ -72,11 +92,12 @@ case $ENGINE in
   *) echo "engine must be llama or sd, not $ENGINE" >&2; exit 2 ;;
 esac
 
-# `name` for each value, the first $2 of them, or all without it.
+# `name` for each value, its own backticks removed, the first $2 of them, or
+# all without it.
 names() {
   local count most=${2:-}
   count=$(grep -c . <<<"$1" || true)
-  head -n "${most:-$count}" <<<"$1" | sed "s/.*/$TICK&$TICK/" | paste -sd, - | sed 's/,/, /g' \
+  head -n "${most:-$count}" <<<"$1" | tr -d "$TICK" | sed "s/.*/$TICK&$TICK/" | paste -sd, - | sed 's/,/, /g' \
     | { read -r list; [ "$count" -gt "${most:-$count}" ] && list="$list, …"; echo "$list"; }
 }
 
@@ -205,11 +226,13 @@ readings_section() {
 routes_delta() {
   local before=$BEFORE/$ENGINE/routes.txt after=$AFTER/$ENGINE/routes.txt
   if [ ! -s "$after" ]; then
-    echo 'not recorded'
-  elif [ ! -s "$before" ]; then
-    echo "not compared, since the last recording has no list of them ($(grep -c . "$after") now)"
+    echo 'routes not recorded'
+  elif ! listed_routes "$after" > /dev/null; then
+    echo '**routes not shown: the recorded list holds a line that is not a route**'
+  elif ! listed_routes "$before" > /dev/null; then
+    echo "routes not compared, since the last recording has no list of them ($(grep -c . "$after") now)"
   else
-    delta "$before" "$after"
+    echo "routes the Linux build holds as text $(delta "$before" "$after")"
   fi
 }
 
@@ -217,7 +240,7 @@ recorded_line() {
   local side
   if [ "$ENGINE" = sd ]; then
     options "$BEFORE/sd/help.txt" "$TMP/sd.before"; options "$AFTER/sd/help.txt" "$TMP/sd.after"
-    printf 'Recorded on %s: sd-server `--help` options %s; routes %s.\n\n' \
+    printf 'Recorded on %s: sd-server `--help` options %s; %s.\n\n' \
       "$CANDIDATE" "$(delta "$TMP/sd.before" "$TMP/sd.after")" "$(routes_delta)"
     return
   fi
@@ -233,7 +256,7 @@ recorded_line() {
   local shape others
   shape=$(comm -3 <(sort "$TMP/shape.before") <(sort "$TMP/shape.after") | grep -c . || true)
   others=$(comm -3 <(sort "$TMP/plain.before") <(sort "$TMP/plain.after") | sed 's/^\t//' | cut -f1 | sort -u)
-  printf 'Recorded on %s: `--help` options %s; routes %s; `/props` keys %s; `/slots` keys %s; %s' \
+  printf 'Recorded on %s: `--help` options %s; %s; `/props` keys %s; `/slots` keys %s; %s' \
     "$CANDIDATE" "$(delta "$TMP/help.before" "$TMP/help.after")" "$(routes_delta)" \
     "$(delta "$TMP/props.before" "$TMP/props.after" 5)" "$(delta "$TMP/slots.before" "$TMP/slots.after" 5)" \
     "$(plural "$shape" "shape.txt line") changed"
@@ -483,13 +506,29 @@ BODY
   printf '/props\t%s\tnumber\n' a b c d e f >> "$AFTER/llama/shape.txt"
   ENGINE=sd
   reads 'an sd-server that gained six flags and six routes' recorded_line <<'BODY' || status=1
-Recorded on b2: sd-server `--help` options +6 (`--a`, `--b`, `--c`, `--d`, `--e`, `--f`) −1 (`--old`); routes +6 (`/a`, `/b`, `/c`, `/d`, `/e`, `/jobs/{id}`) −1 (`/old`).
+Recorded on b2: sd-server `--help` options +6 (`--a`, `--b`, `--c`, `--d`, `--e`, `--f`) −1 (`--old`); routes the Linux build holds as text +6 (`/a`, `/b`, `/c`, `/d`, `/e`, `/jobs/{id}`) −1 (`/old`).
 BODY
   ENGINE=llama
   reads 'a llama-server that gained six flags and six routes' recorded_line <<'BODY' || status=1
-Recorded on b2: `--help` options +6 (`--a`, `--b`, `--c`, `--d`, `--e`, `--f`) −1 (`--old`); routes +6 (`/a`, `/b`, `/c`, `/d`, `/e`, `/jobs/{id}`) −1 (`/old`); `/props` keys +6 (`a`, `b`, `c`, `d`, `e`, …) −0; `/slots` keys unchanged; 6 shape.txt lines changed.
+Recorded on b2: `--help` options +6 (`--a`, `--b`, `--c`, `--d`, `--e`, `--f`) −1 (`--old`); routes the Linux build holds as text +6 (`/a`, `/b`, `/c`, `/d`, `/e`, `/jobs/{id}`) −1 (`/old`); `/props` keys +6 (`a`, `b`, `c`, `d`, `e`, …) −0; `/slots` keys unchanged; 6 shape.txt lines changed.
 BODY
   ENGINE=sd
+  cp "$BEFORE/sd/help.txt" "$AFTER/sd/help.txt"
+  # A list from the recording job that holds more than routes is not quoted,
+  # and a backtick in a flag does not end its code span.
+  local planted
+  cp "$AFTER/sd/routes.txt" "$TMP/routes.good"
+  for planted in '/a`b @mmogr [x](http://e) #1' '/a @mmogr' 'v1/models' '/a\0b'; do
+    { cat "$TMP/routes.good"; printf '%b\n' "$planted"; } > "$AFTER/sd/routes.txt"
+    reads "a list of routes that holds $planted" recorded_line <<'BODY' || status=1
+Recorded on b2: sd-server `--help` options unchanged; **routes not shown: the recorded list holds a line that is not a route**.
+BODY
+  done
+  cp "$TMP/routes.good" "$AFTER/sd/routes.txt"
+  printf '  --g`@mmogr`  new\n' >> "$AFTER/sd/help.txt"
+  reads 'a flag that holds backticks' recorded_line <<'BODY' || status=1
+Recorded on b2: sd-server `--help` options +1 (`--g@mmogr`) −0; routes the Linux build holds as text +6 (`/a`, `/b`, `/c`, `/d`, `/e`, `/jobs/{id}`) −1 (`/old`).
+BODY
   cp "$BEFORE/sd/help.txt" "$AFTER/sd/help.txt"
   rm "$BEFORE/sd/routes.txt"
   reads 'a first list of routes' recorded_line <<'BODY' || status=1

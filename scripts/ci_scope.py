@@ -85,10 +85,11 @@ REACHES = [
     "scripts/split_test_output.py",
     # `cli-cross-os` reads the Windows gglib.exe's imports with it.
     "scripts/check_pe_imports.py",
-    # Its Linux leg holds the recorded routes to what these read.
+    # Its Linux leg holds the recorded routes to what these read; the
+    # program imports the whole package.
     "scripts/record_routes.sh",
     "scripts/engine_trial.py",
-    "scripts/engine_trial/additions.py",
+    "scripts/engine_trial/**",
 ]
 
 # Paths that cannot reach a Rust build on macOS, Windows or iOS. A path ending
@@ -448,6 +449,10 @@ PATHS = [
     ("scripts/known_failures.py", True),
     ("scripts/split_test_output.py", True),
     ("scripts/check_pe_imports.py", True),
+    ("scripts/record_routes.sh", True),
+    ("scripts/engine_trial.py", True),
+    ("scripts/engine_trial/additions.py", True),
+    ("scripts/engine_trial/common.py", True),
     ("scripts/status_card/requirements.txt", False),
     (".github/workflows/coverage.yml", False),
     (".github/dependabot.yml", False),

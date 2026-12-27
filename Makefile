@@ -453,6 +453,9 @@ enforce: ## Run the architecture enforcement checks
 	@./scripts/check_overlaps.sh
 	@# Which Rust files are built into gglib, for that check and check_sd_routes.py.
 	@./scripts/shipped_rust.py --self-test
+	@# What an engine pin pull request's body says upstream did near each row,
+	@# on a planted upstream: no request leaves the machine.
+	@./scripts/engine_pin_overlaps.sh self-test
 	@# contracts/upstream/<engine>/routes.txt is recorded from the engines in CI,
 	@# so what reads and refuses it is held here on planted servers.
 	@./scripts/record_routes.sh --self-test
