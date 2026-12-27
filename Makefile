@@ -487,12 +487,12 @@ record-upstream: ## Record contracts/upstream again from the pinned engines
 # `engine-trial-rehearse` makes every check with the installed engine on both
 # sides, and installs and posts nothing. Not this checkout's build: the trial
 # is of the gglib the owner uses.
-engine-trial: ## Try a pin pull request's engine on this machine, against yours (PR=<number> [MODELS="7 9"])
+engine-trial: ## Try a pin pull request's engine on this machine, against yours (PR=<number> [MODELS="4 5"])
 	@[ -n "$(PR)" ] || { echo "✗ name the pull request: make engine-trial PR=<number>"; exit 1; }
 	@./scripts/engine_trial.py run $(PR) $(if $(MODELS),--models "$(MODELS)")
 
-engine-trial-rehearse: ## Make every check of an engine trial with the engine you have (ENGINE=sd [MODELS="7 9"])
-	@[ -n "$(ENGINE)" ] || { echo "✗ name the engine: make engine-trial-rehearse ENGINE=sd"; exit 1; }
+engine-trial-rehearse: ## Make every check of an engine trial with the engine you have (ENGINE=llama|sd [MODELS="4 5"])
+	@[ -n "$(ENGINE)" ] || { echo "✗ name the engine: make engine-trial-rehearse ENGINE=llama, or ENGINE=sd"; exit 1; }
 	@./scripts/engine_trial.py rehearse $(ENGINE) $(if $(MODELS),--models "$(MODELS)")
 
 engine-trial-approve: ## Approve a pin pull request whose engine passed its trial here (PR=<number>)

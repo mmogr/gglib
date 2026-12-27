@@ -7,7 +7,7 @@ import os
 import shutil
 import time
 
-from .common import ENGINES, LIMITS, Refusal, installed, run, version_of
+from .common import ENGINES, LIMITS, Refusal, installed, run, version_of, without
 
 # What a state's `status` says. Only `running` leaves an engine in doubt.
 RUNNING, DONE, BLOCKED, PUT_BACK = "running", "done", "blocked", "put back"
@@ -26,6 +26,8 @@ class Trial:
         self.folder = os.path.join(trials_root(settings), name)
         self.state: dict = {}
         self.began = time.monotonic()
+        # What this process holds and no file or line may show, such as the endpoint's key.
+        self.hidden: set[str] = set()
 
     def path(self, *parts: str) -> str:
         return os.path.join(self.folder, *parts)
@@ -46,12 +48,17 @@ class Trial:
             json.dump(self.state, handle, indent=2)
         os.replace(self.path("state.json.new"), self.path("state.json"))
 
+    def hide(self, text: str) -> str:
+        """`text` without anything in `hidden`, in any shape text can hold it in."""
+        return without(text, self.hidden)
+
     def log(self, text: str) -> None:
         with open(self.path("run.log"), "a", encoding="utf-8") as handle:
-            handle.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {text.rstrip()}\n")
+            handle.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {self.hide(text).rstrip()}\n")
 
     def say(self, text: str) -> None:
         """One line on the terminal, with the time since the start, and in the log."""
+        text = self.hide(text)
         passed = int(time.monotonic() - self.began)
         print(f"[{passed // 60:3d}:{passed % 60:02d}] {text}")
         self.log(text)

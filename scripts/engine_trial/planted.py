@@ -21,7 +21,6 @@ sys.path[0] = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), ".."))
 DATA = os.path.join(ROOT, "data")
-SERVER = os.path.join(DATA, ".sd", "bin", "sd-server")
 RUNNING = os.path.join(ROOT, "running.json")
 PID = 4242
 SESSION = 27
@@ -32,9 +31,14 @@ def plan() -> dict:
         return json.load(handle)
 
 
+def server(engine: str) -> str:
+    return os.path.join(DATA, f".{engine}", "bin", f"{engine}-server")
+
+
 def behaviour() -> dict:
-    """How the installed engine behaves: the plan's part for the release it is of."""
-    with open(os.path.join(DATA, ".sd", "sd-config.json"), encoding="utf-8") as handle:
+    """How the engine on trial behaves as installed: the plan's part for the release it is of."""
+    engine = plan()["engine"]
+    with open(os.path.join(DATA, f".{engine}", f"{engine}-config.json"), encoding="utf-8") as handle:
         return plan().get(json.load(handle)["version"], {})
 
 
@@ -42,8 +46,8 @@ def value(argv: list[str], flag: str) -> str | None:
     return argv[argv.index(flag) + 1] if flag in argv else None
 
 
-def load(how: dict) -> None:
-    """The daemon's server, up since the first draw after an unload."""
+def loads(how: dict) -> None:
+    """The daemon's server, up since the first use after an unload."""
     if not os.path.exists(RUNNING):
         with open(RUNNING, "w", encoding="utf-8") as handle:
             json.dump({"since": time.time() - how.get("started_ago", 0)}, handle)
@@ -61,7 +65,7 @@ def draw(argv: list[str]) -> int:
     from engine_trial import pictures
 
     how = behaviour()
-    load(how)
+    loads(how)
     seed = int(value(argv, "--seed") or 0)
     print("loading the model…", flush=True)
     if seed == 99:
@@ -96,41 +100,87 @@ def draw(argv: list[str]) -> int:
 
 def chat() -> int:
     typed = sys.stdin.read()
-    load(behaviour())
-    if "/draw with 7\n" in typed and not behaviour().get("silent_chat"):
+    loads(behaviour())
+    drawn = [("tool", "Drew 1 image, 1024x1024 PNG, with Z-Image-Turbo in 70 s; the user can see it, you cannot."),
+             ("assistant", "I drew a lighthouse.")]
+    rows = drawn if "/draw with 7\n" in typed else [("user", typed.splitlines()[0]), ("assistant", "Paris")]
+    marked = None
+    if behaviour().get("silent_chat"):
+        rows = [("assistant", "")]
+    if behaviour().get("breaks_off"):
+        # As gglib saves a reply that did not finish: its last row is marked, and the chat exits 0.
+        rows, marked = [("user", "hi"), ("assistant", "I will look."), ("tool", "a file"), ("assistant", "Par")], '{"incomplete": true}'
+    if typed.endswith("\n/quit\n"):
         with sqlite3.connect(os.path.join(DATA, "gglib.db")) as db:
-            rows = [("tool", "Drew 1 image, 1024x1024 PNG, with Z-Image-Turbo in 70 s; the user can see it, you cannot."),
-                    ("assistant", "I drew a lighthouse.")]
-            db.executemany(f"INSERT INTO chat_messages (conversation_id, role, content) VALUES ({SESSION}, ?, ?)", rows)
+            made = [(*row, marked if at == len(rows) else None) for at, row in enumerate(rows, 1)]
+            db.executemany(f"INSERT INTO chat_messages (conversation_id, role, content, metadata) VALUES ({SESSION}, ?, ?, ?)", made)
     print(f"Session #{SESSION} saved.")
     end(behaviour(), "chat")
     return 0
 
 
+def question(argv: list[str]) -> int:
+    """`gglib q`: the plain question's answer, or the word in the file the tool may read."""
+    how = behaviour()
+    loads(how)
+    if how.get("q_fails"):
+        print(how["q_fails"])
+        return 1
+    if value(argv, "--tools") == "read_file" and "--no-tools" not in argv:
+        with open("note.txt", encoding="utf-8") as handle:
+            print(how.get("tool_answer") or handle.read().split()[-1].rstrip("."))
+    else:
+        print(how.get("answer", "Paris."), plan()["key"] if how.get("says_the_key") else "")
+    return 0
+
+
+def status() -> int:
+    """`gglib daemon status`, which writes to stderr as gglib does."""
+    print("  Status:  running at http://127.0.0.1:1\n  PID:     1", file=sys.stderr)
+    print(f"  Proxy:   {plan().get('endpoint') or 'Off'}\n  API key: Required", file=sys.stderr)
+    if plan().get("pinned"):
+        print("  Unpin:   gglib proxy  (serve every model again)", file=sys.stderr)
+    return 0
+
+
 def gglib(argv: list[str]) -> int:
     known = {
-        ("config", "paths"): f"version = 0.38.0-rc.1\nresource_root = {DATA}\ndatabase_path = {DATA}/gglib.db\nsd_server_path = {SERVER}",
+        ("config", "paths"): f"version = 0.38.0-rc.1\nresource_root = {DATA}\ndatabase_path = {DATA}/gglib.db\n"
+                             f"llama_server_path = {server('llama')}\nsd_server_path = {server('sd')}",
         ("config", "llama"): '{"acceleration": "Metal"}',
-        ("model", "explain"): f"\n  Launch for Z-Image-Turbo (id 7)\n  '{SERVER}' --diffusion-model {ROOT}/image.gguf --listen-port 0\n",
+        ("model", "explain"): f"\n  Launch for Z-Image-Turbo (id 7)\n  '{server('sd')}' --diffusion-model {ROOT}/image.gguf --listen-port 0\n",
     }
     if argv[0] == "draw":
         return draw(argv)
     if argv[0] == "chat":
         return chat()
-    if argv[:3] == ["config", "sd", "install"]:
-        release = os.environ.get("GGLIB_SD_RELEASE", "none")
+    if argv[0] == "q":
+        return question(argv)
+    if argv[:2] == ["daemon", "status"]:
+        return status()
+    if argv[:3] == ["config", "reveal", "proxy-api-key"]:
+        print("proxy-api-key, as stored", file=sys.stderr)
+        print(plan()["key"])
+        return 0
+    if argv[0] == "config" and argv[2:3] == ["install"]:
+        engine = argv[1]
+        release = os.environ.get(f"GGLIB_{engine.upper()}_RELEASE", "none")
+        if os.path.exists(RUNNING):
+            print(f"a model is running on {engine}-server. Stop it before installing")
+            return 1
         if plan().get("install_fails"):
             # As a download that dies part-way: the old server is gone.
-            os.unlink(SERVER)
+            os.unlink(server(engine))
             print("the download stopped")
             return 1
         if plan().get("install_does_nothing"):
             return 0
-        shutil.rmtree(os.path.join(DATA, ".sd"))
-        shutil.copytree(os.path.join(ROOT, "releases", release), os.path.join(DATA, ".sd"))
+        shutil.rmtree(os.path.join(DATA, f".{engine}"))
+        shutil.copytree(os.path.join(ROOT, "releases", release), os.path.join(DATA, f".{engine}"))
         return 0
     if argv[:2] == ["model", "inspect"]:
-        served = "\n  Serving        : yes (port 9000)" if argv[2] == "7" and os.path.exists(RUNNING) else ""
+        on = {"llama": "4", "sd": "7"}[plan()["engine"]]
+        served = "\n  Serving        : yes (port 9000)" if argv[2] == on and os.path.exists(RUNNING) else ""
         print(f"  File           : {ROOT}/image.gguf\n    VAE          : {'missing' if argv[2] == '8' else '/vae'}{served}")
         return 0
     if argv[:2] == ["model", "unload"]:
@@ -179,7 +229,9 @@ def main() -> int:
     if name == "ps" and "-p" not in argv and os.path.exists(RUNNING):
         with open(RUNNING, encoding="utf-8") as handle:
             up = int(time.time() - json.load(handle)["since"])
-        print(f"{PID} {up // 60:02d}:{up % 60:02d} {SERVER} --listen-ip 127.0.0.1 --listen-port {plan()['port']}")
+        engine = plan()["engine"]
+        flag = {"llama": "--port", "sd": "--listen-port"}[engine]
+        print(f"{PID} {up // 60:02d}:{up % 60:02d} {server(engine)} --host 127.0.0.1 {flag} {plan()['port']}")
     if name == "ps" and "-p" in argv:
         print(plan().get("programs", {}).get(value(argv, "-p"), ""))
     if name == "lsof":

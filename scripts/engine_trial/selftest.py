@@ -16,6 +16,7 @@ import http.server
 import io
 import json
 import os
+import re
 import select
 import shutil
 import signal
@@ -27,15 +28,22 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.parse
 import zlib
 from unittest import mock
 
-from . import additions, approval, common, models, pictures, pull, report, runner, sd, state
+from . import additions, approval, common, endpoint, llama, models, pictures, pull, report, runner, sd, state
 from .common import FIXTURE, SCRIPTS, Refusal
 
 OLD_RELEASE, NEW_RELEASE = "master-1025-8ee08e3", "master-1094-3bad892"
 OLD_LINE = "stable-diffusion.cpp version unknown, commit 8ee08e3"
 NEW_LINE = "stable-diffusion.cpp version unknown, commit 3bad892"
+LLAMA_OLD, LLAMA_NEW = "b12359", "b12400"
+LLAMA_OLD_LINE, LLAMA_NEW_LINE = "version: 1.0.0-dev (build 12359, commit b1b770d90)", "version: 1.0.0-dev (build 12400, commit c2c881ea1)"
+# The endpoint's key on a planted machine. No file and no line of a run may hold it.
+KEY = "zq7-3f9c2a71e5d8b604"
+# Text that a cut to 200 characters would end inside the key.
+CUT_KEY = "x" * 190 + KEY
 BASE_COMMIT, HEAD_COMMIT, LATER_COMMIT = "0" * 40, "4b1d2c3e" * 5, "9f8e7d6c" * 5
 RUST = 'pub const {constant}: &str = "{release}";\n'
 
@@ -52,7 +60,7 @@ REAL_ROUTES = {
 
 SERVER = """#!/bin/sh
 case "$1" in
-  --version) echo; echo "stable-diffusion.cpp version unknown, commit {commit}"; exit 0 ;;
+  --version) echo; echo "{line}"; exit 0 ;;
   --help) printf '%s\\n' 'Svr Options:' {options}; exit 0 ;;
 esac
 {start}
@@ -95,31 +103,40 @@ def plant_file(path: str, text: str) -> None:
         handle.write(text)
 
 
-def plant_server(path: str, commit: str, flags: list[str], routes: list[str], start: str) -> None:
-    """A server that answers as sd-server does, its routes after its text as a binary holds them."""
+def plant_server(path: str, line: str, flags: list[str], routes: list[str], start: str, library: str = "") -> None:
+    """A server that answers as the engine's does, its routes as a binary holds them: in it, or in the library beside it."""
     options = " ".join(f"'  {flag:<30} what it does'" for flag in flags)
-    plant_file(path, SERVER.format(commit=commit, options=options, start=start))
-    with open(path, "ab") as handle:
+    plant_file(path, SERVER.format(line=line, options=options, start=start))
+    with open(os.path.join(os.path.dirname(path), library) if library else path, "ab") as handle:
         handle.write(b"\0" + b"\0".join(route.encode() for route in routes) + b"\0")
     os.chmod(path, 0o755)
 
 
 class Planted:
-    """A machine with one image model, one chat model, an installed engine and a bump of it."""
+    """A machine with one image model that draws, one chat model, both engines and a bump of `engine`."""
 
-    def __init__(self, root: str):
-        self.root = root
+    def __init__(self, root: str, engine: str = "sd"):
+        self.root, self.engine = root, engine
+        self.old, self.new = (LLAMA_OLD, LLAMA_NEW) if engine == "llama" else (OLD_RELEASE, NEW_RELEASE)
         self.data = os.path.join(root, "data")
         common_flags, common_routes = ["-h, --help", "--listen-port <int>"], ["/etc/ssl/cert.pem", "/v1/models"]
-        for release, line, flags, routes, start in (
-            (OLD_RELEASE, OLD_LINE, ["--gone"], [], LISTENS),
-            (NEW_RELEASE, NEW_LINE, ["--max-ram <string>"], ["/loras"], REFUSES),
+        library = "libllama-server-impl.dylib"
+        for kind, release, line, flags, routes, start, beside in (
+            ("sd", OLD_RELEASE, OLD_LINE, ["--gone"], [], LISTENS, ""),
+            ("sd", NEW_RELEASE, NEW_LINE, ["--max-ram <string>"], ["/loras"], REFUSES, ""),
+            ("llama", LLAMA_OLD, LLAMA_OLD_LINE, ["--gone"], [], REFUSES, library),
+            ("llama", LLAMA_NEW, LLAMA_NEW_LINE, ["--quick", "--mcp-more <n>"], ["/v1/systemone"], REFUSES, library),
         ):
             folder = os.path.join(root, "releases", release)
-            plant_server(os.path.join(folder, "bin", "sd-server"), line.split()[-1], common_flags + flags, common_routes + routes, start)
+            server = os.path.join(folder, "bin", f"{kind}-server")
+            plant_server(server, line, common_flags + flags, common_routes + routes, start, beside)
             record = {"version": release, "platform": "macOS universal (Metal)", "installed_at": "2026-11-17T09:30:00+00:00"}
-            plant_file(os.path.join(folder, "sd-config.json"), json.dumps(record))
-        shutil.copytree(os.path.join(root, "releases", OLD_RELEASE), os.path.join(self.data, ".sd"))
+            plant_file(os.path.join(folder, f"{kind}-config.json"), json.dumps(record))
+        for kind, release in (("sd", OLD_RELEASE), ("llama", LLAMA_OLD)):
+            shutil.copytree(os.path.join(root, "releases", release), os.path.join(self.data, f".{kind}"))
+        # What common/arg.cpp says of the new flags: the second is of a row, `mcp_`.
+        options = "add_opt(common_arg({\"--quick\"}, params.quick = true));\nadd_opt(common_arg({\"--mcp-more\"}, params.mcp_more = n));\n"
+        plant_file(os.path.join(root, "commits", LLAMA_NEW, "common", "arg.cpp"), options)
         for folder in ("bin", "home", "cwd"):
             os.makedirs(os.path.join(root, folder))
         for name in ("gglib", "gh", "ps", "lsof", "open"):
@@ -128,38 +145,41 @@ class Planted:
             os.symlink(shutil.which(name) or f"/no/{name}", os.path.join(root, "bin", name))
         plant_file(os.path.join(root, "bin", "python3"), f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
         os.chmod(os.path.join(root, "bin", "python3"), 0o755)
-        for name in ("image.gguf", "chat.gguf"):
-            plant_file(os.path.join(root, name), "a model\n" * 100)
+        for name, size in (("image.gguf", 100), ("embed.gguf", 1), ("chat.gguf", 100), ("big.gguf", 200)):
+            plant_file(os.path.join(root, name), "a model\n" * size)
         with contextlib.closing(sqlite3.connect(os.path.join(self.data, "gglib.db"))) as db, db:
-            db.execute("CREATE TABLE models (id INTEGER, name TEXT, file_path TEXT, image_family TEXT)")
+            db.execute("CREATE TABLE models (id INTEGER, name TEXT, file_path TEXT, image_family TEXT, tags TEXT)")
             db.executemany(
-                "INSERT INTO models VALUES (?, ?, ?, ?)",
-                [(4, "Chat", f"{root}/chat.gguf", None), (7, "Z-Image-Turbo", f"{root}/image.gguf", "z-image"),
-                 (8, "Half a model", f"{root}/image.gguf", "flux1")],
+                "INSERT INTO models VALUES (?, ?, ?, ?, ?)",
+                [(3, "Embedder", f"{root}/embed.gguf", None, '["embedding"]'), (4, "Chat", f"{root}/chat.gguf", None, "[]"),
+                 (5, "Big chat", f"{root}/big.gguf", None, "[]"), (7, "Z-Image-Turbo", f"{root}/image.gguf", "z-image", "[]"),
+                 (6, "Unlisted", f"{root}/big.gguf", None, "[]"),
+                 (8, "Half a model", f"{root}/image.gguf", "flux1", "[]")],
             )
             db.execute("CREATE TABLE settings_kv (key TEXT, value TEXT)")
             db.execute(
-                "CREATE TABLE chat_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, conversation_id INTEGER, role TEXT, content TEXT, "
+                "CREATE TABLE chat_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, conversation_id INTEGER, role TEXT, content TEXT, metadata TEXT, "
                 "created_at TEXT NOT NULL DEFAULT (datetime('now')))"
             )
-        for commit, release in ((BASE_COMMIT, OLD_RELEASE), (HEAD_COMMIT, NEW_RELEASE), (LATER_COMMIT, NEW_RELEASE)):
-            self.commit(commit, release, ["--gone"] if release == OLD_RELEASE else ["--max-ram <string>"])
+        came = ["--quick", "--mcp-more <n>"] if engine == "llama" else ["--max-ram <string>"]
+        for commit, release in ((BASE_COMMIT, self.old), (HEAD_COMMIT, self.new), (LATER_COMMIT, self.new)):
+            self.commit(commit, release, ["--gone"] if release == self.old else came)
         self.pull(HEAD_COMMIT)
-        self.port = 0
+        self.port, self.endpoint = 0, ""
         self.behave()
 
     def commit(self, commit: str, release: str, flags: list[str]) -> None:
-        for engine, pin in (("llama", "b12359"), ("sd", release)):
+        for engine, pin in {"llama": LLAMA_OLD, "sd": OLD_RELEASE, self.engine: release}.items():
             spec = common.ENGINES[engine]
             plant_file(os.path.join(self.root, "commits", commit, spec["pin_file"]), RUST.format(constant=spec["constant"], release=pin))
         text = "Svr Options:\n" + "".join(f"  {flag:<30} what it does\n" for flag in flags)
-        plant_file(os.path.join(self.root, "commits", commit, "contracts/upstream/sd/help.txt"), text)
+        plant_file(os.path.join(self.root, "commits", commit, f"contracts/upstream/{self.engine}/help.txt"), text)
 
     def pull(self, head: str, red: str = "Test (Rust)") -> None:
         fields = {
             "state": "OPEN", "isCrossRepository": False, "headRefOid": head, "baseRefOid": BASE_COMMIT,
             "url": "https://example.invalid/pull/9",
-            "files": [{"path": path} for path in (common.ENGINES["sd"]["pin_file"], "contracts/upstream/sd/help.txt", "README.md")],
+            "files": [{"path": path} for path in (common.ENGINES[self.engine]["pin_file"], f"contracts/upstream/{self.engine}/help.txt", "README.md")],
             "statusCheckRollup": [
                 {"name": red, "conclusion": "FAILURE", "detailsUrl": "https://example.invalid/runs/1/job/2"},
                 {"name": "CI Success", "conclusion": "FAILURE"},
@@ -171,7 +191,15 @@ class Planted:
     def behave(self, **how: object) -> None:
         """How the candidate behaves, and whether its install fails."""
         candidate = {"tint": 9, **how.pop("candidate", {})}
-        plant_file(os.path.join(self.root, "plan.json"), json.dumps({"port": self.port, NEW_RELEASE: candidate, **how}))
+        plan = {"engine": self.engine, "port": self.port, "endpoint": self.endpoint, "key": KEY, self.new: candidate, **how}
+        plant_file(os.path.join(self.root, "plan.json"), json.dumps(plan))
+
+    def behaviour(self) -> dict:
+        """How the engine installed now behaves."""
+        with open(os.path.join(self.data, f".{self.engine}", f"{self.engine}-config.json"), encoding="utf-8") as handle:
+            release = json.load(handle)["version"]
+        with open(os.path.join(self.root, "plan.json"), encoding="utf-8") as handle:
+            return json.load(handle).get(release, {})
 
     @property
     def environment(self) -> dict[str, str]:
@@ -179,11 +207,12 @@ class Planted:
         return {**kept, "HOME": os.path.join(self.root, "home"), "PATH": f"{self.root}/bin:/usr/bin:/bin:/usr/sbin:/sbin"}
 
     def settings(self) -> dict[str, str]:
-        return {"resource_root": self.data, "sd_server_path": os.path.join(self.data, ".sd", "bin", "sd-server")}
+        servers = {f"{kind}_server_path": os.path.join(self.data, f".{kind}", "bin", f"{kind}-server") for kind in ("llama", "sd")}
+        return {"resource_root": self.data, **servers}
 
     def install(self, release: str) -> None:
         """Another engine in place of the installed one, with no word to anyone."""
-        engine = os.path.join(self.data, ".sd")
+        engine = os.path.join(self.data, f".{self.engine}")
         shutil.rmtree(engine)
         shutil.copytree(os.path.join(self.root, "releases", release), engine)
 
@@ -192,7 +221,7 @@ class Planted:
         shutil.copy(os.path.join(self.root, "releases", NEW_RELEASE, "bin", "sd-server"), os.path.join(folder, "bin", "sd-server"))
 
     def line(self) -> str | None:
-        return common.version_of("sd", self.settings()["sd_server_path"])
+        return common.version_of(self.engine, self.settings()[f"{self.engine}_server_path"])
 
     def trial(self, name: str = "9") -> state.Trial:
         trial = state.Trial(self.settings(), name)
@@ -201,9 +230,9 @@ class Planted:
 
 
 @contextlib.contextmanager
-def planted(root: str):
+def planted(root: str, engine: str = "sd"):
     """A planted machine, in force for the commands run inside."""
-    machine = Planted(root)
+    machine = Planted(root, engine)
     with mock.patch.dict(os.environ, machine.environment, clear=True):
         yield machine
 
@@ -226,6 +255,88 @@ def answering(statuses: dict[str, int] | None = None):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         yield server.server_address[1], asked
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def frames_of(how: dict) -> list[dict]:
+    """The frames of a planted streamed reply: thinking, words, a call in two parts, and the engine's own figures."""
+
+    def delta(**fields: object) -> dict:
+        return {"choices": [{"delta": fields}]}
+
+    call = [
+        delta(tool_calls=[{"index": 0, "function": {"name": how.get("call_name", "get_weather"), "arguments": '{"city": '}}]),
+        delta(tool_calls=[{"index": 0, "function": {"arguments": how.get("arguments_end", '"Paris"}')}}]),
+    ]
+    words = [delta(content=part) for part in how.get("words", ["I will ", "look."])]
+    figures = {"choices": [], "usage": {"completion_tokens": 30}, "timings": {"predicted_n": 30, "predicted_per_second": how.get("rate", 40.0)}}
+    return [delta(role="assistant", content=None), delta(reasoning_content="The user"), *words, *([] if how.get("no_call") else call), figures]
+
+
+@contextlib.contextmanager
+def serving(machine: Planted):
+    """gglib's endpoint and the engine's own server, planted as one on a free port; says what it was asked."""
+    asked: list[str] = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def refused(self) -> bool:
+            """Whether the key is missing, or the planted endpoint fails, saying the key back as a careless one might."""
+            given = self.headers.get("Authorization")
+            if given == f"Bearer {KEY}" and not (self.command == "POST" and machine.behaviour().get("says_the_key")):
+                return False
+            # "late" puts the key across the 2000th byte of the body, behind lines of nothing.
+            late = machine.behaviour().get("says_the_key") == "late"
+            words = "upstream failed for "
+            pad = "\n" * (2000 - len(words) - len("Bearer ") - 8) if late else ""
+            self.give(500, f"{pad}{words}{given}".encode())
+            return True
+
+        def give(self, status: int, body: bytes) -> None:
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self) -> None:
+            asked.append(self.path)
+            if self.path != "/v1/models":
+                self.send_error(404)
+            elif not self.refused():
+                listed = [{"id": "Chat:coding", "gglib_id": 4, "profile": "coding"}, {"id": "Chat", "gglib_id": 4},
+                          {"id": "Big chat", "gglib_id": 5}]
+                self.give(200, json.dumps({"data": listed}).encode())
+
+        def do_POST(self) -> None:
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            asked.append(f"{self.path} {body['model']}")
+            if self.refused():
+                return
+            if drips := machine.behaviour().get("drips"):
+                # Bytes that never come to an end, for as long as anyone reads them.
+                until = time.monotonic() + 20
+                with contextlib.suppress(OSError):
+                    if drips != "headers":
+                        self.send_response(200)
+                        self.end_headers()
+                    while time.monotonic() < until:
+                        self.wfile.write(b'data: {"choices": []}\n' if drips == "frames" else b"x")
+                        time.sleep(0.05)
+                return
+            frames = [f"data: {json.dumps(frame)}\n\n" for frame in frames_of(machine.behaviour())]
+            self.give(200, (": waiting\n\n" + "".join(frames) + "data: [DONE]\n\n").encode())
+
+        def log_message(self, *_: object) -> None:
+            pass
+
+    server = socketserver.TCPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    machine.port = server.server_address[1]
+    machine.endpoint = f"On at http://127.0.0.1:{machine.port}/v1"
+    machine.behave()
+    try:
+        yield asked
     finally:
         server.shutdown()
         server.server_close()
@@ -818,13 +929,12 @@ def steps_held(results: Results, machine: Planted) -> None:
 def rehearsal(results: Results, machine: Planted) -> None:
     check, refused = results.check, results.refused
     with open(os.path.join(machine.root, "plan.json"), "w", encoding="utf-8") as handle:
-        json.dump({"port": 1, "install_fails": True}, handle)
+        json.dump({"engine": "sd", "port": 1, "install_fails": True}, handle)
     code, said = heard(lambda: runner.start(None, "sd", "7"))
     check("a rehearsal passes with nothing installed", code == 0 and machine.line() == OLD_LINE, said)
     check("a rehearsal names no approve command", "engine-trial-approve" not in said, said)
     now = machine.trial("rehearsal-sd").state
     check("a rehearsal finds nothing added", not now["additions"] and not now["gone"], now["additions"])
-    refused("a rehearsal of an engine with no checks", lambda: runner.start(None, "llama", ""), "no checks for llama.cpp")
     refused("a model that is not an image model", lambda: runner.start(None, "sd", "4"), "4 is not the id of an image model")
     refused("a model asked for that lacks a file", lambda: runner.start(None, "sd", "8"), "it lacks VAE")
     machine.pull(HEAD_COMMIT, red="Clippy")
@@ -832,11 +942,218 @@ def rehearsal(results: Results, machine: Planted) -> None:
     check("another red check is not expected", [ok for _, ok, _ in found] == [False, False], found)
 
 
+def streams(results: Results) -> None:
+    """Reading a streamed reply, and what is wrong with one."""
+    check = results.check
+
+    def read(frames: list[dict], done: bool = True) -> dict:
+        lines = [f"data: {json.dumps(frame)}\n".encode() for frame in frames] + ([b"data: [DONE]\n"] if done else [])
+        return endpoint.gathered(lines, time.monotonic())
+
+    good = read(frames_of({}))
+    check("a call's parts are joined", good["calls"] == [{"name": "get_weather", "arguments": '{"city": "Paris"}'}], good)
+    check("thinking and words are kept apart", (good["thinking"], good["content"]) == ("The user", "I will look."), good)
+    check("the engine's own speed is taken", (good["rate"], good["tokens"]) == (40.0, 30), good)
+    check("a good reply has nothing wrong", llama.wrong_with(good) is None, llama.wrong_with(good))
+    for name, how, words in (
+        ("a reply with no call", {"no_call": True}, "no tool call came"),
+        ("arguments cut short", {"arguments_end": '"Par'}, "are not a JSON object"),
+        ("thinking split over two frames", {"words": ["<thi", "nk>hm"]}, "holds <think>"),
+        ("a call of another function", {"call_name": "get_time"}, "the call is of get_time, not get_weather"),
+        *((f"{mark} in the text", {"words": [f"hm {mark} ok"]}, f"holds {mark}")
+          for mark in ("<think>", "</think>", "[THINK]", "[/THINK]", "<|channel|>", "<|channel>", "<tool_call>")),
+    ):
+        wrong = llama.wrong_with(read(frames_of(how)))
+        check(f"{name} is wrong", words in (wrong or ""), wrong)
+    with open(os.path.join(SCRIPTS, "..", "crates", "gglib-core", "src", "normalize", "residue.rs"), encoding="utf-8") as handle:
+        listed = handle.read().split("KNOWN_RESIDUE_MARKERS: &[&str] = &[", 1)[1].split("];", 1)[0]
+    check("a call's marks are gglib's own", listed.split('"')[1::2] == list(llama.CALLS), listed)
+    check("a stream cut short is wrong", "before it said it was done" in (llama.wrong_with(read(frames_of({}), False)) or ""))
+    broken = read([{"error": {"message": "out of memory"}}])
+    check("a stream that fails is wrong", "out of memory" in (llama.wrong_with(broken) or ""), broken)
+    clock = iter([1.0, 3.0])
+    with mock.patch.object(endpoint.time, "monotonic", lambda: next(clock)):
+        lines = [f"data: {json.dumps(frame)}\n".encode() for frame in (
+            {"choices": [{"delta": {"content": "a"}}]}, {"choices": [{"delta": {"content": "b"}}]},
+            {"choices": [], "usage": {"completion_tokens": 10}})]
+        timed = endpoint.gathered([*lines, b"data: [DONE]\n"], 0.0)
+    check("with no speed of its own, tokens are counted against the clock", (timed["first"], timed["rate"]) == (1.0, 5.0), timed)
+
+
+def held_key(machine: Planted, *said: str) -> list[str]:
+    """Where the endpoint's key is, or its first part, among what a run wrote and printed."""
+    found = [f"what was printed: {text}" for text in said if KEY[:6] in text]
+    for at, _, names in os.walk(os.path.join(machine.data, "engine-trial")):
+        for name in names:
+            with open(os.path.join(at, name), "rb") as handle:
+                if KEY[:6].encode() in handle.read():
+                    found.append(os.path.join(at, name))
+    return found
+
+
+def llama_runs(results: Results, machine: Planted) -> None:
+    check, refused = results.check, results.refused
+    running = os.path.join(machine.root, "running.json")
+    refused("a run with the endpoint off", lambda: runner.start(9, None, ""), "endpoint is not on")
+    with serving(machine) as asked:
+        machine.behave(pinned=True)
+        refused("a run with the endpoint pinned", lambda: runner.start(9, None, ""), "serves one model only")
+        refused("a model that chats with no one", lambda: runner.start(9, None, "3"), "3 is not the id of a chat model")
+        refused("a model the endpoint does not list", lambda: (machine.behave(), runner.start(9, None, "6")), "does not list Unlisted")
+
+        # A good run, begun with a model loaded and a candidate that writes at 70% of the speed.
+        plant_file(running, json.dumps({"since": time.time() - 1000}))
+        machine.behave(candidate={"rate": 28.0})
+        asked.clear()
+        code, said = heard(lambda: runner.start(9, None, ""))
+        trial = machine.trial()
+        made = [(c["side"], c["name"], c["ok"]) for c in trial.state["checks"]]
+        want = [(side, name, True) for side in ("old", "new") for name in ("answer", "tool", "stream", "chat")]
+        check("a good llama run makes every check on both sides", code == 0 and made == want, (code, made, said))
+        check("a llama candidate that passes stays installed", machine.line() == LLAMA_NEW_LINE, machine.line())
+        check("what will be unloaded is named first", "Unloads what is loaded now: Chat\n" in said.split("Saving a copy")[0], said)
+        check("the model asked is said, with why", "Asks Chat, because it is loaded." in said, said)
+        check("the endpoint is asked for the model by its own name", asked.count("/v1/chat/completions Chat") == 2, asked)
+        check("a new llama route is asked once", asked.count("/v1/systemone") == 1 and "/health" not in asked, asked)
+        names = [(a["name"], a["row"], a["get"]) for a in trial.state["additions"]]
+        want_names = [("--mcp-more", "mcp-gateway", None), ("--quick", "", None), ("/v1/systemone", "", "404")]
+        check("llama's additions are read", names == want_names, names)
+        check("a slower candidate is shown", "Chat: the candidate writes 28.0 tokens a second, and the old engine 40.0" in said, said)
+        with open(trial.path("report.md"), encoding="utf-8") as handle:
+            text = handle.read()
+        with open(trial.path("run.log"), encoding="utf-8") as handle:
+            words = re.findall(r"--tools read_file .*\nexit 0 .*\n(\w+)\n", handle.read())
+        check("each file to read has a word of its own", len(words) == len(set(words)) == 2, words)
+        check("the report has the speeds", "| Chat | tokens a second | 40.0 | 28.0 |" in text and "Pictures" not in text, text)
+        check("a good run leaves the key nowhere", not held_key(machine, said), held_key(machine, said))
+        llama_approval(results, machine, trial)
+        heard(lambda: runner.revert(9))
+        check("revert puts the old llama back", machine.line() == LLAMA_OLD_LINE, machine.line())
+
+        # Each fault of the candidate blocks it, and the old engine comes back.
+        for how, words in (
+            ({"no_call": True}, ["stream: no tool call came"]),
+            ({"answer": "<think>France...</think>Paris", "tool_answer": "I cannot read files.", "silent_chat": True},
+             ["answer: the answer holds <think>", "tool: the answer does not hold the word", "chat: no whole reply was saved in the chat"]),
+            ({"answer": "Lyon", "says_the_key": True},
+             ["answer: the answer is not Paris: Lyon [hidden]",
+              "stream: the endpoint answered POST /chat/completions with 500: upstream failed for Bearer [hidden]"]),
+            ({"answer": CUT_KEY, "tool_answer": CUT_KEY, "call_name": CUT_KEY, "breaks_off": True},
+             ["answer: the answer is not Paris: x", "tool: the answer does not hold the word", "stream: the call is of x",
+              "chat: no whole reply was saved in the chat"]),
+            ({"q_fails": CUT_KEY, "arguments_end": CUT_KEY},
+             ["answer: exit 1: x", "tool: exit 1: x", "stream: the call's arguments are not a JSON object: {"]),
+        ):
+            machine.behave(candidate=how)
+            code, said = heard(lambda: runner.start(9, None, "4"))
+            blocked = [line for line in said.splitlines() if line.startswith("  - ")]
+            wanted = [f"  - Chat: {line}" for line in words]
+            right = len(blocked) == len(wanted) and all(line.startswith(want) for line, want in zip(blocked, wanted))
+            check(f"a llama candidate is blocked for {words}", code == 1 and right, said)
+            check(f"the old llama is back after {words}", machine.line() == LLAMA_OLD_LINE, machine.line())
+            check(f"the key is nowhere after {words}", not held_key(machine, said), held_key(machine, said))
+        # At exactly the share it is not slower.
+        machine.behave(candidate={"rate": 32.0})
+        _, said = heard(lambda: runner.start(9, None, ""))
+        check("a candidate a fifth slower is not shown", "tokens a second" not in said, said)
+        heard(lambda: runner.revert(9))
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(running)
+        code, said = heard(lambda: runner.start(None, "llama", "4 5"))
+        check("a llama rehearsal installs nothing", code == 0 and machine.line() == LLAMA_OLD_LINE, said)
+        with open(machine.trial("rehearsal-llama").path("run.log"), encoding="utf-8") as handle:
+            unloads = handle.read().count("gglib model unload 4: exit 0")
+        check("each model's first answer is from nothing loaded", unloads == 3, unloads)
+
+        # The endpoint's own words have the key taken out before the trial sees them.
+        machine.install(LLAMA_NEW)
+        machine.behave(candidate={"says_the_key": True})
+        asked_at = endpoint.Endpoint(f"http://127.0.0.1:{machine.port}/v1", KEY)
+        refused("an endpoint that says the key", lambda: asked_at.stream({"model": "Chat"}, 60), "upstream failed for Bearer [hidden]")
+        machine.behave(candidate={"says_the_key": "late"})
+        refused("an endpoint that says the key across its cut", lambda: asked_at.stream({"model": "Chat"}, 60), "upstream failed for Bearer [hidden]")
+        # A key the owner typed changes shape inside JSON and inside a URL.
+        typed = 'p"q\\r+s/t \u00e9'
+        shaped = [json.dumps(typed), json.dumps(typed, ensure_ascii=False), urllib.parse.quote(typed, safe=""), urllib.parse.quote_plus(typed)]
+        by_endpoint = [endpoint.Endpoint("http://127.0.0.1:1/v1", typed).hide(f"x {shape} y") for shape in shaped]
+        check("a typed key is taken out in each shape text holds it in", all("q" not in text and "[hidden]" in text for text in by_endpoint), by_endpoint)
+        keeps = machine.trial("shapes")
+        keeps.hidden.add(typed)
+        by_trial = [keeps.hide(f"x {shape} y") for shape in shaped]
+        check("a trial takes a typed key out in each shape too", all("q" not in text and "[hidden]" in text for text in by_trial), by_trial)
+        for drips in ("bytes", "frames", "headers"):
+            machine.behave(candidate={"drips": drips})
+            began = time.monotonic()
+            refused(f"an endpoint that drips {drips}", lambda: asked_at.stream({"model": "Chat"}, 1), "still answering", "after 1 s")
+            check(f"an endpoint that drips {drips} is ended in time", time.monotonic() - began < 10, time.monotonic() - began)
+        machine.install(LLAMA_OLD)
+
+        # A failure's own words, which reach the terminal through the refusal.
+        def fails(checks: llama.Checks, _side: str, _model: dict) -> None:
+            checks.trial.hidden.add(KEY)
+            raise Refusal(f"planted {KEY}")
+
+        machine.behave()
+        with mock.patch.object(llama.Checks, "batch", fails):
+            refused("a run that fails over the key", lambda: runner.start(9, None, "4"), "the trial did not finish: planted [hidden]")
+
+    # Which model is asked: the default, else one loaded, else the smallest that chats.
+    database = os.path.join(machine.data, "gglib.db")
+    if os.path.exists(running):
+        os.unlink(running)
+    check("the smallest chat model is asked", models.chat_models("gglib", database, "")[0]["id"] == 4)
+    with contextlib.closing(sqlite3.connect(database)) as db, db:
+        db.execute("INSERT INTO settings_kv VALUES ('default_model_id', '5')")
+    plant_file(running, json.dumps({"since": time.time()}))
+    check("the default is asked before a loaded one", models.chat_models("gglib", database, "")[0]["id"] == 5)
+    check("a chat draw is with a loaded one first", models.chat_model("gglib", database)["id"] == 4)
+    check("models are narrowed by id", [m["id"] for m in models.chat_models("gglib", database, "5, 4")] == [5, 4])
+
+
+def llama_approval(results: Results, machine: Planted, trial: state.Trial) -> None:
+    """Approving a llama.cpp candidate: no pictures, and the line for the reading of its flags."""
+    check = results.check
+    errors = io.StringIO()
+    with contextlib.redirect_stderr(errors):
+        code, printed = heard(lambda: approval.approve(9, True))
+    facts = json.loads(printed.split("```json\n")[1].split("```")[0])
+    check("a llama comment is of llama", code == 0 and printed.startswith(f"/tried llama {LLAMA_NEW}\n") and facts["used"]["replies"] == 2, printed)
+    check("no line is filled while a flag is undecided", "/approve" not in printed + errors.getvalue(), errors.getvalue())
+
+    questions: list[str] = []
+    given = ["", "2", "#12", "1", LLAMA_NEW]
+
+    def answer(question: str) -> str:
+        questions.append(question)
+        return given.pop(0)
+
+    code, said = heard(lambda: approval.approve(9, False, answer))
+    check("a llama approval asks nothing of pictures", code == 0 and not any("pairs" in question for question in questions), questions)
+    condition, _, line = said.rstrip().rpartition("\n")
+    want = ("/approve help_diff.options keeping, because each flag that came was decided: "
+            "--mcp-more, gglib should use it: #12; --quick, nothing to do")
+    asked_alone = [line for line in said.splitlines() if line.startswith("/v1/systemone, a route")]
+    check("a new llama route that answered 404 is asked about alone", len(asked_alone) == 1 and additions.CANNOT_TELL in asked_alone[0]
+          and questions.count("1, 2 or 3: ") == 2, (asked_alone, questions))
+    check("the reading's line is filled from the decisions", line == want, line)
+    check("the reading's line has its condition above it", "If the `ADR criterion moved` check is red" in condition.splitlines()[-1], condition)
+    with open(os.path.join(machine.root, "posted.md"), encoding="utf-8") as handle:
+        check("the reading's line is not posted", "/approve" not in handle.read())
+    folder = os.path.join(machine.root, "reading")
+    plant_file(os.path.join(folder, "observed.json"), '{"help_diff.options": {"adr": "0012", "value": ["--quick"]}}')
+    plant_file(os.path.join(folder, "approvals.json"), "{}")
+    plant_file(os.path.join(folder, "comment.txt"), f"{line}\n")
+    argv = [common.script("approve_reading.sh"), *(os.path.join(folder, name) for name in ("observed.json", "approvals.json", "comment.txt"))]
+    code, out = common.run(argv, 60)
+    check("approve_reading.sh takes the line", code == 0, out)
+
+
 def self_test() -> bool:
     results = Results()
     readers(results)
     picture_files(results)
     added(results)
+    streams(results)
     # The release is asked for on a terminal: a real one, since a terminal is
     # what `ask` opens, and nowhere else. Windows has neither, and no signals
     # to stop a run with.
@@ -845,8 +1162,8 @@ def self_test() -> bool:
         results.check("a question is asked on a terminal, and what is typed comes back", asked == (True, NEW_RELEASE), asked)
         _, nowhere = asked_in_a_child(None)
         results.check("with no terminal a question is refused", nowhere.startswith("refused: there is no terminal to ask on"), nowhere)
-        for part in (a_good_run, runs_that_fail, steps_held, rehearsal):
-            with tempfile.TemporaryDirectory() as root, planted(os.path.realpath(root)) as machine:
+        for part, engine in ((a_good_run, "sd"), (runs_that_fail, "sd"), (steps_held, "sd"), (rehearsal, "sd"), (llama_runs, "llama")):
+            with tempfile.TemporaryDirectory() as root, planted(os.path.realpath(root), engine) as machine:
                 try:
                     part(results, machine)
                 except Refusal as refusal:
@@ -859,8 +1176,8 @@ def self_test() -> bool:
             print(f"  - {failure}", file=sys.stderr)
         return False
     print(
-        "✅ self-test: a planted bump is run, blocked, stopped, put back, approved and refused; its additions and pictures are "
-        "read; the comment is the shared sample",
+        "✅ self-test: a planted bump of each engine is run, blocked, put back, approved and refused; its additions, pictures "
+        "and streamed replies are read; the endpoint's key is kept nowhere; the comment is the shared sample",
         file=sys.stderr,
     )
     return True

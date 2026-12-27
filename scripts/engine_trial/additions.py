@@ -1,25 +1,28 @@
 """What the candidate can do that the engine before it could not: its new flags and routes.
 
 A flag is read from `--help`. A route is read from the server binary itself,
-which holds each path it answers as text; only the difference between the two
-binaries is kept, so what both hold drops out. A path short enough for the
-compiler to keep in code, not as text, is not found this way.
+or the library beside it that holds the server's code, which has each path it
+answers as text; only the difference between the two engines is kept, so what
+both hold drops out. A path short enough for the compiler to keep in code, not
+as text, is not found this way.
 """
 
 from __future__ import annotations
 
 import http.client
+import os
 import re
 
 from .common import LIMITS, Refusal, run, script
 from .pull import flags_in
 
 # A whole C string that reads as a URL path: a lower-case first segment of
-# three characters or more, and no folder every system has at its root.
+# three characters or more, or a version such as `v1`, and no folder every
+# system has at its root.
 SEGMENT = rb"(?:[a-z][a-z0-9_.-]*|\{[a-z_]+\}|:[a-z_]+)"
 ROUTE = re.compile(
     rb"(?<=\x00)/(?!(?:bin|dev|etc|home|lib|mnt|opt|proc|root|run|sbin|sys|tmp|usr|var)[/\x00])"
-    rb"[a-z][a-z0-9_.-]{2,}(?:/" + SEGMENT + rb")*/?(?=\x00)"
+    rb"(?:[a-z][a-z0-9_.-]{2,}|v[0-9])(?:/" + SEGMENT + rb")*/?(?=\x00)"
 )
 
 NOT_ASKED = "not asked"
@@ -29,10 +32,19 @@ UNTOLD = ("404", "405")
 CANNOT_TELL = "a GET cannot tell whether a route that takes only a POST is on"
 
 
+# The library llama-server's code is in: `libllama-server-impl.dylib`, `.so` or `llama-server-impl.dll`.
+SERVER_LIBRARY = re.compile(r"server.*\.(?:dylib|dll|so)(?:\.|$)")
+
+
 def routes_in(binary: str) -> set[str]:
-    """The URL paths a server binary holds."""
-    with open(binary, "rb") as handle:
-        return {found.decode("ascii") for found in ROUTE.findall(handle.read())}
+    """The URL paths a server holds, in its binary and in the libraries beside it that are the server's."""
+    folder = os.path.dirname(binary)
+    paths = [binary, *(os.path.join(folder, name) for name in os.listdir(folder) if SERVER_LIBRARY.search(name))]
+    found: set[str] = set()
+    for path in paths:
+        with open(path, "rb") as handle:
+            found |= {route.decode("ascii") for route in ROUTE.findall(handle.read())}
+    return found
 
 
 def help_flags(binary: str) -> set[str]:
