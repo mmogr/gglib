@@ -4,7 +4,8 @@
     "crates/gglib-core/src/normalize",
     "crates/gglib-proxy/src",
     "crates/gglib-runtime/src/ports_impl/llm_completion",
-    "crates/gglib-runtime/src/sd/server"
+    "crates/gglib-runtime/src/sd/server",
+    "crates/gglib-agent/src/context_pruning"
   ],
   "not_an_engines": [
     {
@@ -15,13 +16,18 @@
       ]
     },
     {
-      "why": "It says which model, profile and stored settings a request means, from gglib's own catalogue, and an engine that serves one model has no catalogue.",
+      "why": "It works out what a request means from the profiles, settings and model entries gglib stores, which no engine reads.",
       "paths": [
         "crates/gglib-core/src/request_pipeline/explain.rs",
         "crates/gglib-core/src/request_pipeline/model_context.rs",
         "crates/gglib-core/src/request_pipeline/profile_route.rs",
         "crates/gglib-core/src/request_pipeline/resolve.rs",
-        "crates/gglib-core/src/request_pipeline/sampling.rs",
+        "crates/gglib-core/src/request_pipeline/sampling.rs"
+      ]
+    },
+    {
+      "why": "It decides which `{model}:{profile}` names gglib's own model list offers, from the profiles gglib stores.",
+      "paths": [
         "crates/gglib-proxy/src/profiles.rs"
       ]
     },
@@ -78,7 +84,6 @@
         "crates/gglib-proxy/src/forward.rs",
         "crates/gglib-proxy/src/forward_unary.rs",
         "crates/gglib-proxy/src/loopback.rs",
-        "crates/gglib-proxy/src/sse_stream.rs",
         "crates/gglib-proxy/src/unary_body.rs",
         "crates/gglib-proxy/src/upstream_read.rs"
       ]
@@ -105,7 +110,6 @@
     {
       "why": "It judges whether a client's agent repeats itself from turn to turn, and what to tell it: ADR 0001 keeps that as gglib's policy, since an engine has no opinion about clients.",
       "paths": [
-        "crates/gglib-proxy/src/interventions.rs",
         "crates/gglib-proxy/src/loop_guard.rs",
         "crates/gglib-proxy/src/loop_guard_end.rs",
         "crates/gglib-proxy/src/loop_guard_note.rs",
@@ -120,11 +124,17 @@
         "crates/gglib-proxy/src/connections.rs",
         "crates/gglib-proxy/src/dashboard.rs",
         "crates/gglib-proxy/src/generation.rs",
+        "crates/gglib-proxy/src/interventions.rs",
         "crates/gglib-proxy/src/metrics.rs",
         "crates/gglib-proxy/src/observers.rs",
         "crates/gglib-proxy/src/props.rs",
         "crates/gglib-proxy/src/sampling_audit.rs",
-        "crates/gglib-proxy/src/slots_poller.rs",
+        "crates/gglib-proxy/src/slots_poller.rs"
+      ]
+    },
+    {
+      "why": "It counts a llama-server's empty, broken and silent replies and raises the flag that has gglib restart it, and a server that has gone wrong cannot be the one that notices.",
+      "paths": [
         "crates/gglib-proxy/src/upstream_health.rs"
       ]
     },

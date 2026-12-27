@@ -2,7 +2,7 @@
   "residency": {
     "engine": "llama",
     "adr": "0009",
-    "paths": ["crates/gglib-runtime/src/process/residency", "crates/gglib-runtime/src/process/admission", "crates/gglib-proxy/src/slot_eviction.rs", "crates/gglib-proxy/src/cache_lifecycle.rs", "crates/gglib-proxy/src/slot_cache_state.rs", "crates/gglib-proxy/src/slots.rs"],
+    "paths": ["crates/gglib-runtime/src/process/residency", "crates/gglib-runtime/src/process/admission"],
     "upstream": {
       "paths": ["tools/server/server-models.cpp", "tools/server/server-models.h", "tools/server/server-models-sched.cpp", "tools/server/server-models-sched.h"],
       "headings": ["## Using multiple models", "### Routing requests", "### Memory-based unloading", "### POST `/models/load`", "### POST `/models/unload`", "### GET `/models`"],
@@ -11,10 +11,22 @@
     },
     "readings": []
   },
+  "slot-cache": {
+    "engine": "llama",
+    "adr": null,
+    "paths": ["crates/gglib-proxy/src/cache_lifecycle.rs", "crates/gglib-proxy/src/slot_cache_state.rs", "crates/gglib-proxy/src/slots.rs", "crates/gglib-proxy/src/slot_eviction.rs", "crates/gglib-proxy/src/sse_stream.rs", "crates/gglib-core/src/domain/slot_eviction.rs", "crates/gglib-core/src/cache_config.rs", "crates/gglib-runtime/src/llama/args/slot_restore.rs"],
+    "upstream": {
+      "paths": ["tools/server/server-slot-sched.cpp", "tools/server/server-slot-sched.h", "tools/server/server-task.cpp", "tools/server/server-task.h"],
+      "headings": ["### Prompt cache on disk", "### POST `/slots/{id_slot}?action=save`", "### POST `/slots/{id_slot}?action=restore`", "### POST `/slots/{id_slot}?action=erase`"],
+      "ids": ["params:cache_disk", "params:cache_ram", "params:cache_idle_slots", "params:slot_save_path", "env:LLAMA_ARG_CACHE_DISK", "env:LLAMA_ARG_CACHE_RAM", "env:LLAMA_ARG_CACHE_IDLE_SLOTS", "env:LLAMA_ARG_SLOT_SAVE_PATH", "route:/slots"],
+      "phrases": ["disk cache", "cache disk", "prompt cache", "cache ram", "slot save", "slot restore", "save slot", "restore slot", "idle slot", "kv state"]
+    },
+    "readings": []
+  },
   "context-fit": {
     "engine": "llama",
     "adr": "0009",
-    "paths": ["crates/gglib-runtime/src/process/residency/context.rs", "crates/gglib-proxy/src/models_endpoint.rs", "crates/gglib-proxy/src/token_calibration.rs", "crates/gglib-core/src/request_pipeline/truncation.rs", "crates/gglib-core/src/request_pipeline/truncation_parts.rs", "crates/gglib-core/src/request_pipeline/measure.rs", "crates/gglib-core/src/request_pipeline/images.rs", "crates/gglib-core/src/request_pipeline/image_size.rs", "crates/gglib-core/src/request_pipeline/audio.rs"],
+    "paths": ["crates/gglib-runtime/src/process/residency/context.rs", "crates/gglib-proxy/src/models_endpoint.rs", "crates/gglib-proxy/src/token_calibration.rs", "crates/gglib-core/src/request_pipeline/truncation.rs", "crates/gglib-core/src/request_pipeline/truncation_parts.rs", "crates/gglib-core/src/request_pipeline/measure.rs", "crates/gglib-core/src/request_pipeline/images.rs", "crates/gglib-core/src/request_pipeline/image_size.rs", "crates/gglib-core/src/request_pipeline/audio.rs", "crates/gglib-agent/src/context_pruning"],
     "upstream": {
       "paths": ["common/fit.cpp", "common/fit.h"],
       "headings": [],
