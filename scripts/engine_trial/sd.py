@@ -10,11 +10,10 @@ import socket
 import subprocess
 import time
 
-from . import models, pictures
-from .common import LIMITS, Refusal, processes, query, run, working_folder
+from . import checks, models, pictures
+from .checks import NEW, OLD
+from .common import LIMITS, Refusal, run, working_folder
 from .state import Trial
-
-OLD, NEW = "old", "new"
 
 # The four fixed-seed draws, in the order they are made. `size` is what the
 # picture must come out as; a redraw takes its source's.
@@ -64,62 +63,33 @@ class Strays:
         return getattr(found, "st_birthtime", found.st_ctime)
 
 
-class Checks:
-    """One run's checks: each batch adds its results to the trial's state."""
+def look(program: str, settings: dict[str, str], asked: str) -> dict:
+    """What a run would use: the models to draw with, the chat's, and what to say of them."""
+    chosen, left_out = models.image_models(program, settings["database_path"], asked)
+    chat = models.chat_model(program, settings["database_path"])
+    says = f"Draws with {', '.join(model['name'] for model in chosen)}; the chat is with {chat['name']}, because {chat['why']}."
+    return {"models": chosen, "chat": chat, "says": [*left_out, says]}
 
-    def __init__(self, trial: Trial, program: str, chosen: list[dict], chat: dict):
-        self.trial, self.program, self.chosen, self.chat = trial, program, chosen, chat
+
+class Checks(checks.Checks):
+    """The checks of a run of stable-diffusion.cpp."""
+
+    images = True
+
+    def __init__(self, trial: Trial, program: str):
+        super().__init__(trial, program)
         self.strays = Strays(time.time())
         self.strays.look(os.path.expanduser("~"))
-        # A server started before this is not the engine under test.
-        self.fresh_since = 0.0
         # The working directories of the servers seen since the batch began.
         self.worked_in: set[str] = set()
-
-    def add(self, side: str, model: dict, name: str, ok: bool, detail: str, seconds: float | None = None) -> bool:
-        self.trial.state["checks"].append(
-            {"side": side, "model": model["id"], "name": name, "ok": ok, "detail": detail,
-             "seconds": None if seconds is None else round(seconds, 1)}
-        )
-        self.trial.save()
-        took = "" if seconds is None else f" ({seconds:.0f} s)"
-        self.trial.say(f"{side} {model['name']}: {name} {'✓' if ok else '✗'} {detail}{took}")
-        return ok
 
     def picture(self, side: str, model: dict, name: str) -> str:
         return self.trial.path(side, f"{model['id']}-{name}.png")
 
-    # --- The engine's process ---
-
-    def unload(self) -> None:
-        """Unload every image model gglib has loaded, and wait for its server to end."""
-        database = self.trial.settings["database_path"]
-        for (model,) in query(database, "SELECT id FROM models WHERE image_family IS NOT NULL ORDER BY id"):
-            if models.is_loaded(models.inspected(self.program, model)):
-                code, out = run([self.program, "model", "unload", str(model)], LIMITS["unload"])
-                self.trial.log(f"gglib model unload {model}: exit {code}\n{out}")
-        deadline = time.monotonic() + LIMITS["unload"]
-        while running := processes(self.trial.server):
-            if time.monotonic() > deadline:
-                raise Refusal(f"an sd-server still runs after its model was unloaded (process {running[0]['pid']})")
-            time.sleep(1)
-        self.fresh_since = time.time()
-
-    def drawing_process(self) -> dict | None:
-        """The server that drew, held to have started since the engine under test was put in place.
-
-        Its working directory is kept for the batch's last check, since the
-        server may have ended by then.
-        """
-        running = processes(self.trial.server)
-        for process in running:
-            # `ps` tells a start to the second.
-            if process["since"] < self.fresh_since - 2:
-                raise Refusal(f"process {process['pid']} is an sd-server from before the engine under test was put in place")
-        for process in running:
-            if folder := working_folder(process["pid"]):
-                self.worked_in.add(folder)
-        return running[0] if running else None
+    def seen(self, process: dict) -> None:
+        """A server's working directory is kept for the batch's last check, since the server may have ended by then."""
+        if folder := working_folder(process["pid"]):
+            self.worked_in.add(folder)
 
     # --- One batch ---
 
@@ -132,7 +102,7 @@ class Checks:
         self.stop_a_draw(side, model)
         self.draw(side, model, AGAIN)
         self.draw_in_a_chat(side, model)
-        self.drawing_process()
+        self.engine_process()
         came = [path for folder in sorted({os.path.expanduser("~"), *self.worked_in}) for path in self.strays.look(folder)]
         found = [f"made {', '.join(came)}"] if came else []
         if not self.worked_in:
@@ -166,7 +136,7 @@ class Checks:
         if code != 0:
             last = out.strip().splitlines()[-1:] or ["it said nothing"]
             return self.add(side, model, name, False, f"exit {code}: {last[0]}", seconds)
-        self.drawing_process()
+        self.engine_process()
         wrong = self.wrong_with(self.picture(side, model, name), DRAWS["plain" if name == AGAIN else name]["size"])
         return self.add(side, model, name, wrong is None, wrong or "drawn", seconds)
 
@@ -217,34 +187,27 @@ class Checks:
     def draw_in_a_chat(self, side: str, model: dict) -> bool:
         """One picture drawn in a chat, which gglib saves as a tool's row that starts `Drew`."""
         typed = f"/draw with {model['id']}\n/draw a small red lighthouse on a rocky shore at sunset\n/quit\n"
-        # The chat reads the folder it is started in, so it is given an empty one.
-        folder = self.trial.path("chat")
-        os.makedirs(folder, exist_ok=True)
-        # The chat's own rows are told by their ids: `created_at` is to the
-        # second, so a row of the draw before can share the chat's.
-        database = self.trial.settings["database_path"]
-        ((last,),) = query(database, "SELECT COALESCE(MAX(id), 0) FROM chat_messages")
-        began = time.monotonic()
+        chat = self.trial.state["chat"]
         try:
-            code, out = run([self.program, "chat", str(self.chat["id"])], LIMITS["chat"], typed=typed, cwd=folder)
+            code, drawn, seconds = self.in_a_chat(chat["id"], typed, "role = 'tool' AND content LIKE 'Drew %'")
         except Refusal as refusal:
             return self.add(side, model, "chat", False, str(refusal))
-        seconds = time.monotonic() - began
-        self.trial.log(f"gglib chat {self.chat['id']}: exit {code} after {seconds:.0f} s\n{out}")
-        sql = "SELECT content FROM chat_messages WHERE role = 'tool' AND content LIKE 'Drew %' AND id > ?"
-        values: tuple = (last,)
-        if session := re.search(r"Session #([0-9]+)", out):
-            sql, values = sql + " AND conversation_id = ?", (*values, int(session.group(1)))
-        rows = query(database, sql, values)
         if code != 0:
-            return self.add(side, model, "chat", False, f"gglib chat {self.chat['id']} exited {code}", seconds)
-        if not rows:
-            return self.add(side, model, "chat", False, f"{self.chat['name']} saved no picture in the chat", seconds)
-        self.drawing_process()
-        return self.add(side, model, "chat", True, rows[0][0].split(";")[0], seconds)
+            return self.add(side, model, "chat", False, f"gglib chat {chat['id']} exited {code}", seconds)
+        if not drawn:
+            return self.add(side, model, "chat", False, f"{chat['name']} saved no picture in the chat", seconds)
+        self.engine_process()
+        return self.add(side, model, "chat", True, drawn[0].split(";")[0], seconds)
 
 
 # --- What is shown and does not block -----------------------------------------
+
+
+def compare(trial: Trial, program: str) -> None:
+    trial.say("Comparing the pictures")
+    trial.state["compared"] = [compared(trial, model) for model in trial.state["models"]]
+    trial.say("Starting each engine on a cut model file")
+    trial.state["cut"] = [cut_file(trial, program, model) for model in trial.state["models"]]
 
 
 def compared(trial: Trial, model: dict) -> dict:

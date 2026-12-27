@@ -288,14 +288,27 @@ selftest() {
   fi
   [ "$(jq -r .trial.head "$trial")" = "$head" ] || { echo "❌ self-test: the later commit was not recorded"; status=1; }
 
-  # 3. A llama.cpp bump, composed in the sample's form.
-  plant "$dir/head-llama" b12400 master-1025-8ee08e3
+  # 3. A llama.cpp bump, composed in the sample's form, with a new flag: it
+  #    is refused with no reply counted and with the flag undecided.
+  plant "$dir/head-llama" b12400 master-1025-8ee08e3 --quick
   at "$(commit "$dir/head-llama")" "$SAMPLE" >"$dir/sample-llama.txt"
   sed -e 's|^/tried sd master-1094-3bad892$|/tried llama b12400|' \
       -e 's|"engine": "sd"|"engine": "llama"|' \
       -e 's|"release": "master-1094-3bad892"|"release": "b12400"|' \
       -e 's|"binary": "[^"]*"|"binary": "version: 1.0.0-dev (build 12400, commit b1b770d90)"|' \
-      -e 's|"platform": "[^"]*"|"platform": "macOS ARM64 (Metal)"|' "$dir/sample-llama.txt" >"$dir/llama.txt"
+      -e 's|"platform": "[^"]*"|"platform": "macOS ARM64 (Metal)"|' \
+      -e 's|"--max-ram": |"--quick": |' \
+      -e 's|"pictures": 2|"pictures": 0|' "$dir/sample-llama.txt" >"$dir/llama.txt"
+  sed -e 's|"replies": 2|"replies": 0|' "$dir/llama.txt" >"$dir/llama-unused.txt"
+  if out=$(record "$dir/base" "$dir/head-llama" "$dir/llama-unused.txt" 2090 2>&1) \
+      || ! grep -qF "llama.cpp was not used: the trial counts no replies" <<<"$out"; then
+    echo "❌ self-test: a llama.cpp trial with no reply was not refused for it: $out"; status=1
+  fi
+  sed -e 's|"--quick": "[^"]*"|"--quick": "undecided"|' "$dir/llama.txt" >"$dir/llama-undecided.txt"
+  if out=$(record "$dir/base" "$dir/head-llama" "$dir/llama-undecided.txt" 2090 2>&1) \
+      || ! grep -qF "b12400 adds flags with no decision: --quick" <<<"$out"; then
+    echo "❌ self-test: a llama.cpp flag left undecided was not refused for it: $out"; status=1
+  fi
   if ! out=$(record "$dir/base" "$dir/head-llama" "$dir/llama.txt" 2090 2>&1) \
       || [ "$out" != "chore(contracts): llama.cpp b12400 was tried" ]; then
     echo "❌ self-test: a llama.cpp trial was not recorded: $out"; status=1

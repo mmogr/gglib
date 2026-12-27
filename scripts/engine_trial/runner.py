@@ -9,14 +9,17 @@ import shutil
 import signal
 import time
 
-from . import additions, models, report
+from . import additions, llama, models, report, sd
+from .checks import NEW, OLD
 from .common import ENGINES, LIMITS, Refusal, gglib, installed, names_release, read_settings, run, said
 from .pull import other_files, pull_request, recorded_flags, red_checks
-from .sd import NEW, OLD, Checks, compared, cut_file
 from .state import BLOCKED, DONE, PUT_BACK, RUNNING, Trial, is_live, refuse_unfinished
 
 # What a run writes beside three copies of the engine: pictures, logs, a cut model file.
 ROOM = 2 * 1024**3
+
+# The checks of each engine.
+PARTS = {"llama": llama, "sd": sd}
 
 
 class Stopped(BaseException):
@@ -25,11 +28,6 @@ class Stopped(BaseException):
 
 def folder_size(path: str) -> int:
     return sum(os.lstat(os.path.join(at, name)).st_size for at, _, names in os.walk(path) for name in names)
-
-
-def refuse_no_checks(engine: str) -> None:
-    if engine != "sd":
-        raise Refusal(f"there are no checks for {ENGINES[engine]['product']} here, so a run would show nothing about it")
 
 
 def settings_now(program: str) -> dict[str, str]:
@@ -83,15 +81,15 @@ def unstoppable():
 
 
 def restore(trial: Trial, program: str) -> str:
-    """Unload what draws, put the saved engine back, and say what is now installed."""
+    """Unload the engine's models, put the saved engine back, and say what is now installed."""
     with unstoppable():
         still = ""
         try:
-            Checks(trial, program, [], {}).unload()
+            PARTS[trial.engine].Checks(trial, program).unload()
         except Refusal as refusal:
             # The files are put back all the same: a server still running
             # keeps the ones it opened.
-            still = f" But {refusal}; unload the image model before you draw again."
+            still = f" But {refusal}; unload its model before you use it again."
         line = trial.put_back()
         return f"The old engine is back: {line}.{still}"
 
@@ -124,7 +122,6 @@ def start(number: int | None, engine: str | None, asked: str) -> int:
     settings = settings_now(program)
     pr = pull_request(number) if number is not None else None
     engine = pr["engine"] if pr else engine
-    refuse_no_checks(engine)
     spec = ENGINES[engine]
     if pr:
         print(f"Pull request {number} moves {spec['product']} from {pr['before']} to {pr['candidate']}.")
@@ -138,16 +135,17 @@ def start(number: int | None, engine: str | None, asked: str) -> int:
     if pr:
         refuse_candidate_in_use(trial, pr, line)
     candidate = pr["candidate"] if pr else str(json.loads(record).get("version", "unknown"))
-    chosen, left_out = models.image_models(program, settings["database_path"], asked)
-    chat = models.chat_model(program, settings["database_path"])
+    used = PARTS[engine].look(program, settings, asked)
+    loaded = models.loaded(program, settings["database_path"], PARTS[engine].Checks.images)
     recorded = recorded_flags(pr) if pr else (set(), set())
     need = 3 * folder_size(os.path.join(settings["resource_root"], spec["folder"])) + ROOM
     free = shutil.disk_usage(settings["resource_root"]).free
     if free < need:
         raise Refusal(f"{free / 1024**3:.1f} GiB is free, and the trial needs {need / 1024**3:.1f} GiB")
-    for left in left_out:
-        print(f"  {left}")
-    print(f"  Draws with {', '.join(model['name'] for model in chosen)}; the chat is with {chat['name']}, because {chat['why']}.")
+    for line_of_it in used["says"]:
+        print(f"  {line_of_it}")
+    if loaded:
+        print(f"  Unloads what is loaded now: {', '.join(model['name'] for model in loaded)}")
     print(f"  {free / 1024**3:.0f} GiB free. Everything is kept in {trial.folder}")
 
     emptied(trial)
@@ -166,11 +164,12 @@ def start(number: int | None, engine: str | None, asked: str) -> int:
         "gglib": settings.get("version", "unknown"),
         "started": time.time(),
         "finished": None,
-        "models": chosen,
-        "chat": chat,
+        "models": used["models"],
+        "chat": used["chat"],
         "checks": [],
         "compared": [],
         "cut": [],
+        "speeds": [],
         "additions": [],
         "gone": [],
     }
@@ -192,7 +191,7 @@ def start(number: int | None, engine: str | None, asked: str) -> int:
 
 def stopped_short(trial: Trial, program: str, error: BaseException) -> None:
     """A run that did not finish leaves the old engine in place, and says why it stopped."""
-    why = f"stopped by {error}" if isinstance(error, Stopped) else str(error) or type(error).__name__
+    why = f"stopped by {error}" if isinstance(error, Stopped) else trial.hide(str(error)) or type(error).__name__
     trial.log(f"stopped: {type(error).__name__}: {error}")
     if not trial.state["installs"]:
         back = "Nothing was installed."
@@ -230,7 +229,7 @@ def carry_out(trial: Trial, program: str, recorded: tuple[set[str], set[str]]) -
     trial.say("Saving a copy of the installed engine")
     trial.save_engine()
 
-    checks = Checks(trial, program, state["models"], state["chat"])
+    checks = PARTS[trial.engine].Checks(trial, program)
     trial.say(f"Checking the installed engine: {state['old_line']}")
     checks.unload()
     for model in state["models"]:
@@ -257,7 +256,7 @@ def carry_out(trial: Trial, program: str, recorded: tuple[set[str], set[str]]) -
 
     trial.say("Reading what the candidate added")
     found = additions.between(trial.saved_server, trial.server)
-    process = checks.drawing_process()
+    process = checks.engine_process()
     port = process["port"] if process else None
     answers = {route: additions.ask_route(port, route) for route in sorted(found["routes"])} if port else {}
     state["additions"] = additions.listed(
@@ -265,10 +264,7 @@ def carry_out(trial: Trial, program: str, recorded: tuple[set[str], set[str]]) -
     )
     state["gone"] = sorted(found["flags_gone"] | recorded[1]) + sorted(found["routes_gone"])
 
-    trial.say("Comparing the pictures")
-    state["compared"] = [compared(trial, model) for model in state["models"]]
-    trial.say("Starting each engine on a cut model file")
-    state["cut"] = [cut_file(trial, program, model) for model in state["models"]]
+    PARTS[trial.engine].compare(trial, program)
     report.write(trial)
     # A blocked candidate is still installed: `finish` changes this once the
     # old engine is back.
@@ -296,7 +292,9 @@ def finish(trial: Trial, program: str) -> int:
             print(f"\n{back}")
         return 1
     if state["installs"]:
-        print(f"\n{state['product']} {state['candidate']} stays installed. The pictures are in {trial.path('pairs')}")
+        print(f"\n{state['product']} {state['candidate']} stays installed.")
+        if trial.engine == "sd":
+            print(f"The pictures are in {trial.path('pairs')}")
         print(f"  make engine-trial-approve PR={state['pr']}   # it works: let the bump merge")
         print(f"  make engine-trial-revert PR={state['pr']}    # put back what you had")
     return 0

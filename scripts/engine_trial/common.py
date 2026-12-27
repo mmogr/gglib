@@ -12,6 +12,7 @@ import sqlite3
 import subprocess
 import time
 import urllib.parse
+from collections.abc import Iterable
 
 SCRIPTS = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 FIXTURE = os.path.join(SCRIPTS, "fixtures", "engine-trial-comment.txt")
@@ -149,6 +150,25 @@ def plain(text: str) -> str:
     return kept.strip()[:200]
 
 
+def shapes_of(secret: str) -> set[str]:
+    """`secret` as text can hold it: as it is, inside a JSON string, and in a URL."""
+    return {
+        secret,
+        json.dumps(secret)[1:-1],
+        json.dumps(secret, ensure_ascii=False)[1:-1],
+        urllib.parse.quote(secret, safe=""),
+        urllib.parse.quote_plus(secret),
+    }
+
+
+def without(text: str, secrets: Iterable[str]) -> str:
+    """`text` with every shape of each secret taken out, the longest first."""
+    shapes = {shape for secret in secrets if secret for shape in shapes_of(secret)}
+    for shape in sorted(shapes, key=len, reverse=True):
+        text = text.replace(shape, "[hidden]")
+    return text
+
+
 # --- gglib's database, read-only ----------------------------------------------
 
 
@@ -191,13 +211,16 @@ def used_since(database: str, since: float, until: float) -> dict[str, int]:
 
 
 def run(argv: list[str], limit: int, env: dict[str, str] | None = None, typed: str | None = None,
-        cwd: str | None = None) -> tuple[int, str]:
-    """Run `argv`, with `typed` on its input; its exit code and what it said."""
+        cwd: str | None = None, answer_only: bool = False) -> tuple[int, str]:
+    """Run `argv`, with `typed` on its input; its exit code and what it said.
+
+    With `answer_only`, what it said is its output without what it wrote as errors.
+    """
     given = {"stdin": subprocess.DEVNULL} if typed is None else {"input": typed}
     try:
         done = subprocess.run(
-            argv, env=env, cwd=cwd, timeout=limit, check=False, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, errors="replace", **given,
+            argv, env=env, cwd=cwd, timeout=limit, check=False, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL if answer_only else subprocess.STDOUT, text=True, errors="replace", **given,
         )
     except FileNotFoundError as err:
         raise Refusal(f"{argv[0]} is not installed") from err

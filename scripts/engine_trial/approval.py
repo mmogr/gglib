@@ -13,6 +13,7 @@ import tempfile
 from collections.abc import Callable
 
 from . import additions, report
+from .checks import NEW
 from .common import (
     ENGINES,
     Refusal,
@@ -28,12 +29,13 @@ from .common import (
 )
 from .pull import changed_since, pull_request, recorded_flags
 from .runner import settings_now
-from .sd import NEW
 from .state import DONE, Trial
 
 NOTHING, USE, REPLACES, UNDECIDED = "nothing to do", "gglib should use it", "it replaces gglib's code", "undecided"
 ANSWERS = {"1": NOTHING, "2": USE, "3": REPLACES}
 Ask = Callable[[str], str]
+
+FOR_THE_READING = "If the `ADR criterion moved` check is red on help_diff.options, comment this line on the pull request:"
 
 
 def ask(question: str) -> str:
@@ -101,6 +103,18 @@ def decided(found: list[dict], question: Ask | None) -> dict[str, str]:
     return decisions
 
 
+def reading_line(found: list[dict], decisions: dict[str, str]) -> str | None:
+    """The `/approve` line for the reading of llama-server's flags, from what was decided of each new one.
+
+    None when no flag came, or when one is undecided.
+    """
+    flags = {addition["name"]: decisions[addition["name"]] for addition in found if addition["get"] is None}
+    if not flags or UNDECIDED in flags.values():
+        return None
+    said_of_each = "; ".join(f"{name}, {decision}" for name, decision in flags.items())
+    return f"/approve help_diff.options keeping, because each flag that came was decided: {said_of_each}"
+
+
 def tried(number: int, program: str, settings: dict[str, str]) -> tuple[Trial, dict, str, str]:
     """The finished trial, the pull request now, the install's record and its version line; or why not to approve."""
     trial = Trial(settings, str(number))
@@ -148,12 +162,15 @@ def approve(number: int, print_only: bool, question: Ask = ask) -> int:
             print("\nWhat changed on the pull request since the run could not be read. Look at it before you approve.")
         elif changed:
             print(f"\nChanged on the pull request since the run: {', '.join(changed)}")
-        pairs = trial.path("pairs")
-        print(f"\nThe pairs, old on the left: {pairs}")
-        if platform.system() == "Darwin" and shutil.which("open"):
-            subprocess.run(["open", pairs], check=False, timeout=60)
-        if question("Do the pairs look right? (y/n) ").lower() not in ("y", "yes"):
-            raise Refusal("not approved: the pairs did not look right")
+        if engine == "sd":
+            pairs = trial.path("pairs")
+            print(f"\nThe pairs, old on the left: {pairs}")
+            if platform.system() == "Darwin" and shutil.which("open"):
+                subprocess.run(["open", pairs], check=False, timeout=60)
+            if question("Do the pairs look right? (y/n) ").lower() not in ("y", "yes"):
+                raise Refusal("not approved: the pairs did not look right")
+        else:
+            print(f"\nThe report, with each engine's speed: {trial.path('report.md')}")
     decisions = decided(found, None if print_only else question)
 
     fields = json.loads(record)
@@ -176,8 +193,12 @@ def approve(number: int, print_only: bool, question: Ask = ask) -> int:
         "decisions": decisions,
     }
     text = comment(facts)
+    line_to_post = reading_line(found, decisions) if engine == "llama" else None
     if print_only:
         sys.stdout.write(text)
+        if line_to_post:
+            # Not part of the comment, so not on its stream.
+            print(f"\n{FOR_THE_READING}\n{line_to_post}", file=sys.stderr)
         return 0
 
     print(f"\nThis says on pull request {number} that {state['product']} {state['candidate']} works on this machine:\n")
@@ -192,4 +213,6 @@ def approve(number: int, print_only: bool, question: Ask = ask) -> int:
     finally:
         os.unlink(handle.name)
     print(f"\n✓ Said so on {pr['url']}. The Engine trial workflow records it on the branch.")
+    if line_to_post:
+        print(f"\n{FOR_THE_READING}\n{line_to_post}")
     return 0
