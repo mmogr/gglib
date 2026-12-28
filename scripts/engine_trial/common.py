@@ -71,6 +71,9 @@ Ask = Callable[[str], str]
 def on_terminal(question: str) -> str:
     """One line typed by a person on this terminal; `NoTerminal` where there is none.
 
+    Input that ends with no line, as Ctrl-D ends it, is no answer and a
+    refusal: Enter alone is an answer, and the two must not read alike.
+
     The terminal is opened once to read and once to write. Python opens no
     text file both ways on what cannot seek, and a terminal cannot: one `r+`
     open fails on every terminal, with an error that reads here as there
@@ -80,9 +83,12 @@ def on_terminal(question: str) -> str:
         with open("/dev/tty", encoding="utf-8") as heard, open("/dev/tty", "w", encoding="utf-8") as shown:
             shown.write(question)
             shown.flush()
-            return heard.readline().strip()
+            line = heard.readline()
     except OSError as err:
         raise NoTerminal("there is no terminal to ask on") from err
+    if not line:
+        raise Refusal("the question was not answered: the terminal's input ended")
+    return line.strip()
 
 
 # --- Readers, each of one thing ---------------------------------------------

@@ -1276,6 +1276,10 @@ def self_test() -> bool:
     if os.name != "nt":
         asked = asked_in_a_child(f"  {NEW_RELEASE} ")
         results.check("a question is asked on a terminal, and what is typed comes back", asked == (True, NEW_RELEASE), asked)
+        _, ended = asked_in_a_child("\x04")
+        results.check("input that ends is no answer", ended.startswith("refused: the question was not answered"), ended)
+        _, entered = asked_in_a_child("")
+        results.check("Enter alone is an answer", entered == "", entered)
         _, nowhere = asked_in_a_child(None)
         results.check("with no terminal a question is refused", nowhere.startswith("refused: there is no terminal to ask on"), nowhere)
         for part, engine in (
