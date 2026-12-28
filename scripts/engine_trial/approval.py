@@ -10,17 +10,19 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable
 
 from . import additions, report
 from .checks import NEW
 from .common import (
     ENGINES,
+    Ask,
+    NoTerminal,
     Refusal,
     backend,
     gglib,
     installed,
     names_release,
+    on_terminal,
     plain,
     record_time,
     said,
@@ -33,26 +35,15 @@ from .state import DONE, Trial
 
 NOTHING, USE, REPLACES, UNDECIDED = "nothing to do", "gglib should use it", "it replaces gglib's code", "undecided"
 ANSWERS = {"1": NOTHING, "2": USE, "3": REPLACES}
-Ask = Callable[[str], str]
-
 FOR_THE_READING = "If the `ADR criterion moved` check is red on help_diff.options, comment this line on the pull request:"
 
 
 def ask(question: str) -> str:
-    """One line typed by a person on this terminal; a refusal where there is none.
-
-    The terminal is opened once to read and once to write. Python opens no
-    text file both ways on what cannot seek, and a terminal cannot: one `r+`
-    open fails on every terminal, with an error that reads here as there
-    being none.
-    """
+    """One line typed by a person on this terminal; with no terminal, a refusal that says approving needs one."""
     try:
-        with open("/dev/tty", encoding="utf-8") as heard, open("/dev/tty", "w", encoding="utf-8") as shown:
-            shown.write(question)
-            shown.flush()
-            return heard.readline().strip()
-    except OSError as err:
-        raise Refusal("there is no terminal to ask on: approving is a person's act; run this in your own terminal") from err
+        return on_terminal(question)
+    except NoTerminal as none:
+        raise Refusal(f"{none}: approving is a person's act; run this in your own terminal") from none
 
 
 def comment(facts: dict) -> str:

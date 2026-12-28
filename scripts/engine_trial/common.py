@@ -12,7 +12,7 @@ import sqlite3
 import subprocess
 import time
 import urllib.parse
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 SCRIPTS = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 FIXTURE = os.path.join(SCRIPTS, "fixtures", "engine-trial-comment.txt")
@@ -58,6 +58,31 @@ PLAIN = re.compile(r"^[ -_a-~]{1,200}$")
 
 class Refusal(Exception):
     """Why the script stops, in words for the person."""
+
+
+class NoTerminal(Refusal):
+    """There is no terminal to ask a person on."""
+
+
+# What asks a person one question and gives back the line they type.
+Ask = Callable[[str], str]
+
+
+def on_terminal(question: str) -> str:
+    """One line typed by a person on this terminal; `NoTerminal` where there is none.
+
+    The terminal is opened once to read and once to write. Python opens no
+    text file both ways on what cannot seek, and a terminal cannot: one `r+`
+    open fails on every terminal, with an error that reads here as there
+    being none.
+    """
+    try:
+        with open("/dev/tty", encoding="utf-8") as heard, open("/dev/tty", "w", encoding="utf-8") as shown:
+            shown.write(question)
+            shown.flush()
+            return heard.readline().strip()
+    except OSError as err:
+        raise NoTerminal("there is no terminal to ask on") from err
 
 
 # --- Readers, each of one thing ---------------------------------------------
