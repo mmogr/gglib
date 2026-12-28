@@ -58,8 +58,10 @@ and to the first streamed token, and the tokens a second, old against new. A
 candidate more than 20% slower by the last is pointed out. The endpoint's key,
 when it asks for one, is held in memory and kept out of every file and line.
 
-Of stable-diffusion.cpp, for each image model that has its files or that
-`--models` names:
+Of stable-diffusion.cpp, for one image model of each family that has its files
+(one that is loaded, else the smallest on disk; where a family has more than
+one, step 1 lists them and asks which, and takes its own with no terminal to
+ask on) or for each that `--models` names:
 
 * four fixed-seed draws, each a whole PNG of the size asked for that holds the
   picture and nothing else;

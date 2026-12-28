@@ -462,6 +462,10 @@ def readers(results: Results) -> None:
     inspected = "  Family : FLUX.1\n    VAE          : missing\n    CLIP-L       : /c (no file there)\n    T5-XXL       : /t\n  Serving        : yes (port 9000)\n"
     check("what an image model lacks is read", models.lacking(inspected) == ["VAE", "CLIP-L"], models.lacking(inspected))
     check("a loaded model is told", models.is_loaded(inspected) and not models.is_loaded("  File : /x\n"))
+    family = (models.family_of(inspected, "flux1"), models.family_of("  File : /x\n", "flux1"))
+    check("a family is named as `inspect` names it, else as the library does", family == ("FLUX.1", "flux1"), family)
+    alike = [{"id": number, "size": 5, "loaded": False} for number in (12, 9)]
+    check("of a family's models of one size, the lowest id is taken", models.picked(alike)["id"] == 9, models.picked(alike))
     check("an elapsed time is read", [common.seconds_of(t) for t in ("00:07", "01:02:03", "2-00:00:01")] == [7, 3723, 172801])
     server = "/a b/bin/sd-server"
     others = f"9 01:00 {server}.old --listen-port 9\n10 01:00 {server}-1176 --listen-port 9\n11 01:00 less {server}\n"
@@ -977,6 +981,83 @@ def rehearsal(results: Results, machine: Planted) -> None:
     check("another red check is not expected", [ok for _, ok, _ in found] == [False, False], found)
 
 
+def families(results: Results, machine: Planted) -> None:
+    """One image model of each family, and the question where a family has more than one."""
+    check, refused = results.check, results.refused
+    program, database = common.gglib(), os.path.join(machine.data, "gglib.db")
+    asked: list[str] = []
+
+    def answers(*given: str):
+        left = list(given)
+
+        def answer(question: str) -> str:
+            asked.append(question)
+            return left.pop(0) if left else ""
+
+        return answer
+
+    def chosen(typed: str = "", named: str = "") -> tuple[list[int], list[str]]:
+        found, said = models.image_models(program, database, named, answers(typed))
+        return [model["id"] for model in found], said
+
+    left_out = "Half a model (id 8) is left out: it lacks VAE"
+    ids, said = chosen()
+    check("one image model of each family asks nothing", (ids, said, asked) == ([7], [left_out], []), (ids, said, asked))
+
+    # A second model of 7's family, on a smaller file, and one of another family that `inspect` does not name.
+    plant_file(os.path.join(machine.root, "small.gguf"), "a model\n" * 50)
+    with contextlib.closing(sqlite3.connect(database)) as db, db:
+        more = [(9, "Z-Image-Base", f"{machine.root}/small.gguf", "z-image", "[]"), (10, "Flux one", f"{machine.root}/image.gguf", "flux1", "[]")]
+        db.executemany("INSERT INTO models VALUES (?, ?, ?, ?, ?)", more)
+    ids, said = chosen()
+    check("with none loaded, the smallest of a family is taken", ids == [9, 10], ids)
+    listed = asked[-1]
+    shown = all(part in listed for part in ("Z-Image  ", "* 9 ", "Z-Image-Turbo", "flux1", "* 10", "(9 10)"))
+    check("the question lists each family's models, with the picks marked", shown and "* 7" not in listed and "Half a model" not in listed, listed)
+    passed = "Z-Image-Turbo (id 7) is passed over: another Z-Image model is drawn with"
+    check("what is set aside is said, a missing file first", said == [left_out, passed], said)
+
+    running = os.path.join(machine.root, "running.json")
+    plant_file(running, "{}")
+    ids, _ = chosen()
+    check("a loaded model is taken before a smaller one", ids == [7, 10] and "* 7" in asked[-1] and "loaded" in asked[-1], (ids, asked[-1]))
+    os.unlink(running)
+
+    ids, said = chosen("7, 9")
+    check("ids typed take the picks' place, any number of a family", ids == [7, 9], ids)
+    check("a family none is drawn of is said", said[-1] == "Flux one (id 10) is passed over, and no flux1 model is drawn with", said)
+    refused("an id typed of a model that lacks a file", lambda: chosen("8"), "8 is not the id of an image model that has its files (7, 9, 10)")
+    refused("a word typed that is no id", lambda: chosen("both"), "both is not the id of an image model that has its files")
+    before = len(asked)
+    ids, said = chosen(named="9 7")
+    check("models named outright are taken, and nothing is asked", (ids, said, len(asked)) == ([7, 9], [], before), (ids, said))
+
+    def nowhere(_question: str) -> str:
+        raise common.NoTerminal("there is no terminal to ask on")
+
+    found, said = models.image_models(program, database, "", nowhere)
+    told = [line for line in said if line.startswith("With no terminal to ask on")]
+    check("with no terminal the picks are taken, and a line says so", [model["id"] for model in found] == [9, 10] and len(told) == 1, said)
+    found, said = models.image_models(program, database, "")
+    check("with no question to ask the picks are taken", [model["id"] for model in found] == [9, 10] and said == [left_out, passed], said)
+
+    # A run asks before it touches anything, draws with what was typed, and its report names the rest.
+    before = len(asked)
+    code, said = heard(lambda: runner.start(None, "sd", "", answers("7")))
+    trial = machine.trial("rehearsal-sd")
+    drawn = [model["id"] for model in trial.state["models"]]
+    check("a run asks once, and draws with what was typed", (code, drawn, len(asked)) == (0, [7], before + 1), (code, drawn, said))
+    aside = trial.state["set_aside"]
+    check("a run says what it set aside", len(aside) == 3 and all(f"  {line}" in said for line in aside), (aside, said))
+    with open(trial.path("report.md"), encoding="utf-8") as handle:
+        report_text = handle.read()
+    check("the report names what was set aside", all(f"- {line}" in report_text for line in aside), report_text)
+    del trial.state["set_aside"]
+    older = report.written(trial)
+    check("a trial run before this was kept still has its report", "- Models checked: Z-Image-Turbo" in older and "passed over" not in older, older)
+    check("a run is asked on the terminal unless told otherwise", runner.start.__defaults__ == (common.on_terminal,), runner.start.__defaults__)
+
+
 def streams(results: Results) -> None:
     """Reading a streamed reply, and what is wrong with one."""
     check = results.check
@@ -1197,7 +1278,9 @@ def self_test() -> bool:
         results.check("a question is asked on a terminal, and what is typed comes back", asked == (True, NEW_RELEASE), asked)
         _, nowhere = asked_in_a_child(None)
         results.check("with no terminal a question is refused", nowhere.startswith("refused: there is no terminal to ask on"), nowhere)
-        for part, engine in ((a_good_run, "sd"), (runs_that_fail, "sd"), (steps_held, "sd"), (rehearsal, "sd"), (llama_runs, "llama")):
+        for part, engine in (
+            (a_good_run, "sd"), (runs_that_fail, "sd"), (steps_held, "sd"), (rehearsal, "sd"), (families, "sd"), (llama_runs, "llama"),
+        ):
             with tempfile.TemporaryDirectory() as root, planted(os.path.realpath(root), engine) as machine:
                 try:
                     part(results, machine)

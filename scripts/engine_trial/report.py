@@ -120,6 +120,8 @@ def written(trial: Trial) -> str:
         f"- gglib: {state['gglib']}",
         f"- Models checked: {', '.join(model['name'] for model in state['models'])}",
         *([f"- Chat model: {state['chat']['name']} ({state['chat']['why']})"] if state["chat"] else []),
+        # A trial run before these were kept has none.
+        *[f"- {line}" for line in state.get("set_aside", [])],
         "",
         *recommendation(state),
         "",

@@ -12,7 +12,7 @@ import time
 
 from . import checks, models, pictures
 from .checks import NEW, OLD
-from .common import LIMITS, Refusal, run, working_folder
+from .common import LIMITS, Ask, Refusal, run, working_folder
 from .state import Trial
 
 # The four fixed-seed draws, in the order they are made. `size` is what the
@@ -63,12 +63,15 @@ class Strays:
         return getattr(found, "st_birthtime", found.st_ctime)
 
 
-def look(program: str, settings: dict[str, str], asked: str) -> dict:
-    """What a run would use: the models to draw with, the chat's, and what to say of them."""
-    chosen, left_out = models.image_models(program, settings["database_path"], asked)
+def look(program: str, settings: dict[str, str], asked: str, question: Ask | None = None) -> dict:
+    """What a run would use: the models to draw with, the chat's, and what to say of them.
+
+    Where a family has more than one image model, `question` is asked which.
+    """
+    chosen, set_aside = models.image_models(program, settings["database_path"], asked, question)
     chat = models.chat_model(program, settings["database_path"])
     says = f"Draws with {', '.join(model['name'] for model in chosen)}; the chat is with {chat['name']}, because {chat['why']}."
-    return {"models": chosen, "chat": chat, "says": [*left_out, says]}
+    return {"models": chosen, "chat": chat, "set_aside": set_aside, "says": [*set_aside, says]}
 
 
 class Checks(checks.Checks):

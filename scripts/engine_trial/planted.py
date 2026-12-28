@@ -181,7 +181,9 @@ def gglib(argv: list[str]) -> int:
     if argv[:2] == ["model", "inspect"]:
         on = {"llama": "4", "sd": "7"}[plan()["engine"]]
         served = "\n  Serving        : yes (port 9000)" if argv[2] == on and os.path.exists(RUNNING) else ""
-        print(f"  File           : {ROOT}/image.gguf\n    VAE          : {'missing' if argv[2] == '8' else '/vae'}{served}")
+        # Of the image models, 7 and 9 are given their family's name, and the others are not.
+        family = "\n  Family         : Z-Image" if argv[2] in ("7", "9") else ""
+        print(f"  File           : {ROOT}/image.gguf{family}\n    VAE          : {'missing' if argv[2] == '8' else '/vae'}{served}")
         return 0
     if argv[:2] == ["model", "unload"]:
         os.unlink(RUNNING)

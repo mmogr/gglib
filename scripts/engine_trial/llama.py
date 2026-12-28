@@ -10,7 +10,7 @@ import time
 
 from . import checks, models
 from .checks import NEW, OLD
-from .common import LIMITS, Refusal, plain, run
+from .common import LIMITS, Ask, Refusal, plain, run
 from .endpoint import Endpoint
 from .state import Trial
 
@@ -45,14 +45,17 @@ CALLS = (
 SLOWER = 0.8
 
 
-def look(program: str, settings: dict[str, str], asked: str) -> dict:
-    """What a run would use: the models to ask, and what to say of them. The endpoint must be on and serve each."""
+def look(program: str, settings: dict[str, str], asked: str, _question: Ask | None = None) -> dict:
+    """What a run would use: the models to ask, and what to say of them. The endpoint must be on and serve each.
+
+    Nothing is asked of a person: one chat model is taken, or the ones `asked` names.
+    """
     chosen = models.chat_models(program, settings["database_path"], asked)
     served = Endpoint.found(program).names()
     for model in chosen:
         if model["id"] not in served:
             raise Refusal(f"gglib's endpoint does not list {model['name']} (id {model['id']}), so it cannot be asked through it")
-    return {"models": chosen, "chat": None, "says": [f"Asks {model['name']}, because {model['why']}." for model in chosen]}
+    return {"models": chosen, "chat": None, "set_aside": [], "says": [f"Asks {model['name']}, because {model['why']}." for model in chosen]}
 
 
 def marked(text: str, marks: tuple[str, ...]) -> str | None:

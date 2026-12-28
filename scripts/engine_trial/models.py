@@ -7,7 +7,7 @@ import json
 import os
 import re
 
-from .common import LIMITS, Refusal, query, run
+from .common import LIMITS, Ask, NoTerminal, Refusal, query, run
 
 
 def inspected(program: str, model: int) -> str:
@@ -39,34 +39,94 @@ def loaded(program: str, database: str, images: bool) -> list[dict]:
     return [{"id": row[0], "name": row[1]} for row in rows if is_loaded(inspected(program, row[0]))]
 
 
-def image_models(program: str, database: str, asked: str) -> tuple[list[dict], list[str]]:
-    """The image models to draw with, and a line for each one left out.
+def family_of(text: str, known: str) -> str:
+    """An image model's family as `inspect` names it, else as the library does."""
+    found = re.search(r"^\s*Family\s*: (.+?)\s*$", text, re.MULTILINE)
+    return found.group(1) if found else known
 
-    Every image model in the library with all its files, or the ones whose
-    ids `asked` names, each of which must have them.
+
+def picked(family: list[dict]) -> dict:
+    """The one of a family's models a trial draws with: one loaded now, else the smallest on disk."""
+    return min(family, key=lambda model: (not model["loaded"], model["size"], model["id"]))
+
+
+def choice(families: dict[str, list[dict]], marked: list[dict]) -> str:
+    """The question that lists each family's models, with `marked` starred."""
+    every = [model for family in families.values() for model in family]
+    wide = {key: max(len(str(model[key])) for model in every) for key in ("family", "id", "name")}
+    lines = ["  More than one image model of a family; one of each is enough."]
+    for name, family in families.items():
+        for place, model in enumerate(family):
+            lines.append(
+                f"    {'' if place else name:<{wide['family']}}  {'*' if model in marked else ' '} {model['id']:<{wide['id']}}  "
+                f"{model['name']:<{wide['name']}}  {model['size'] / 1024**3:5.1f} GiB{'  loaded' if model['loaded'] else ''}"
+            )
+    ids = " ".join(str(model["id"]) for model in marked)
+    return "\n".join([*lines, f"  Enter draws with the marked ones ({ids}), or type the ids to draw with: "])
+
+
+def one_of_each(usable: list[dict], question: Ask | None) -> tuple[list[dict], list[str]]:
+    """One of each family's models, and a line for each model passed over.
+
+    `picked`'s. Where a family has more than one and there is a `question` to
+    ask at, a person may name others there, of any family and any number;
+    with no terminal to ask on, a line says nobody was asked.
     """
-    rows = query(database, "SELECT id, name, file_path FROM models WHERE image_family IS NOT NULL ORDER BY id")
-    known = {row[0]: {"id": row[0], "name": row[1], "path": row[2]} for row in rows}
+    families: dict[str, list[dict]] = {}
+    for model in usable:
+        families.setdefault(model["family"], []).append(model)
+    chosen, said = [picked(family) for family in families.values()], []
+    if question and len(chosen) < len(usable):
+        try:
+            typed = question(choice(families, chosen))
+        except NoTerminal:
+            typed = ""
+            said.append("With no terminal to ask on, one image model of each family is taken; `MODELS=` names others.")
+        words = typed.replace(",", " ").split()
+        ids = {str(model["id"]) for model in usable}
+        for word in words:
+            if word not in ids:
+                raise Refusal(f"{word} is not the id of an image model that has its files ({', '.join(sorted(ids, key=int))})")
+        if words:
+            chosen = [model for model in usable if str(model["id"]) in words]
+    drawn = {model["family"] for model in chosen}
+    for model in usable:
+        if model not in chosen:
+            why = f": another {model['family']} model is drawn with" if model["family"] in drawn else f", and no {model['family']} model is drawn with"
+            said.append(f"{model['name']} (id {model['id']}) is passed over{why}")
+    return chosen, said
+
+
+def image_models(program: str, database: str, asked: str, question: Ask | None = None) -> tuple[list[dict], list[str]]:
+    """The image models to draw with, and a line for each one that is not.
+
+    The ones whose ids `asked` names, each of which must have all its files.
+    Else, of those in the library that have theirs, `one_of_each` family.
+    """
+    rows = query(database, "SELECT id, name, file_path, image_family FROM models WHERE image_family IS NOT NULL ORDER BY id")
+    known = {row[0]: {"id": row[0], "name": row[1], "path": row[2], "family": row[3]} for row in rows}
     wanted = asked.replace(",", " ").split()
     for word in wanted:
         if not word.isdigit() or int(word) not in known:
             raise Refusal(f"{word} is not the id of an image model in the library ({', '.join(map(str, known)) or 'it has none'})")
-    chosen, left_out = [], []
+    usable, said = [], []
     for model in known.values():
         if wanted and str(model["id"]) not in wanted:
             continue
-        lacks = lacking(inspected(program, model["id"]))
+        text = inspected(program, model["id"])
+        lacks = lacking(text)
         if not os.path.isfile(model["path"]):
             lacks.insert(0, "its own file")
         if not lacks:
-            chosen.append(model)
+            usable.append({**model, "family": family_of(text, model["family"]), "size": disk_size(model["path"]), "loaded": is_loaded(text)})
         elif wanted:
             raise Refusal(f"{model['name']} (id {model['id']}) cannot draw: it lacks {', '.join(lacks)}")
         else:
-            left_out.append(f"{model['name']} (id {model['id']}) is left out: it lacks {', '.join(lacks)}")
-    if not chosen:
+            said.append(f"{model['name']} (id {model['id']}) is left out: it lacks {', '.join(lacks)}")
+    if not usable:
         raise Refusal("no image model in the library has every file it needs, so there is nothing to draw with")
-    return chosen, left_out
+    chosen, passed = (usable, []) if wanted else one_of_each(usable, question)
+    return [{key: model[key] for key in ("id", "name", "path", "family")} for model in chosen], [*said, *passed]
 
 
 def chat_library(database: str) -> list[dict]:

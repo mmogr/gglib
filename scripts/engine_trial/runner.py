@@ -11,7 +11,7 @@ import time
 
 from . import additions, llama, models, report, sd
 from .checks import NEW, OLD
-from .common import ENGINES, LIMITS, Refusal, gglib, installed, names_release, read_settings, run, said
+from .common import ENGINES, LIMITS, Ask, Refusal, gglib, installed, names_release, on_terminal, read_settings, run, said
 from .pull import other_files, pull_request, recorded, red_checks
 from .state import BLOCKED, DONE, PUT_BACK, RUNNING, Trial, is_live, refuse_unfinished
 
@@ -116,8 +116,11 @@ def emptied(trial: Trial) -> None:
         os.makedirs(trial.path(part))
 
 
-def start(number: int | None, engine: str | None, asked: str) -> int:
-    """`run` for a pull request, or `rehearse` with an engine and no pull request."""
+def start(number: int | None, engine: str | None, asked: str, question: Ask = on_terminal) -> int:
+    """`run` for a pull request, or `rehearse` with an engine and no pull request.
+
+    `question` is asked which models to use, where the engine's look finds a choice.
+    """
     program = gglib()
     settings = settings_now(program)
     pr = pull_request(number) if number is not None else None
@@ -135,7 +138,7 @@ def start(number: int | None, engine: str | None, asked: str) -> int:
     if pr:
         refuse_candidate_in_use(trial, pr, line)
     candidate = pr["candidate"] if pr else str(json.loads(record).get("version", "unknown"))
-    used = PARTS[engine].look(program, settings, asked)
+    used = PARTS[engine].look(program, settings, asked, question)
     loaded = models.loaded(program, settings["database_path"], PARTS[engine].Checks.images)
     came = recorded(pr) if pr else {}
     need = 3 * folder_size(os.path.join(settings["resource_root"], spec["folder"])) + ROOM
@@ -166,6 +169,7 @@ def start(number: int | None, engine: str | None, asked: str) -> int:
         "finished": None,
         "models": used["models"],
         "chat": used["chat"],
+        "set_aside": used["set_aside"],
         "checks": [],
         "compared": [],
         "cut": [],
