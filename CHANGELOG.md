@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.43.1-rc.2](https://github.com/mmogr/gglib/compare/v0.43.1-rc.1...v0.43.1-rc.2) (2026-12-30)
+
+
+### Internal
+
+* **deps:** bump the cargo-compatible group with 20 updates ([#2450](https://github.com/mmogr/gglib/issues/2450)) ([b330f06](https://github.com/mmogr/gglib/commit/b330f06417ca9e99c0df832e63806abe1eede085))
+* **deps:** bump the eslint group with 2 updates ([#2454](https://github.com/mmogr/gglib/issues/2454)) ([96b31bb](https://github.com/mmogr/gglib/commit/96b31bba1b3ea4ec74b107f8e92e3c78d2b584a1))
+* **deps:** bump the npm-compatible group with 4 updates ([#2455](https://github.com/mmogr/gglib/issues/2455)) ([b49679b](https://github.com/mmogr/gglib/commit/b49679b5ffe1697847087b223dfd60a37a775592))
+* **deps:** move stable-diffusion.cpp's pin from master-1288-addada6 to master-1300-43c763e ([#2449](https://github.com/mmogr/gglib/issues/2449)) ([07aa811](https://github.com/mmogr/gglib/commit/07aa8115b14fa71d33ef4f6a5361919c2bfe4af5))
+* the engine trial draws with one image model of each family ([#2453](https://github.com/mmogr/gglib/issues/2453)) ([06ba693](https://github.com/mmogr/gglib/commit/06ba693bd1625b80e414f3ed258ae46d8825dd2d))
+
 ## [0.43.1-rc.1](https://github.com/mmogr/gglib/compare/v0.43.0-rc.2...v0.43.1-rc.1) (2026-12-27)
 
 
