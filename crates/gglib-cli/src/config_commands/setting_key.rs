@@ -216,11 +216,6 @@ pub(crate) const KEYS: &[SettingKey] = &[
         "Launch the desktop app at login",
     ),
     key(
-        "title-generation-prompt",
-        Takes::Text,
-        "The prompt a chat's title is written from",
-    ),
-    key(
         "tool-call-repair",
         Takes::Switch,
         "Re-issue a malformed tool call under a grammar (on when unset)",

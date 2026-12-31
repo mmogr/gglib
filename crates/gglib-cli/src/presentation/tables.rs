@@ -87,6 +87,12 @@ pub(crate) fn first_chars(s: &str, max: usize) -> &str {
     s.char_indices().nth(max).map_or(s, |(end, _)| &s[..end])
 }
 
+/// A chat's title as it is printed: `New Chat` for one not yet named, whose
+/// title is empty.
+pub(crate) const fn shown_title(title: &str) -> &str {
+    if title.is_empty() { "New Chat" } else { title }
+}
+
 /// The first 8 characters of a commit SHA or a file hash, or all of it when
 /// it is shorter. `HuggingFace` returns 40 and 64, but a truncated or empty
 /// value must not panic a command whose whole job is repairing a model.
@@ -122,6 +128,12 @@ pub(crate) fn format_number(n: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_chat_not_yet_named_is_printed_as_a_new_chat() {
+        assert_eq!(shown_title(""), "New Chat");
+        assert_eq!(shown_title("Compiler error"), "Compiler error");
+    }
 
     #[test]
     fn truncate_short_string_unchanged() {

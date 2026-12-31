@@ -110,9 +110,9 @@ export default function EndpointPlace() {
   const canClear = up && cache.canClear;
   const clear = () => (canClear ? cache.clear() : Promise.resolve());
 
-  // A model started for a chat opens its chat, with the port it was served on.
+  // A model started for a chat opens its chat, with the name it was served by.
   const handleServerStarted = (server: ServerViewModel) => {
-    void openChatOn(navigate, { id: server.modelId, port: server.port, name: server.modelName });
+    void openChatOn(navigate, { id: server.modelId, name: server.modelName });
   };
   const removeModel = async (id: number) => {
     await removeLibraryModel(id);

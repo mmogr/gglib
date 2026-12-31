@@ -1,5 +1,6 @@
 //! How an agent run starts: the id reserved in the caller's scope, the
-//! user's message saved, the loop started, and the reply saved when it ends.
+//! user's message saved, the loop started, and the reply saved, and its chat
+//! named, when it ends.
 //!
 //! A turn on one of this machine's chats, a paired device's or this
 //! machine's own, is reserved first ([`launch_turn`]): its model may have
@@ -11,8 +12,7 @@
 //! for one the same way, before its model is found or loaded
 //! (`slot_line`). A turn's rows are written through [`begin_writes`].
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use futures_util::future::BoxFuture;
 use tokio::sync::{OwnedSemaphorePermit, mpsc};
@@ -29,7 +29,7 @@ use gglib_core::ports::{Created, RunScope};
 use super::compose::{Prepared, frame};
 use super::run::{with_code, work};
 use super::slot_line::{Place, Slot, agent_busy};
-use super::transcript::{keep_machine, record_model, save_reply, save_user};
+use super::transcript::{Naming, keep_machine, record_model, save_reply, save_user};
 use crate::error::HttpError;
 use crate::state::AppState;
 
@@ -205,21 +205,12 @@ pub(super) fn launch_turn(
         Reservation::New(reserved) => reserved.agent_frames(),
     };
     let times = FrameTimes::new();
-    // Set once the turn's writes have begun: only then is there a reply to save.
-    let written = Arc::new(AtomicBool::new(false));
+    let begun = Arc::new(OnceLock::new());
     let ended = transcript
         .conversation_id
         .map_or_else(nothing_to_save, |conversation_id| {
-            let save = save_reply(Arc::clone(&state.core), conversation_id, times.clone());
-            let written = Arc::clone(&written);
-            let guarded: RunEnded = Box::new(move |info, frames| {
-                if written.load(Ordering::SeqCst) {
-                    save(info, frames)
-                } else {
-                    Box::pin(async { Ok(()) })
-                }
-            });
-            guarded
+            let core = Arc::clone(&state.core);
+            save_reply(core, conversation_id, times.clone(), Arc::clone(&begun))
         });
     let turn = Turn {
         state: Arc::clone(state),
@@ -228,7 +219,7 @@ pub(super) fn launch_turn(
         late,
         slot: slot.into(),
         times,
-        written,
+        begun,
     };
     let info = reserved.start(|log| Box::pin(turn.run(log)), ended);
     tracing::debug!(run = %id, "a turn was reserved before its model");
@@ -246,7 +237,9 @@ struct Turn {
     late: LatePrepare,
     slot: Slot,
     times: FrameTimes,
-    written: Arc<AtomicBool>,
+    /// Set once the turn's writes have begun, to who names its chat and
+    /// what calls the naming off.
+    begun: Arc<OnceLock<Naming>>,
 }
 
 impl Turn {
@@ -258,7 +251,7 @@ impl Turn {
             late,
             slot,
             times,
-            written,
+            begun,
         } = self;
         let permit = match slot {
             Slot::Held(permit) => permit,
@@ -297,7 +290,11 @@ impl Turn {
         begin_writes(&state, transcript, &prepared)
             .await
             .map_err(refused)?;
-        written.store(true, Ordering::SeqCst);
+        // The one set: a run's work runs once.
+        let _ = begun.set(Naming {
+            namer: prepared.namer.clone(),
+            stop: log.stop(),
+        });
         work(prepared, permit, log, times).await
     }
 }

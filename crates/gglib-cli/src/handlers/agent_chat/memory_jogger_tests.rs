@@ -33,7 +33,7 @@ fn a_resumed_chat_shows_a_marker_for_each_image_of_its_last_user_turn() {
         stored_message(Assistant, "A missing semicolon.", &[]),
     ];
 
-    let jogger = memory_jogger(&history, "Agent session", &Links::default());
+    let jogger = memory_jogger(&history, "Compiler error", &Links::default());
 
     let (wide, small) = (&history[0].images[0].id, &history[0].images[1].id);
     assert!(jogger.contains(&format!(
@@ -52,7 +52,7 @@ fn a_resumed_chat_with_no_images_shows_no_marker() {
 
     let jogger = memory_jogger(
         &[stored_message(User, "hello", &[])],
-        "Agent session",
+        "Compiler error",
         &Links::default(),
     );
 
@@ -86,7 +86,7 @@ fn a_resumed_chat_shows_the_images_its_last_turns_tools_made() {
         stored_message(Assistant, "Here is a square.", &[]),
     ];
 
-    let jogger = memory_jogger(&history, "Agent session", &Links::default());
+    let jogger = memory_jogger(&history, "Compiler error", &Links::default());
 
     let square = &history[3].images[0].id;
     let line = format!("Tool images: [image 1024x1024 {}]", &square.as_str()[..8]);

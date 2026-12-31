@@ -80,7 +80,7 @@ function pageTransport() {
 }
 
 function renderLocal() {
-  return render(<ChatPlace modelName="Qwen3.8-27B" modelId={7} serverPort={4321} conversationId={fixture.conversations[0]?.id ?? null} />, { wrapper });
+  return render(<ChatPlace modelName="Qwen3.8-27B" modelId={7} conversationId={fixture.conversations[0]?.id ?? null} />, { wrapper });
 }
 
 const composer = () => screen.getByRole('textbox', { name: 'Message' });

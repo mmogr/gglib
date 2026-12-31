@@ -80,7 +80,7 @@ describe('ChatPlace, the thinking line', () => {
   /** A message sent, whose reply has started thinking. */
   async function thinking() {
     const user = userEvent.setup();
-    render(<ChatPlace modelName="Qwen3.8-27B" modelId={7} serverPort={4321} conversationId={1} />, { wrapper });
+    render(<ChatPlace modelName="Qwen3.8-27B" modelId={7} conversationId={1} />, { wrapper });
     await waitFor(() => expect(screen.queryByText('Loading messages…')).not.toBeInTheDocument());
     await user.type(screen.getByRole('textbox', { name: 'Message' }), 'find the bug{Enter}');
     await waitFor(() => expect(stub().startAgentRun).toHaveBeenCalledTimes(1));

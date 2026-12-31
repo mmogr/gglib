@@ -2,7 +2,7 @@
 
 <!-- module-docs:start -->
 
-Central chat interface: the thread is one reading column of at most 680 px, turns 32 px apart with no lines between them, a question a filled block and a reply plain 16 px text, with no margin; it manages the message thread, system prompt, conversation operations (rename, clear, export), and AI title generation. `ChatMessagesPanel.tsx` is a thin composition root: it owns the `@assistant-ui/react` thread runtime and the state that touches it, and delegates everything else to the named children in `components/` and the hooks in `hooks/`.
+Central chat interface: the thread is one reading column of at most 680 px, turns 32 px apart with no lines between them, a question a filled block and a reply plain 16 px text, with no margin; it manages the message thread, system prompt and conversation operations (rename, clear, export). `ChatMessagesPanel.tsx` is a thin composition root: it owns the `@assistant-ui/react` thread runtime and the state that touches it, and delegates everything else to the named children in `components/` and the hooks in `hooks/`.
 
 ## Architecture
 
@@ -57,6 +57,6 @@ State words come from `components/status/words.ts`; figures and their words from
 |-----------|----------|
 | `components/` | Every child of the root — panel chrome (`ChatPanelHeader`, `SystemPromptLine`, `ChatStatusBanners`, `ComposerFooter` with `PlusMenu`, `ModelPicker`, `SendNoteLine`) and message rendering (`MessageBubbles`, `ThinkingBlock`, `ToolCallRow`, `TurnFoot`, `TurnActions`, `ReplyArrival`, `BranchSwitcher`, `BranchingContext`, `Unanswered`, `MarkdownMessageContent`, `MessageActionsContext`), and the picture sheet (`PictureSheet`, `SheetFrame`, `PictureWork`, `PictureBrush`) |
 | `context/` | `ThinkingTimingContext` — decoupled timer updates to avoid full list re-renders; `RunPreviewsContext` — the run's preview frames, reaching a reply beside its message and never in it; `ThinkingLineContext` — the run's thinking line, the same way |
-| `hooks/` | `useMessageDeletion`, `useSharedTicker`, `useTitleGeneration`, `useImageUrl`, `useContextReading`, `usePictureRedraw`, `usePictureKeeping` |
+| `hooks/` | `useMessageDeletion`, `useSharedTicker`, `useTitleRename`, `useImageUrl`, `useContextReading`, `usePictureRedraw`, `usePictureKeeping` |
 
 <!-- module-docs:end -->

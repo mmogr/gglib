@@ -4,8 +4,5 @@ export type { UseMessageDeletionOptions } from './useMessageDeletion';
 
 export { usePictureKeeping } from './usePictureKeeping';
 
-export { useTitleGeneration } from './useTitleGeneration';
-export type {
-  UseTitleGenerationOptions,
-  UseTitleGenerationResult,
-} from './useTitleGeneration';
+export { useTitleRename } from './useTitleRename';
+export type { UseTitleRenameOptions, UseTitleRenameResult } from './useTitleRename';

@@ -99,9 +99,9 @@ export function chatTransport(fixture: ChatFixture) {
     revealSecret: vi.fn(async () => null),
     // A copy, as a fetch gives: the page must not see the fixture change under it.
     listConversations: vi.fn(async () => [...fixture.conversations]),
-    createConversation: vi.fn(async (params: { title: string }) => {
+    createConversation: vi.fn(async (params: { title?: string }) => {
       const id = Math.max(0, ...fixture.conversations.map((c) => c.id)) + 1;
-      fixture.conversations.unshift(conversation(id, params.title));
+      fixture.conversations.unshift(conversation(id, params.title ?? ''));
       return id;
     }),
     // The patch made as the daemon makes it: a field sent replaces its setting.

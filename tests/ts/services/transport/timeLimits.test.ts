@@ -264,7 +264,7 @@ describe('time limits on requests to the daemon', () => {
   });
 
   it('a mutation is limited when its caller sets a limit', async () => {
-    const sent = watch(post('/api/chat', {}, { timeoutMs: 5_000 }));
+    const sent = watch(post('/api/models', {}, { timeoutMs: 5_000 }));
 
     await vi.advanceTimersByTimeAsync(4_999);
     expect(sent.state).toBe('pending');

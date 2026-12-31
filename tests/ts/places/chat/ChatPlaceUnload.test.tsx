@@ -63,7 +63,6 @@ function renderLocal(modelId: number) {
     <ChatPlace
       modelName="qwen3"
       modelId={modelId}
-      serverPort={4321}
       onSwitchModel={onSwitchModel}
       onUnloadModel={onUnloadModel}
       onShowModel={onShowModel}

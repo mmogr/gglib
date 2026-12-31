@@ -103,3 +103,7 @@ fn text_of(reply: &[u8]) -> String {
     }
     .to_owned()
 }
+
+#[cfg(test)]
+#[path = "titles_tests.rs"]
+mod titles_tests;

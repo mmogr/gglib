@@ -16,7 +16,7 @@ rest scrolls.
 
 Load is one click and sends only the model's id; an image model's waits for
 its missing parts, named under it. Chat on a model that is not loaded loads
-it, then opens the chat on its port. Unload always asks the daemon. With
+it, then opens the chat on it. Unload always asks the daemon. With
 llama.cpp missing, Load is Install llama.cpp (the library banner's install),
 then the load.
 

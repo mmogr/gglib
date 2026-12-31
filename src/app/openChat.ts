@@ -27,19 +27,19 @@ export async function chatPathOnFar(far: ModelRef): Promise<string> {
 }
 
 /**
- * Open Chat on this machine's model. Given the port it answers on (a start
- * that just finished, a resident slot), that port is handed to the chat
+ * Open Chat on this machine's model. Given the name it is served by (a start
+ * that just finished, a resident slot), that name is handed to the chat
  * route, since the server list may not have heard of the model yet.
  */
 export async function openChatOn(
   navigate: (to: string, options?: { state: unknown }) => unknown,
-  model: { id: number; port?: number; name?: string },
+  model: { id: number; name?: string },
 ): Promise<void> {
   const to = await chatPathOn(model.id);
-  if (model.port === undefined) {
+  if (model.name === undefined) {
     navigate(to);
     return;
   }
-  setChatHandoff({ modelId: model.id, port: model.port, modelName: model.name });
+  setChatHandoff({ modelId: model.id, modelName: model.name });
   navigate(to, { state: HANDED });
 }

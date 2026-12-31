@@ -34,7 +34,6 @@ The Tauri application uses an **HTTP-first architecture** with minimal OS integr
    - `/api/models/hf/*` - The `HuggingFace` browser: search, a repository's quantizations
    - `/api/servers` - Control llama-server instances
    - `/api/conversations`, `/api/messages` - Chat history and conversations
-   - `/api/chat` - A chat's title
    - `/api/runs` - Runs, the replies the daemon owns (a chat turn is `PUT /api/runs/{id}?kind=agent`): their events, cancelling one
    - `/api/attachments` - The images a message carries
    - `/api/images` - Drawing a picture

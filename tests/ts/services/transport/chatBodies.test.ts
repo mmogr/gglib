@@ -34,7 +34,7 @@ describe('chat routes that answer with a bare number', () => {
 
   it('creating a conversation returns its id', async () => {
     fetchMock.mockResolvedValueOnce(bare(41));
-    await expect(createConversation({ title: 'New Chat' })).resolves.toBe(41);
+    await expect(createConversation({})).resolves.toBe(41);
     expect(fetchMock.mock.calls[0][0]).toBe('/api/conversations');
   });
 

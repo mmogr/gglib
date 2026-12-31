@@ -200,6 +200,32 @@ either door runs on it, or is refused for being the paired machine's, has
 the conversation remember the Thinking choice its turn said and the folder
 its run said, and starts the loop.
 
+# The chat's name
+
+A chat is made with an empty title, and a run names it as it ends
+(`gglib_app_services::name_chat`, called by `transcript::save_reply` once
+the reply's rows are saved). Only a run that completed names its chat, and
+only a chat that has no title; a title a person gave is not replaced. The
+title is asked for at the endpoint's `POST /v1/gglib/titles`, through the
+door the run's turns went through and of the model they named, so a chat on
+the paired machine's model is named there. The endpoint has ten seconds, and
+the request is admitted as any other is: when another model has taken the
+slot since the reply, it waits its turn there, and may bring that model's
+reload. When the endpoint answers that there is no title, or refuses, a chat
+that holds one question stays untitled and is asked about again when its
+next reply ends, and one that holds more takes the start of its first
+question. When it gives no answer in its ten seconds, the chat is left as it
+is, and asked about again when its next reply ends. Naming never fails a run
+or changes how it ended.
+
+The run's readers are given its end only after that, so whoever reads the
+end finds the title there; until then the run is live, and holds its chat
+as it does while its reply is saved. A cancel that arrives meanwhile, or the
+daemon shutting down, calls the naming off and changes nothing else: the
+reply is saved as complete, the run ends `completed`, and the chat is asked
+about again when its next reply ends. A phone-kept chat run is saved to no
+conversation, so it names none.
+
 # The Thinking choice
 
 Core's `gglib_core::domain::thinking::settle` is the one rule for it, read at

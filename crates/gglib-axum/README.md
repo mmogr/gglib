@@ -68,7 +68,6 @@ This crate is in the **Adapter Layer** — it exposes gglib functionality via HT
 - **`handlers/remote/`** — The remote tunnel: enable, disable, status, invite and the devices on the serve side; join, disconnect and kill on the connect side; and the far machine's chats, runs, images and models
 - **`handlers/proxy/`** — Proxy status, start, start-pinned and stop, and the loop guard's log
 - **`handlers/benchmark/`** — Compare, perf, tune and agentic runs over SSE, the tune apply, and the run history
-- **`handlers/chat_title.rs`** — A chat's title, asked of the model the chat runs on
 - **`handlers/attachments.rs`**, **`images.rs`**, **`generation.rs`**, **`secrets.rs`**, **`servers.rs`**, **`mcp.rs`**, **`builtin.rs`**, **`events.rs`**, **`daemon.rs`**, **`version.rs`** — One file per domain; the endpoints table below says what each answers
 
 ## Endpoints
@@ -159,7 +158,6 @@ This crate is in the **Adapter Layer** — it exposes gglib functionality via HT
 | `POST` | `/api/conversations/{id}/changes` | An edit, a regenerate or a branch of a chat (ADR 0017) |
 | `POST` | `/api/conversations/{id}/pictures` | Keep a picture beside the one it was made from (ADR 0018) |
 | `DELETE` | `/api/messages/{id}` | Delete a message and every message after it; refused while a reply is being written |
-| `POST` | `/api/chat` | A chat's title: the text the model on a port answers a title request with (messages, a temperature and a token cap, and no other key) |
 | `POST` | `/api/attachments` | Store an image, the raw body (a PNG or a JPEG of at most 8 MiB), and answer its id, type, size and estimated prompt tokens |
 | `GET` | `/api/attachments/{id}` | A stored image's bytes, as they were sent |
 | `POST` | `/api/images/generations` | Draw, as the proxy's `/v1/images/generations` does, but a failed draw's message carries the image runtime's own words |

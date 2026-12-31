@@ -61,8 +61,8 @@ const ROUTES: &[(&str, Reached)] = &[
     (
         "/v1/gglib/titles",
         Exempt(
-            "a device asks it for a chat it keeps itself; no command names a chat on the \
-             paired machine",
+            "a device asks it for a chat it keeps itself, and this machine's daemon for a chat \
+             of its own whose model is on the paired machine; no command sends it with --remote",
         ),
     ),
     ("/v1/embeddings", Exempt("no gglib command embeds")),

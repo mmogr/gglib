@@ -1,7 +1,7 @@
 /**
  * Settings › Tools: the tool servers and + Add a server, whether MCP
- * clients may draw, the agent limits under one disclosure, the title
- * prompt, and a footnote to what MCP is. Each setting saves on change.
+ * clients may draw, the agent limits under one disclosure, and a footnote
+ * to what MCP is. Each setting saves on change.
  *
  * The tool servers are read once here and handed down, one list for the
  * rows and the sheet alike (ST-8). The agent limits are this machine's, for
@@ -14,9 +14,8 @@
 import type { FC } from 'react';
 import { MAX_PARALLEL_TOOLS, MAX_STAGNATION_STEPS, MAX_TOOL_ITERATIONS, TOOL_TIMEOUT_MS } from '../../constants/settingsDefaults';
 import { useMcpServers } from '../../hooks/useMcpServers';
-import { DEFAULT_TITLE_GENERATION_PROMPT } from '../../services/transport';
 import { Disclosure } from './Disclosure';
-import { NumberSetting, TextSetting, ToggleSetting } from './fields';
+import { NumberSetting, ToggleSetting } from './fields';
 import { ToolServers } from './tools/ToolServers';
 
 export const ToolsSection: FC = () => {
@@ -60,16 +59,6 @@ export const ToolsSection: FC = () => {
           description="How long one tool call may take before it is stopped."
         />
       </Disclosure>
-
-      <TextSetting
-        k="titleGenerationPrompt"
-        id="title-prompt-input"
-        label="Title prompt"
-        multiline
-        resettable
-        placeholder={DEFAULT_TITLE_GENERATION_PROMPT}
-        description="What a chat's title is generated from. Empty uses the built-in prompt shown."
-      />
 
       <a
         href="https://modelcontextprotocol.io/introduction"

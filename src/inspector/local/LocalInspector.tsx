@@ -60,7 +60,7 @@ import { useVerification } from './useVerification';
 export interface LocalInspectorProps {
   model: GgufModel;
   servers: ServerViewModel[];
-  /** A server started here for a chat: open that chat on its port. */
+  /** A server started here for a chat: open that chat on it. */
   onServerStarted: (server: ServerViewModel) => void;
   onStopServer: (modelId: number) => Promise<void>;
   /** Remove the model from the library (its file stays); rejects with the daemon's refusal. */

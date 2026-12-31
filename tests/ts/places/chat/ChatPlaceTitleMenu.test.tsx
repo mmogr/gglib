@@ -1,7 +1,6 @@
 /**
  * The chat's title ▾ and its system prompt line. The title (16/600) is the
- * menu button: Rename · Generate title · System prompt… · Export · Start
- * over (same prompt)… — Delete…. A custom system prompt is one tertiary line,
+ * menu button: Rename · System prompt… · Export · Start over (same prompt)… — Delete…. A custom system prompt is one tertiary line,
  * "Custom system prompt · Edit", above the first turn; the default shows
  * nothing; the editor is inline (Reset to default, Cancel, Save). An empty
  * chat has nothing to change yet: its title is plain.
@@ -28,7 +27,7 @@ const onDeleted = vi.fn();
 
 function renderPlace(conversationId: number | null = 1) {
   return render(
-    <ChatPlace modelName="qwen3" modelId={7} serverPort={4321} conversationId={conversationId} onOpened={onOpened} onDeleted={onDeleted} />,
+    <ChatPlace modelName="qwen3" modelId={7} conversationId={conversationId} onOpened={onOpened} onDeleted={onDeleted} />,
     { wrapper },
   );
 }
@@ -77,7 +76,6 @@ describe("ChatPlace, the title ▾", () => {
     await user.click(button);
     expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
       'Rename',
-      'Generate title',
       'System prompt…',
       'Export',
       'Start over (same prompt)…',
@@ -97,15 +95,6 @@ describe("ChatPlace, the title ▾", () => {
 
     await waitFor(() => expect(call('updateConversationTitle')).toHaveBeenCalledWith(1, 'Daemons'));
     expect(await screen.findByRole('heading', { name: 'Daemons' })).toBeInTheDocument();
-  });
-
-  it('Generate title is offered but greyed, saying why, while nothing serves the chat here', async () => {
-    const user = userEvent.setup();
-    render(<ChatPlace desk={undefined} paired={{ far: { machine: { kind: 'paired', fingerprint: 'ab' }, id: 3 }, machineName: 'desk' }} modelName="qwen3" conversationId={1} />, { wrapper });
-    await user.click(await titleButton());
-    const item = screen.getByRole('menuitem', { name: 'Generate title' });
-    expect(item).toBeDisabled();
-    expect(item).toHaveAttribute('title', 'Start a server to generate titles');
   });
 
   it("Export asks the daemon for the chat's file and hands it over", async () => {

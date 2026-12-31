@@ -7,7 +7,6 @@
 //! and its system prompt.
 
 use anyhow::{Result, anyhow};
-use chrono::Local;
 
 use gglib_core::domain::chat::{self, ConversationSettings, NewConversation};
 use gglib_core::domain::conversation_patch::ConversationSettingsPatch;
@@ -40,8 +39,9 @@ pub(crate) struct Conversation<'a> {
 }
 
 impl<'a> Conversation<'a> {
-    /// Create a new conversation with a timestamp-based title. Its
-    /// `model_id` is the one its `settings` name, as the service decides it.
+    /// Create a new conversation, untitled until the daemon names it when
+    /// its first reply ends. Its `model_id` is the one its `settings` name,
+    /// as the service decides it.
     ///
     /// # Errors
     ///
@@ -52,10 +52,9 @@ impl<'a> Conversation<'a> {
         settings: ConversationSettings,
         machine: Option<String>,
     ) -> Result<Conversation<'a>> {
-        let title = format!("Agent session {}", Local::now().format("%Y-%m-%d %H:%M"));
         let id = service
             .create_conversation(NewConversation {
-                title,
+                title: String::new(),
                 model_id: None,
                 system_prompt,
                 settings: Some(settings),

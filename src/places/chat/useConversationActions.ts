@@ -17,6 +17,7 @@ import { getTransport } from '../../services/transport';
 import type { ConversationSummary } from '../../services/transport';
 import type { ChatExport } from '../../types/generated/ChatExport';
 import type { ModelRef } from '../../types/generated/ModelRef';
+import { shownTitle } from '../../utils/chatTitle';
 import { formatError } from '../../utils/errors';
 import { unreadImages, unreadSentence } from './exportedImages';
 
@@ -48,7 +49,7 @@ export async function confirmDeleteChat(
   onError: (message: string) => void,
 ): Promise<boolean> {
   const shouldDelete = await confirm({
-    title: `Delete "${conversation.title}"?`,
+    title: `Delete "${shownTitle(conversation.title)}"?`,
     description: 'Its messages are deleted too. This cannot be undone.',
     confirmLabel: 'Delete',
     variant: 'danger',

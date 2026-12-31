@@ -117,11 +117,10 @@ does either.
   that supplied it. `gglib model explain` and the GUI's sampling panel both
   draw it.
 
-Outside tests, three paths call [`apply()`]: the proxy's forwarding path
-(`gglib-proxy`'s `forward.rs`), the runtime's completion adapter
-(`gglib-runtime`'s `llm_completion`) and the daemon's request for a chat's
-title (`gglib-axum`'s `handlers/chat_title.rs`). None runs the stages in an
-order of its own.
+Outside tests, two paths call [`apply()`]: the proxy's forwarding path
+(`gglib-proxy`'s `forward.rs`), which a request for a chat's title takes too,
+and the runtime's completion adapter (`gglib-runtime`'s `llm_completion`).
+Neither runs the stages in an order of its own.
 
 ## The truncation budget
 

@@ -234,10 +234,10 @@ describe('what a typed request body sends', () => {
 
   it("a conversation made for this machine's model names it as `model`, and no `model_id`", async () => {
     const model = { machine: { kind: 'local' as const }, id: 9 };
-    expect(await sent(() => createConversation({ title: 'New Chat', model }))).toStrictEqual({
+    expect(await sent(() => createConversation({ model }))).toStrictEqual({
       method: 'POST',
       path: '/api/conversations',
-      body: { title: 'New Chat', model_id: null, system_prompt: null, model: { machine: { kind: 'local' }, id: 9 } },
+      body: { title: null, model_id: null, system_prompt: null, model: { machine: { kind: 'local' }, id: 9 } },
     });
   });
 

@@ -62,8 +62,8 @@ const Row: FC<RowProps> = ({ row, selected, tabIndex, onUnload, onPin, pinning }
     event.preventDefault();
     inspect();
   };
-  // The port is handed on, since the server list may not have heard of it yet.
-  const chat = () => void openChatOn(navigate, { id: row.modelId, port: row.port, name: row.name });
+  // The name is handed on, since the server list may not have heard of it yet.
+  const chat = () => void openChatOn(navigate, { id: row.modelId, name: row.name });
   const unload = () => onUnload(row.modelId);
   return (
     <div

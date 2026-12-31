@@ -31,6 +31,7 @@ import { Menu } from '../components/ui/Menu';
 import { modelOf, refreshChats, renameChat, resetChats, useChats } from '../services/chatRegistry';
 import { pairedName, useRemoteState } from '../services/remoteRegistry';
 import type { ConversationSummary } from '../services/transport';
+import { shownTitle } from '../utils/chatTitle';
 import { cn } from '../utils/cn';
 import { formatError } from '../utils/errors';
 import { ACTIVITY_POLL_MS, useConversationActivity } from './useConversationActivity';
@@ -38,7 +39,7 @@ import { ACTIVITY_POLL_MS, useConversationActivity } from './useConversationActi
 /** The chats whose titles hold `query`, any case; all of them for none. */
 function matching(list: readonly ConversationSummary[], query: string): ConversationSummary[] {
   const q = query.trim().toLowerCase();
-  return q ? list.filter((c) => c.title.toLowerCase().includes(q)) : [...list];
+  return q ? list.filter((c) => shownTitle(c.title).toLowerCase().includes(q)) : [...list];
 }
 
 /** Read the list again each time a reply ends: its title and its place in the order change. */
@@ -105,10 +106,10 @@ const ChatRow: FC<RowProps> = ({ chat, current, running, unread, onOpen, onRenam
         )}
         aria-current={current ? 'page' : undefined}
         aria-describedby={unread ? unreadId : undefined}
-        title={chat.title}
+        title={shownTitle(chat.title)}
         onClick={onOpen}
       >
-        <span className="truncate">{chat.title}</span>
+        <span className="truncate">{shownTitle(chat.title)}</span>
       </Button>
       {unread && (
         <span id={unreadId} className="sr-only">
@@ -120,7 +121,7 @@ const ChatRow: FC<RowProps> = ({ chat, current, running, unread, onOpen, onRenam
         <div className="absolute right-xs hidden group-hover/row:block group-focus-within/row:block">
           <Menu
             iconOnly
-            name={`More for ${chat.title}`}
+            name={`More for ${shownTitle(chat.title)}`}
             label={<Icon icon={MoreHorizontal} size={14} />}
             items={[
               {

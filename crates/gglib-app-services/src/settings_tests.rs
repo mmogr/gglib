@@ -26,7 +26,7 @@ async fn get_returns_default_settings() {
     let ops = make_ops(core, MockSystemProbePort::default());
     let settings = ops.get().await.expect("get should succeed");
     // Fresh DB: no custom settings – all optional fields are None
-    assert!(settings.title_generation_prompt.is_none());
+    assert!(settings.proxy_host.is_none());
 }
 
 fn profile(name: &str, temperature: f32) -> gglib_core::domain::InferenceProfile {
@@ -160,7 +160,6 @@ fn profiles_use_camel_case_on_the_wire() {
         inference_defaults: None,
         inference_profiles: Some(vec![profile("coding", 0.2)]),
         setup_completed: None,
-        title_generation_prompt: None,
         proxy_host: None,
         proxy_allowed_hosts: None,
         proxy_cache_on_disk: None,
@@ -232,10 +231,7 @@ fn system_memory_refuses_a_suspiciously_small_reading() {
 fn update_settings_request_omitted_field_is_none() {
     let req: UpdateSettingsRequest = serde_json::from_str("{}").unwrap();
     assert_eq!(req.default_context_size, None, "omitted key must be None");
-    assert_eq!(
-        req.title_generation_prompt, None,
-        "omitted key must be None"
-    );
+    assert_eq!(req.proxy_host, None, "omitted key must be None");
 }
 
 #[test]
@@ -261,21 +257,20 @@ fn update_settings_request_populated_value_is_some_some() {
 /// actually clears the setting through the full service+DB round trip,
 /// not just at deserialization.
 #[tokio::test]
-async fn update_settings_json_null_clears_title_generation_prompt() {
+async fn update_settings_json_null_clears_proxy_host() {
     let core = test_core().await;
     let ops = make_ops(core, MockSystemProbePort::default());
 
     let set_req: UpdateSettingsRequest =
-        serde_json::from_str(r#"{"titleGenerationPrompt": "a prompt"}"#).unwrap();
+        serde_json::from_str(r#"{"proxyHost": "0.0.0.0"}"#).unwrap();
     let updated = ops.update(set_req).await.expect("update should succeed");
-    assert_eq!(updated.title_generation_prompt.as_deref(), Some("a prompt"));
+    assert_eq!(updated.proxy_host.as_deref(), Some("0.0.0.0"));
 
-    let clear_req: UpdateSettingsRequest =
-        serde_json::from_str(r#"{"titleGenerationPrompt": null}"#).unwrap();
+    let clear_req: UpdateSettingsRequest = serde_json::from_str(r#"{"proxyHost": null}"#).unwrap();
     let cleared = ops.update(clear_req).await.expect("update should succeed");
     assert!(
-        cleared.title_generation_prompt.is_none(),
-        "explicit JSON null must clear title_generation_prompt"
+        cleared.proxy_host.is_none(),
+        "explicit JSON null must clear proxy_host"
     );
 }
 

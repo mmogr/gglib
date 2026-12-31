@@ -6,8 +6,8 @@
  * the library has it, or the first loaded, or the library's only chat
  * model, and with none of those says what to do; the first send's
  * conversation replaces the address without remounting the place; a local
- * chat on a model nothing serves opens all the same, with no port (a send
- * loads the model), and one whose model stops while it is open stays; the
+ * chat on a model nothing serves opens all the same (a send loads the
+ * model), and one whose model stops while it is open stays; the
  * composer's Show <model>, Show log and a paired model's new chat navigate;
  * `/chat/far/:id` is the paired machine's own chat.
  *
@@ -60,7 +60,6 @@ vi.mock('../../../src/places/library/LibraryPlace', () => ({ default: () => <mai
 interface Placard {
   modelName: string;
   conversationId: number | null;
-  serverPort?: number;
   paired?: { far: { id: number }; machineName: string };
   desk?: { machineName: string };
   onOpened?: (id: number) => void;
@@ -71,7 +70,7 @@ interface Placard {
 }
 // The place is a placard naming what it was given, with the two calls it makes up.
 vi.mock('../../../src/places/chat/ChatPlace', () => ({
-  default: function Place({ modelName, conversationId, serverPort, paired, desk, onOpened, onDeleted, onShowModel, onShowLog, onOpenFar }: Placard) {
+  default: function Place({ modelName, conversationId, paired, desk, onOpened, onDeleted, onShowModel, onShowLog, onOpenFar }: Placard) {
     useEffect(() => {
       mounts.count += 1;
     }, []);
@@ -79,7 +78,6 @@ vi.mock('../../../src/places/chat/ChatPlace', () => ({
       <div
         data-testid="chat-page"
         data-conversation={conversationId ?? 'none'}
-        data-port={serverPort ?? ''}
         data-paired={paired ? `${paired.machineName}:${paired.far.id}` : ''}
         data-desk={desk?.machineName ?? ''}
       >
@@ -173,7 +171,6 @@ describe('the chat routes', () => {
     renderApp('/chat/3');
     const chatPage = await page();
     expect(chatPage).toHaveAttribute('data-conversation', '3');
-    expect(chatPage).toHaveAttribute('data-port', '5021');
     expect(chatPage).toHaveTextContent('Chatting with qwen3-8b');
   });
 
@@ -182,17 +179,16 @@ describe('the chat routes', () => {
     serving(99, 5099);
     daemon.chats = [chat(3, 99, undefined, { model: { machine: { kind: 'local' }, id: 22 } })];
     renderApp('/chat/3');
-    expect(await page()).toHaveAttribute('data-port', '5022');
+    expect(await page()).toHaveTextContent('Chatting with gemma-3-12b');
   });
 
-  it('a chat on a model nothing serves opens all the same, with no port: a send loads it', async () => {
+  it('a chat on a model nothing serves opens all the same: a send loads it', async () => {
     library(23);
     daemon.chats = [chat(3, 23)];
     const { at } = renderApp('/chat/3');
     const chatPage = await page();
     expect(at()).toBe('/chat/3');
     expect(chatPage).toHaveAttribute('data-conversation', '3');
-    expect(chatPage).toHaveAttribute('data-port', '');
     expect(chatPage).toHaveTextContent('Chatting with model 23');
   });
 
@@ -229,7 +225,7 @@ describe('the chat routes', () => {
       expect(`${router.state.location.pathname}${router.state.location.search}`).toBe('/chat/new?model=31');
       served.push(31);
       await act(async () => answer([listed(31, 5031)]));
-      await waitFor(() => expect(screen.getByTestId('chat-page')).toHaveAttribute('data-port', '5031'));
+      await waitFor(() => expect(screen.getByTestId('chat-page')).toHaveTextContent('Chatting with qwen3'));
     });
 
     // No timer: the stream opening (the service answering) is what reads again.
@@ -251,12 +247,12 @@ describe('the chat routes', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(20_000);
       });
-      // Time alone reads nothing; the chat is open meanwhile, needing no port to send.
+      // Time alone reads nothing; the chat is open meanwhile, under its id until something names the model.
       expect(transport.listServers).toHaveBeenCalledTimes(1);
-      expect(screen.getByTestId('chat-page')).toHaveAttribute('data-port', '');
+      expect(screen.getByTestId('chat-page')).toHaveTextContent('Chatting with Model #32');
 
       await openStream();
-      expect(await page()).toHaveAttribute('data-port', '5032');
+      expect(await page()).toHaveTextContent('Chatting with qwen3');
       expect(transport.listServers).toHaveBeenCalledTimes(2);
       expect(at()).toBe('/chat/new?model=32');
       vi.useRealTimers();
@@ -265,21 +261,21 @@ describe('the chat routes', () => {
       model_id: modelId, model_name: 'qwen3', pid: 1, port, started_at: Math.floor(++clock / 1000), runtime: 'llama',
     });
 
-    it('opens the chat on the model it names at once, and takes the port once the list says it is served', async () => {
+    it('opens the chat on the model it names at once, and takes its name once the list says it is served', async () => {
       const { at } = renderApp('/chat/new?model=27');
-      expect(await page()).toHaveAttribute('data-port', '');
+      expect(await page()).toHaveTextContent('Chatting with Model #27');
 
       served.push(27);
       await act(async () => answer([listed(27, 5027)]));
-      await waitFor(() => expect(screen.getByTestId('chat-page')).toHaveAttribute('data-port', '5027'));
+      await waitFor(() => expect(screen.getByTestId('chat-page')).toHaveTextContent('Chatting with qwen3'));
       expect(at()).toBe('/chat/new?model=27');
     });
 
-    it('stays open with no port once the list it waited for serves nothing', async () => {
+    it('stays open once the list it waited for serves nothing', async () => {
       const { at } = renderApp('/chat/new?model=28');
       await act(async () => {});
       await act(async () => answer([]));
-      expect(await page()).toHaveAttribute('data-port', '');
+      expect(await page()).toHaveTextContent('Chatting with Model #28');
       expect(at()).toBe('/chat/new?model=28');
     });
 
@@ -290,22 +286,23 @@ describe('the chat routes', () => {
       expect(screen.queryByTestId('chat-page')).not.toBeInTheDocument();
       served.push(29);
       await act(async () => answer([listed(29, 5029)]));
-      expect(await page()).toHaveAttribute('data-port', '5029');
+      expect(await page()).toHaveTextContent('Chatting with qwen3');
     });
   });
 
-  it('a chat whose model stops while it is open stays open on the port it had', async () => {
-    serving(25, 5025, 'qwen3-8b');
+  it('a chat whose model stops while it is open stays open on it', async () => {
+    library(25);
+    serving(25, 5025);
     daemon.chats = [chat(3, 25)];
     const { at } = renderApp('/chat/3');
-    expect(await page()).toHaveAttribute('data-port', '5025');
+    expect(await page()).toHaveTextContent('Chatting with model 25');
     const mounted = mounts.count;
 
     stop(25);
     served.splice(served.indexOf(25), 1);
 
     expect(at()).toBe('/chat/3');
-    expect(screen.getByTestId('chat-page')).toHaveAttribute('data-port', '5025');
+    expect(screen.getByTestId('chat-page')).toHaveTextContent('Chatting with model 25');
     expect(mounts.count).toBe(mounted);
   });
 
@@ -347,7 +344,7 @@ describe('the chat routes', () => {
     transport.listConversations.mockResolvedValueOnce([]);
     const { at } = renderApp('/chat/78');
     expect(await page()).toHaveAttribute('data-conversation', '78');
-    expect(screen.getByTestId('chat-page')).toHaveAttribute('data-port', '5044');
+    expect(screen.getByTestId('chat-page')).toHaveTextContent('Chatting with model 44');
     expect(at()).toBe('/chat/78');
   });
 
@@ -359,7 +356,7 @@ describe('the chat routes', () => {
     transport.listConversations.mockRejectedValueOnce(new Error('daemon busy'));
     const { at } = renderApp('/chat/79');
     expect(await page()).toHaveAttribute('data-conversation', '79');
-    expect(screen.getByTestId('chat-page')).toHaveAttribute('data-port', '5046');
+    expect(screen.getByTestId('chat-page')).toHaveTextContent('Chatting with model 46');
     expect(mounts.count).toBe(1);
     expect(at()).toBe('/chat/79');
   });
@@ -378,7 +375,7 @@ describe('the chat routes', () => {
       expect(at()).toBe('/chat/79');
       transport.listConversations.mockImplementation(async () => daemon.chats.map((c) => ({ ...c })));
       await user.click(screen.getByRole('button', { name: 'Try again' }));
-      expect(await page()).toHaveAttribute('data-port', '5046');
+      expect(await page()).toHaveTextContent('Chatting with model 46');
     } finally {
       transport.listConversations.mockImplementation(async () => daemon.chats.map((c) => ({ ...c })));
     }
@@ -392,14 +389,14 @@ describe('the chat routes', () => {
     daemon.chats = [chat(5, null, '2026-11-02 09:00:00'), chat(4, 26, '2026-11-01 09:00:00')];
     const { at, router } = renderApp('/chat/new?model=25');
     expect(await page()).toHaveAttribute('data-conversation', 'none');
-    expect(screen.getByTestId('chat-page')).toHaveAttribute('data-port', '5025');
+    expect(screen.getByTestId('chat-page')).toHaveTextContent('Chatting with qwen3-8b');
 
     await user.click(screen.getByRole('button', { name: 'first send' }));
 
     expect(at()).toBe('/chat/5');
     expect(router.state.historyAction).toBe('REPLACE');
     await waitFor(() => expect(screen.getByTestId('chat-page')).toHaveAttribute('data-conversation', '5'));
-    expect(screen.getByTestId('chat-page')).toHaveAttribute('data-port', '5025');
+    expect(screen.getByTestId('chat-page')).toHaveTextContent('Chatting with qwen3-8b');
     expect(mounts.count).toBe(1);
   });
 
@@ -419,7 +416,7 @@ describe('the chat routes', () => {
     await act(() => refreshChats('this'));
     await act(() => router.navigate('/chat/5'));
 
-    await waitFor(() => expect(screen.getByTestId('chat-page')).toHaveAttribute('data-port', '5043'));
+    await waitFor(() => expect(screen.getByTestId('chat-page')).toHaveTextContent('Chatting with model 43'));
   });
 
   it('/chat/new alone opens on the last model used, loaded or not', async () => {
@@ -430,7 +427,6 @@ describe('the chat routes', () => {
     renderApp('/chat/new');
     const chatPage = await page();
     expect(chatPage).toHaveTextContent('Chatting with model 27');
-    expect(chatPage).toHaveAttribute('data-port', '');
   });
 
   it('then the default model, loaded or not, when the library no longer has the last one used', async () => {
@@ -447,7 +443,7 @@ describe('the chat routes', () => {
     daemon.settings = { defaultModelId: 33 };
     daemon.chats = [chat(2, 31)];
     renderApp('/chat/new');
-    expect(await page()).toHaveAttribute('data-port', '5032');
+    expect(await page()).toHaveTextContent('Chatting with model 32');
   });
 
   it('waits for the library before it picks', async () => {
@@ -521,7 +517,6 @@ describe('the chat routes', () => {
     const { at } = renderApp('/chat/new');
     const chatPage = await page();
     expect(chatPage).toHaveTextContent('Chatting with model 36');
-    expect(chatPage).toHaveAttribute('data-port', '');
     expect(at()).toBe('/chat/new');
   });
 
@@ -566,7 +561,7 @@ describe('the chat routes', () => {
     expect(await screen.findByText('Pick a model to chat with: open one in the library and press Chat.')).toBeInTheDocument();
 
     serving(44, 5044);
-    expect(await page()).toHaveAttribute('data-port', '5044');
+    expect(await page()).toHaveTextContent('Chatting with model 44');
   });
 
   it('deleting the open chat opens an empty one on its model', async () => {
@@ -580,17 +575,16 @@ describe('the chat routes', () => {
 
   it('a handoff is read only by the navigation that set it, and taken once the route has it', async () => {
     daemon.chats = [chat(3, 36)];
-    const handoff = { modelId: 36, port: 5555, modelName: 'qwen3-8b' };
+    const handoff = { modelId: 36, modelName: 'qwen3-8b' };
     setChatHandoff(handoff);
     // A plain visit: the address alone, not handed, so nothing serves 36.
     const { router } = renderApp('/chat/3');
-    expect(await page()).toHaveAttribute('data-port', '');
+    expect(await page()).toHaveTextContent('Chatting with Model #36');
     expect(peekChatHandoff()).toBe(handoff);
 
     await act(() => router.navigate('/chat/3', { state: HANDED }));
 
     const chatPage = await page();
-    expect(chatPage).toHaveAttribute('data-port', '5555');
     expect(chatPage).toHaveTextContent('Chatting with qwen3-8b');
     expect(peekChatHandoff()).toBeNull();
   });
@@ -600,11 +594,11 @@ describe('the chat routes', () => {
     serving(38, 5038, 'gemma');
     daemon.chats = [chat(3, 37)];
     const { router } = renderApp('/chat/3');
-    expect(await page()).toHaveAttribute('data-port', '5037');
+    expect(await page()).toHaveTextContent('Chatting with model 37');
 
-    setChatHandoff({ modelId: 38, port: 5038, modelName: 'gemma' });
+    setChatHandoff({ modelId: 38, modelName: 'gemma' });
     await act(() => router.navigate('/chat/3', { state: HANDED }));
-    await waitFor(() => expect(screen.getByTestId('chat-page')).toHaveAttribute('data-port', '5038'));
+    await waitFor(() => expect(screen.getByTestId('chat-page')).toHaveTextContent('Chatting with gemma'));
     expect(screen.getByTestId('chat-page')).toHaveAttribute('data-conversation', '3');
   });
 
@@ -614,11 +608,11 @@ describe('the chat routes', () => {
     serving(47, 5047, 'gemma');
     daemon.chats = [chat(3, 46)];
     const { at, router } = renderApp('/chat/3');
-    expect(await page()).toHaveAttribute('data-port', '5046');
+    expect(await page()).toHaveTextContent('Chatting with model 46');
 
-    setChatHandoff({ modelId: 47, port: 5047, modelName: 'gemma' });
+    setChatHandoff({ modelId: 47, modelName: 'gemma' });
     await act(() => router.navigate('/chat/3', { state: HANDED }));
-    await waitFor(() => expect(screen.getByTestId('chat-page')).toHaveAttribute('data-port', '5047'));
+    await waitFor(() => expect(screen.getByTestId('chat-page')).toHaveTextContent('Chatting with gemma'));
     stop(46);
     const mounted = mounts.count;
 
@@ -626,7 +620,7 @@ describe('the chat routes', () => {
     await user.click(screen.getByRole('button', { name: 'run ends' }));
 
     expect(at()).toBe('/chat/3');
-    expect(screen.getByTestId('chat-page')).toHaveAttribute('data-port', '5047');
+    expect(screen.getByTestId('chat-page')).toHaveTextContent('Chatting with gemma');
     expect(mounts.count).toBe(mounted);
   });
 
@@ -665,7 +659,7 @@ describe('the chat routes', () => {
     await waitFor(() => expect(at()).toBe('/library'));
   });
 
-  it("/chat/far/:id is the paired machine's own chat, which needs no port; with no machine connected, the library", async () => {
+  it("/chat/far/:id is the paired machine's own chat; with no machine connected, the library", async () => {
     const first = renderApp('/chat/far/4');
     await waitFor(() => expect(first.at()).toBe('/library'));
     first.unmount();
@@ -675,7 +669,6 @@ describe('the chat routes', () => {
     const chatPage = await page();
     expect(chatPage).toHaveAttribute('data-desk', 'desk');
     expect(chatPage).toHaveAttribute('data-conversation', '4');
-    expect(chatPage).toHaveAttribute('data-port', '');
   });
 });
 

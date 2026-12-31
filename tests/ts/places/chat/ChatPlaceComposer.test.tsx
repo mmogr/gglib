@@ -57,7 +57,7 @@ let fixture: ChatFixture;
 
 function renderLocal(conversationId: number | null = 1) {
   return render(
-    <ChatPlace modelName="Qwen3.8-27B" modelId={7} serverPort={4321} onSwitchModel={async () => {}} conversationId={conversationId} />,
+    <ChatPlace modelName="Qwen3.8-27B" modelId={7} onSwitchModel={async () => {}} conversationId={conversationId} />,
     { wrapper },
   );
 }
@@ -218,7 +218,7 @@ describe('ChatPlace, the composer', () => {
     render(
       <>
         <ToastProbe />
-        <ChatPlace modelName="Qwen3.8-27B" modelId={7} serverPort={4321} onSwitchModel={async () => {}} conversationId={1} />
+        <ChatPlace modelName="Qwen3.8-27B" modelId={7} onSwitchModel={async () => {}} conversationId={1} />
       </>,
       { wrapper },
     );
@@ -550,7 +550,7 @@ describe('ChatPlace, the context ring', () => {
 
   function renderPlain() {
     return render(
-      <ChatPlace modelName="Qwen3.8-27B" modelId={7} serverPort={4321} conversationId={fixture.conversations[0]?.id ?? null} />,
+      <ChatPlace modelName="Qwen3.8-27B" modelId={7} conversationId={fixture.conversations[0]?.id ?? null} />,
       { wrapper },
     );
   }

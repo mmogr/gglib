@@ -8,7 +8,7 @@ use gglib_core::domain::chat::{Message, MessageRole};
 
 use super::images;
 use super::pictures::Links;
-use crate::presentation::style;
+use crate::presentation::{shown_title, style};
 
 /// Where the last exchange's tool messages start: after its user message.
 fn since_last_user(db_messages: &[Message]) -> usize {
@@ -44,7 +44,12 @@ pub(crate) fn memory_jogger(db_messages: &[Message], title: &str, links: &Links)
         None => content.to_owned(),
     };
 
-    let mut jogger = format!("\n{}Resuming: {}{}\n\n", style::INFO, title, style::RESET);
+    let mut jogger = format!(
+        "\n{}Resuming: {}{}\n\n",
+        style::INFO,
+        shown_title(title),
+        style::RESET
+    );
     if let Some(user) = last(MessageRole::User) {
         let (content, images) = (clipped(&user.content), images::markers(&user.images, links));
         let _ = writeln!(

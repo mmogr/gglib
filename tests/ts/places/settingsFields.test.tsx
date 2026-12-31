@@ -85,7 +85,6 @@ const STORED = {
   startAtLogin: true,
   trustClientSampling: true,
   loopGuard: null,
-  titleGenerationPrompt: 'a prompt the user wrote',
   maxToolIterations: 12,
   toolCallRepair: false,
   maxStagnationSteps: 7,
@@ -126,8 +125,6 @@ const changes: [string, string, Change, UpdateSettingsRequest][] = [
   ['tools', 'stuck steps', disclosed('Agent limits', retype('max-stagnation-steps-input', '9')), { maxStagnationSteps: 9 }],
   ['tools', 'parallel tool calls', disclosed('Agent limits', retype('max-parallel-tools-input', '4')), { maxParallelTools: 4 }],
   ['tools', 'tool timeout', disclosed('Agent limits', retype('tool-timeout-ms-input', '5000')), { toolTimeoutMs: 5000 }],
-  ['tools', 'title prompt', retype('title-prompt-input', 'another prompt'), { titleGenerationPrompt: 'another prompt' }],
-  ['tools', 'title prompt Reset', async (user) => user.click(screen.getByRole('button', { name: 'Reset' })), { titleGenerationPrompt: null }],
 ];
 
 describe('each field writes its own name, alone', () => {
@@ -214,7 +211,6 @@ describe('when a change takes effect', () => {
     ['tools', 'max-stagnation-steps-input', 'Agent limits', null],
     ['tools', 'max-parallel-tools-input', 'Agent limits', null],
     ['tools', 'tool-timeout-ms-input', 'Agent limits', null],
-    ['tools', 'title-prompt-input', null, null],
   ];
 
   beforeEach(() => {
@@ -293,15 +289,15 @@ describe('Stop repeated calls', () => {
   });
 });
 
-describe('the title prompt', () => {
-  it('puts the stored prompt back on Escape, and then writes nothing when left', async () => {
-    renderApp('/settings/tools');
+describe('a box edited and not kept', () => {
+  it('puts the stored value back on Escape, and then writes nothing when left', async () => {
+    renderApp('/settings/endpoint');
     const user = userEvent.setup();
-    const prompt = await screen.findByLabelText('Title prompt');
-    await user.type(prompt, ' and more');
-    expect(prompt).toHaveValue('a prompt the user wrote and more');
+    const hosts = await screen.findByLabelText('Allowed hosts');
+    await user.type(hosts, ', gglib.lan');
+    expect(hosts).toHaveValue('desk.local, gglib.lan');
     await user.keyboard('{Escape}');
-    expect(prompt).toHaveValue('a prompt the user wrote');
+    expect(hosts).toHaveValue('desk.local');
     await user.tab();
     expect(writes()).toEqual([]);
   });

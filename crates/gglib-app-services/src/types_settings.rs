@@ -42,8 +42,6 @@ pub struct AppSettings {
     pub inference_profiles: Option<Vec<gglib_core::domain::InferenceProfile>>,
     // Setup wizard
     pub setup_completed: Option<bool>,
-    // Title generation
-    pub title_generation_prompt: Option<String>,
     // The endpoint (see `gglib_core::Settings`)
     pub proxy_host: Option<String>,
     pub proxy_allowed_hosts: Option<Vec<String>>,
@@ -115,7 +113,6 @@ impl From<gglib_core::Settings> for AppSettings {
             inference_defaults: settings.inference_defaults,
             inference_profiles: settings.inference_profiles,
             setup_completed: settings.setup_completed,
-            title_generation_prompt: settings.title_generation_prompt,
             proxy_host: settings.proxy_host,
             proxy_allowed_hosts: settings.proxy_allowed_hosts,
             proxy_cache_on_disk: settings.proxy_cache_on_disk,
@@ -198,10 +195,6 @@ pub struct UpdateSettingsRequest {
     #[cfg_attr(feature = "ts-bindings", ts(type = "boolean | null", optional))]
     #[serde(default, with = "serde_with::rust::double_option")]
     pub setup_completed: Option<Option<bool>>,
-    // Title generation
-    #[cfg_attr(feature = "ts-bindings", ts(type = "string | null", optional))]
-    #[serde(default, with = "serde_with::rust::double_option")]
-    pub title_generation_prompt: Option<Option<String>>,
     // The endpoint (see `gglib_core::Settings`)
     #[cfg_attr(feature = "ts-bindings", ts(type = "string | null", optional))]
     #[serde(default, with = "serde_with::rust::double_option")]
@@ -262,7 +255,6 @@ impl From<UpdateSettingsRequest> for gglib_core::SettingsUpdate {
             inference_defaults: request.inference_defaults,
             inference_profiles: request.inference_profiles,
             setup_completed: request.setup_completed,
-            title_generation_prompt: request.title_generation_prompt,
             proxy_host: request.proxy_host,
             proxy_allowed_hosts: request.proxy_allowed_hosts,
             proxy_cache_on_disk: request.proxy_cache_on_disk,

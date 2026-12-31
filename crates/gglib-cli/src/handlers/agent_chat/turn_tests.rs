@@ -342,7 +342,7 @@ async fn an_answered_reply_says_nothing_more() {
 async fn ctrl_c_cancels_the_run_and_waits_for_it_to_end() {
     let (port, taken) = stand_in(Answer::Runs {
         frames: Vec::new(),
-        status: RunStatus::Completed,
+        status: RunStatus::Cancelled,
         error: None,
     });
 
@@ -366,4 +366,31 @@ async fn ctrl_c_cancels_the_run_and_waits_for_it_to_end() {
     let at = at.unwrap_or_else(|| panic!("no cancel: {lines:?}"));
     let events = "GET /api/runs/run-0123abcd/events?after=0 HTTP/1.1";
     assert!(lines[at..].iter().any(|line| line == events), "{lines:?}");
+}
+
+/// A reply that had ended when Ctrl+C was pressed, its run still live only
+/// while its chat was named, is an answer: the daemon saved it whole, and
+/// nothing says it was cancelled.
+#[tokio::test]
+async fn ctrl_c_after_the_reply_has_ended_is_an_answer() {
+    let (port, _) = stand_in(Answer::Runs {
+        frames: Vec::new(),
+        status: RunStatus::Completed,
+        error: None,
+    });
+
+    let stopped = STAND_IN_PORT
+        .scope(
+            port,
+            follow(&handle(), "run-0123abcd", QUIET, None, async { Ok(()) }),
+        )
+        .await;
+
+    assert_eq!(
+        stopped,
+        Followed {
+            answered: true,
+            line: None
+        }
+    );
 }

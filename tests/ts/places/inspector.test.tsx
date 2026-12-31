@@ -81,8 +81,8 @@ vi.mock('../../../src/services/platform/serverLogs', () => ({
   listenToServerLogs: vi.fn(async () => () => {}),
 }));
 vi.mock('../../../src/places/chat/ChatPlace', () => ({
-  default: ({ modelName, serverPort }: { modelName: string; serverPort?: number }) => (
-    <div data-testid="chat-page" data-port={serverPort}>{`Chatting with ${modelName}`}</div>
+  default: ({ modelName }: { modelName: string }) => (
+    <div data-testid="chat-page">{`Chatting with ${modelName}`}</div>
   ),
 }));
 
@@ -313,12 +313,12 @@ describe('the inspector, a model on this machine', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('loads a model that is not loaded for Chat, then opens the chat on its port', async () => {
+  it('loads a model that is not loaded for Chat, then opens the chat on it', async () => {
     renderInspector();
     await userEvent.setup().click(await screen.findByRole('button', { name: 'Chat' }));
 
     const chat = await screen.findByTestId('chat-page');
-    expect(chat).toHaveAttribute('data-port', '9456');
+    expect(chat).toHaveTextContent('Chatting with');
     expect(JSON.stringify(post.mock.calls[0][1])).toBe('{"id":9,"mlock":false}');
   });
 

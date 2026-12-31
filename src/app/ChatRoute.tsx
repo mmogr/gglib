@@ -14,9 +14,7 @@
  * makes the conversation.
  *
  * A chat on this machine's model opens whether or not the model is running:
- * a send loads it, and the run says so while it waits. The port it answers
- * on, the server registry's or the handoff's, names it for a title only.
- * Once open, the chat keeps the last port it had: a model unloaded or
+ * a send loads it, and the run says so while it waits. A model unloaded or
  * crashed while it is open leaves it open, its composer live, and the next
  * send loads it again. The
  * fallback is not decided before the server list's and the library's first
@@ -113,18 +111,10 @@ function LocalChat({ modelId, conversationId, handoff, onOpened, onDeleted }: Lo
   const inLibrary = useModel(modelId);
   const handed = handoff?.modelId === modelId ? handoff : null;
 
-  // The port last served on is kept, for a title: a model unloaded or
-  // crashed mid-chat keeps the chat open, and a send loads it again. A chat
-  // opened on a model nothing serves opens all the same; a send loads it.
-  const live = server?.port ?? handed?.port;
-  const [held, setHeld] = useState(live);
-  if (live !== undefined && live !== held) setHeld(live);
-  const port = live ?? held;
   const modelName = server?.modelName ?? handed?.modelName ?? inLibrary?.name ?? `Model #${modelId}`;
 
   return (
     <ChatPlace
-      serverPort={port}
       modelId={modelId}
       modelName={modelName}
       conversationId={conversationId}

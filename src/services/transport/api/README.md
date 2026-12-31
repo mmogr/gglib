@@ -29,7 +29,7 @@ Axum backend (HTTP response) → typed result
 | `renew.ts` | A stream refused with a 401 renews the session's credential before it reconnects, and says it did, so the stream reconnects at once |
 | `addressLookup.ts` | Where the desktop app's lookup of the daemon's address (`get_embedded_api_info`, which `client.ts` asks) stands: out, answered, or failed with the launch's own words; recorded, never asked or timed |
 | `daemonToken.ts` | The daemon's token from the link `gglib web` prints: stripped from the address bar, kept until the daemon next starts |
-| `chat.ts` | Conversations and messages, a conversation's model, tools and tool limits (`settings` on `PUT /api/conversations/{id}`, each one sent and no other), a chat's title asked of its model (`POST /api/chat`), and a picture kept beside the one it was made from (`POST /api/conversations/{id}/pictures`) |
+| `chat.ts` | Conversations and messages, a conversation's model, tools and tool limits (`settings` on `PUT /api/conversations/{id}`, each one sent and no other), and a picture kept beside the one it was made from (`POST /api/conversations/{id}/pictures`) |
 | `servers.ts` | llama.cpp server lifecycle and the running list |
 | `downloads.ts` | Download queue management |
 | `mcp.ts` | MCP server config, lifecycle and config test |

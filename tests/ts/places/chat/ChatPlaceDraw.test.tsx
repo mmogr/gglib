@@ -113,7 +113,7 @@ function end(reply: string) {
 }
 
 async function renderPage() {
-  render(<ChatPlace modelName="Qwen3.8-27B" modelId={7} serverPort={4321} conversationId={fixture.conversations[0]?.id ?? null} />, { wrapper });
+  render(<ChatPlace modelName="Qwen3.8-27B" modelId={7} conversationId={fixture.conversations[0]?.id ?? null} />, { wrapper });
   await waitFor(() => expect(screen.queryByText('Loading messages…')).not.toBeInTheDocument());
   await waitFor(() => expect(drawItem()).not.toHaveAttribute('title', 'Checking whether a message here can draw.'));
   // Closed again, as a person leaves it.

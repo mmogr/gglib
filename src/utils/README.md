@@ -8,6 +8,7 @@ Shared TypeScript helpers used across the React frontend.
 
 | File | Purpose |
 |------|---------|
+| `chatTitle.ts` | A chat's title as the page shows it: `New Chat` for one not yet named |
 | `cn.ts` | Tailwind class merging utility (clsx + tailwind-merge) |
 | `format.ts` | Number and date formatting helpers |
 | `sse.ts` | The one Server-Sent Events reader: `readSse` yields the events of a `fetch` response, and `createSSEStream` opens a stream that is not the daemon's and reads it. Reconnecting is the caller's |

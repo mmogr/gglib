@@ -178,7 +178,6 @@ fn a_remote_machine() -> Settings {
             list_in_models: true,
         }]),
         setup_completed: Some(true),
-        title_generation_prompt: Some("Name this chat.".to_owned()),
         proxy_host: Some("0.0.0.0".to_owned()),
         proxy_allowed_hosts: Some(vec!["gglib.lan".to_owned()]),
         proxy_cache_on_disk: Some(true),

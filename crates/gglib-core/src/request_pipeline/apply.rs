@@ -56,13 +56,12 @@
 //! preserves them by construction. The adapter builds its body with `json!` and
 //! already holds a `Value`, so this is also the cheaper side for it.
 //!
-//! # One pipeline, three callers
+//! # One pipeline, two callers
 //!
-//! Outside tests, three paths call [`apply`]: the proxy's forwarding path
-//! (`gglib-proxy`'s `forward.rs`), the runtime's completion adapter
-//! (`gglib-runtime`'s `llm_completion`) and the daemon's request for a chat's
-//! title (`gglib-axum`'s `handlers/chat_title.rs`). None runs these stages in
-//! an order of its own. Truncation measures the serialized `Value` and
+//! Outside tests, two paths call [`apply`]: the proxy's forwarding path
+//! (`gglib-proxy`'s `forward.rs`), which a request for a chat's title takes
+//! too, and the runtime's completion adapter (`gglib-runtime`'s
+//! `llm_completion`). Neither runs these stages in an order of its own. Truncation measures the serialized `Value` and
 //! returns a domain error rather than an `axum` response, so the proxy needs
 //! no truncation pass of its own.
 

@@ -12,7 +12,7 @@ use gglib_core::domain::{Machine, UNNAMED_PAIRED};
 use crate::bootstrap::CliContext;
 use crate::presentation::table_layout::{Column, Shorten, Table};
 use crate::presentation::terminal::stdout_width;
-use crate::presentation::{format_relative_time, truncate_string};
+use crate::presentation::{format_relative_time, shown_title, truncate_string};
 
 /// Execute the history command.
 ///
@@ -61,7 +61,7 @@ pub(crate) async fn execute(ctx: &CliContext, limit: usize) -> Result<()> {
         );
         table.row(vec![
             conv.id.to_string(),
-            truncate_string(&conv.title, 34),
+            truncate_string(shown_title(&conv.title), 34),
             msg_count.to_string(),
             branched(conv.branch_of),
             model_label,

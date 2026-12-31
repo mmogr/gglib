@@ -63,7 +63,6 @@ function renderPage(conversationId?: number, modelId = 7, draft?: ChatDraft) {
       modelName="Qwen3.8-27B"
       modelId={modelId}
       draft={draft}
-      serverPort={4321}
       conversationId={conversationId ?? fixture.conversations[0]?.id ?? null}
       onSwitchModel={onSwitchModel}
     />,
@@ -301,7 +300,6 @@ describe('ChatPlace, model picker', () => {
         <ChatPlace
           modelName="Qwen3.8-27B"
           modelId={7}
-          serverPort={4321}
           conversationId={conversationId}
           onSwitchModel={onSwitchModel}
           onOpenFar={onOpenFar}
