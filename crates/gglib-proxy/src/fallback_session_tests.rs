@@ -62,7 +62,7 @@ fn fallback_session_id_differs_by_task() {
 #[test]
 fn fallback_session_id_ignores_dynamic_lines() {
     // derive_fallback_session_id requires pre-canonicalized input (see its
-    // doc comment) — the caller (chat_completions) canonicalizes once up
+    // doc comment) — the caller (complete_chat) canonicalizes once up
     // front. Mirror that contract here rather than passing raw bodies.
     let with_timestamp = crate::canonicalization::canonicalize_system_prompt(body_with(
         "You are an assistant.\nCurrent date: 2026-07-15\nMore instructions.",

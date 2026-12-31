@@ -83,7 +83,7 @@ pub(crate) async fn handle_proxy_cache_clear(
         "RAM cache kept (session-scoped clear)"
     } else if state.dashboard.connections.is_empty() {
         // Gated on idle for the same reason as the watchdog recycle in
-        // `chat_completions`: with `--parallel 1` an in-flight request owns the
+        // `complete_chat`: with `--parallel 1` an in-flight request owns the
         // only slot, and stop_current() would kill its live generation.
         info!("cache clear: recycling model to flush the host-RAM prompt cache");
         match state.runtime_port.stop_current().await {
@@ -104,7 +104,7 @@ pub(crate) async fn handle_proxy_cache_clear(
     // header value above — the validation call earlier only checks
     // `sanitize_session_id`'s `Err` case and discards its `Ok(String)`, so
     // `session_id` itself is still whatever case the client sent, and
-    // `chat_completions` always keys snapshots by the lowercased form.
+    // `complete_chat` always keys snapshots by the lowercased form.
     if let Some(ref sid) = session_id {
         if let Ok(sanitized) = crate::slots::sanitize_session_id(sid) {
             state.calibration.clear_session(&sanitized);

@@ -186,8 +186,8 @@ async fn entries(state: &AppState) -> Result<Vec<ModelInfo>, Response> {
 /// What this process says of itself: this build's version, and each of
 /// gglib's own features whose routes answer here rather than refuse. Each
 /// rests on the port the daemon hands its proxy, so a proxy without the
-/// daemon (the phone's engine, a benchmark's, a test's) lists only `status`,
-/// which every proxy answers.
+/// daemon (the phone's engine, a benchmark's, a test's) lists only `status`
+/// and `titles`, which every proxy answers.
 fn served(state: &AppState) -> GglibInfo {
     let has = |feature| match feature {
         // A hub's chats are read, written and added to: the last is a turn.
@@ -198,7 +198,7 @@ fn served(state: &AppState) -> GglibInfo {
         Feature::Runs | Feature::WrapUp => state.runs.is_some(),
         // Without a driver the drawing route answers `drawing_unavailable`.
         Feature::Drawing => state.images.is_some(),
-        Feature::Status => true,
+        Feature::Status | Feature::Titles => true,
     };
     GglibInfo::this_build(Feature::ALL.into_iter().filter(|&f| has(f)))
 }

@@ -26,7 +26,7 @@
 //! non-proxy surface, so the proxy and the agent path cannot drift apart on
 //! what a model is.
 //!
-//! That lookup happens in `chat_completions`, *before* the model is ensured
+//! That lookup happens in `complete_chat`, *before* the model is ensured
 //! running, and the resulting [`ModelContext`] arrives here on
 //! [`ForwardRequest`].  Resolving before the swap is what lets the handler
 //! refuse a request the loaded model could never serve without paying for a
@@ -526,7 +526,7 @@ pub(crate) struct ForwardRequest<'a> {
     /// with: the history-truncation budget, at the calibrated ratio.
     pub effective_ctx: u64,
     /// This model's stored capabilities and tags, resolved once by
-    /// `chat_completions` before admission.
+    /// `complete_chat` before admission.
     ///
     /// Passed in rather than re-resolved here so the catalog read that decided,
     /// ahead of any model swap, whether the request should be forwarded at all
@@ -645,7 +645,7 @@ pub(crate) async fn forward_chat_completion(
     // ── Request shaping ────────────────────────────────────────────────────
     //
     // Canonicalization (dynamic IDE-injected lines stripped for system-prompt
-    // BPE stability) already happened once in `chat_completions` before this
+    // BPE stability) already happened once in `complete_chat` before this
     // function was called, so the body arriving here doesn't need it again.
     //
     // Everything else is one call into the shared pipeline. Its budget is the

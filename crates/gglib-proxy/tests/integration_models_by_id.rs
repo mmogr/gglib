@@ -410,7 +410,7 @@ async fn the_name_is_read_on_every_listing() {
 }
 
 /// The list says which gglib this is. A proxy given none of the daemon's
-/// ports serves none of gglib's own features but its status.
+/// ports serves none of gglib's own features but its status and titles.
 #[tokio::test]
 async fn the_list_says_its_version_and_what_it_serves() {
     let proxy = spawn_with_host(HostFacts::none()).await;
@@ -424,7 +424,7 @@ async fn the_list_says_its_version_and_what_it_serves() {
     );
     assert_eq!(
         list["gglib"]["features"],
-        serde_json::json!(["status"]),
+        serde_json::json!(["status", "titles"]),
         "{list}"
     );
 }

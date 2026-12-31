@@ -61,16 +61,20 @@ pub enum Feature {
     /// (`/v1/chat/completions/control`), and a device's run asked to wrap
     /// up its thinking (`/v1/gglib/runs/{id}/wrap-up`).
     WrapUp,
+    /// `titles`: a chat's title, made from its first questions
+    /// (`/v1/gglib/titles`).
+    Titles,
 }
 
 impl Feature {
     /// Every feature, in the order a list names them.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Chats,
         Self::Runs,
         Self::Drawing,
         Self::Status,
         Self::WrapUp,
+        Self::Titles,
     ];
 
     /// The feature's name in [`GglibInfo::features`].
@@ -82,6 +86,7 @@ impl Feature {
             Self::Drawing => "drawing",
             Self::Status => "status",
             Self::WrapUp => "wrap_up",
+            Self::Titles => "titles",
         }
     }
 }

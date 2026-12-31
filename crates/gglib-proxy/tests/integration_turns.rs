@@ -486,7 +486,7 @@ impl ImageGenerationPort for NoDrawing {
 
 /// The list names a feature exactly where its routes answer: chats need the
 /// hub's chats and the turns that add to them, runs the runs, drawing an
-/// image driver; status is always served.
+/// image driver; status and titles are always served.
 #[tokio::test]
 async fn the_list_names_only_the_features_this_proxy_holds() {
     let chats = || Some(Arc::new(FakeChats::default()) as Arc<dyn HubChatsPort>);
@@ -500,7 +500,7 @@ async fn the_list_names_only_the_features_this_proxy_holds() {
                 turns: turns(),
                 images: Some(Arc::new(NoDrawing) as Arc<dyn ImageGenerationPort>),
             },
-            json!(["chats", "runs", "drawing", "status", "wrap_up"]),
+            json!(["chats", "runs", "drawing", "status", "wrap_up", "titles"]),
         ),
         (
             DevicePorts {
@@ -508,14 +508,14 @@ async fn the_list_names_only_the_features_this_proxy_holds() {
                 turns: turns(),
                 ..DevicePorts::default()
             },
-            json!(["runs", "status", "wrap_up"]),
+            json!(["runs", "status", "wrap_up", "titles"]),
         ),
         (
             DevicePorts {
                 chats: chats(),
                 ..DevicePorts::default()
             },
-            json!(["status"]),
+            json!(["status", "titles"]),
         ),
     ];
     for (devices, features) in cases {

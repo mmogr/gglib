@@ -784,7 +784,7 @@ readability.
 Everything the desktop's proxy serves — `/v1/models` and one entry of it at
 `/v1/models/{name}`, a model's detail at
 `/v1/gglib/models/{name}/detail`, `POST /v1/gglib/models/{name}/load`,
-`/v1/chat/completions`, a press that ends a reply's thinking at `POST /v1/chat/completions/control`, `POST /v1/embeddings`, `POST /v1/images/generations`, `GET /v1/gglib/images/drawing`, `/v1/gglib/runs`, `/v1/gglib/chats`, `POST /v1/gglib/chats/{id}/changes`, `POST /v1/gglib/chats/{id}/pictures`, `/v1/gglib/attachments`, the dashboard, `POST /v1/gglib/proxy/cache/clear`, `POST /v1/gglib/proxy/shutdown` —
+`/v1/chat/completions`, a press that ends a reply's thinking at `POST /v1/chat/completions/control`, `POST /v1/gglib/titles`, `POST /v1/embeddings`, `POST /v1/images/generations`, `GET /v1/gglib/images/drawing`, `/v1/gglib/runs`, `/v1/gglib/chats`, `POST /v1/gglib/chats/{id}/changes`, `POST /v1/gglib/chats/{id}/pictures`, `/v1/gglib/attachments`, the dashboard, `POST /v1/gglib/proxy/cache/clear`, `POST /v1/gglib/proxy/shutdown` —
 with one exception. gglib's own routes are all under `/v1/gglib/`; the rest
 of `/v1` is OpenAI's. Every refusal gglib writes there is OpenAI's error
 object with a code from [error-codes.json](error-codes.json); a path the desktop does not
@@ -1060,6 +1060,17 @@ answers what is not JSON is `502 upstream_error`; by then the press may have
 reached it. Each is recorded as another client copies it in
 [`contracts/proxy/control.json`](../contracts/proxy/control.json).
 
+A chat the device keeps itself is named at `POST /v1/gglib/titles` with
+`{"model": <the model, as a chat request names it>, "questions": [<text>]}`,
+the chat's questions from its first, of which two are read. The desktop asks
+the model for a few words and answers `200 {"title": "…"}`, or `200 {"title":
+null}` when the reply was no title, or when the questions hold too little to
+name, which no model is asked about. It is a chat completion in all else: it
+waits its turn, loads the model if it has to, and is refused as one is. A body
+with any other key is `400 invalid_request`. The desktop keeps nothing of it.
+The request, what llama-server is sent and each answer are recorded in
+[`contracts/proxy/titles.json`](../contracts/proxy/titles.json).
+
 A chat the device keeps itself can use the desktop's tools and draw too.
 `PUT /v1/gglib/runs/{id}?kind=chat&tools=3,7` takes the device's unchanged OpenAI
 chat request, whole history included, and runs it through the desktop's
@@ -1192,7 +1203,7 @@ this route.
 The model list carries each model's id in the desktop's catalog
 (`gglib_id`), the desktop's name (`machine_name`, its host name's first
 label), and which gglib it runs: `gglib`, its `version` and the `features`
-it serves (`chats`, `runs`, `drawing`, `status`). The laptop reads it on each
+it serves (`chats`, `runs`, `drawing`, `status`, `wrap_up`, `titles`). The laptop reads it on each
 connect, and before each of gglib's own calls unless what it read then
 already serves that call. A desktop whose list has no `gglib` object runs a
 gglib from before devices said their version: each of those calls is refused
