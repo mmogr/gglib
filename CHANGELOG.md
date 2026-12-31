@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.43.1-rc.3](https://github.com/mmogr/gglib/compare/v0.43.1-rc.2...v0.43.1-rc.3) (2026-12-31)
+
+
+### Internal
+
+* **deps:** bump the npm_and_yarn group across 1 directory with 2 updates ([#2456](https://github.com/mmogr/gglib/issues/2456)) ([04b665a](https://github.com/mmogr/gglib/commit/04b665acc99ad1bbfbf4b93b407681dbfdd5293e))
+* **deps:** bump the npm-security group across 1 directory with 2 updates ([#2457](https://github.com/mmogr/gglib/issues/2457)) ([0a92df0](https://github.com/mmogr/gglib/commit/0a92df08a5b38bcc51d8569d49aed01a74a55910))
+
 ## [0.43.1-rc.2](https://github.com/mmogr/gglib/compare/v0.43.1-rc.1...v0.43.1-rc.2) (2026-12-30)
 
 
