@@ -1,7 +1,6 @@
 # GGLib
 
 [![Stable](https://img.shields.io/github/v/release/mmogr/gglib?label=stable&logo=github)](https://github.com/mmogr/gglib/releases/latest)
-[![Release candidate](https://img.shields.io/github/v/release/mmogr/gglib?include_prereleases&filter=*-rc*&label=release%20candidate&logo=github&color=orange)](https://github.com/mmogr/gglib/releases)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSE)
 
 [![Homebrew](https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmmogr%2Fhomebrew-tap%2Fmain%2FCasks%2Fgglib.rb&search=version%20%22%28%5B%5E%22%5D%2B%29%22&replace=%241&label=Homebrew&logo=homebrew&color=FBB040)](https://github.com/mmogr/homebrew-tap)
@@ -32,7 +31,6 @@ them per model, per profile or per request.
 [![Release PR](https://github.com/mmogr/gglib/actions/workflows/release-please.yml/badge.svg)](https://github.com/mmogr/gglib/actions/workflows/release-please.yml)
 [![Release tag](https://github.com/mmogr/gglib/actions/workflows/release-tag.yml/badge.svg)](https://github.com/mmogr/gglib/actions/workflows/release-tag.yml)
 [![Release](https://github.com/mmogr/gglib/actions/workflows/release.yml/badge.svg)](https://github.com/mmogr/gglib/actions/workflows/release.yml)
-[![Promote](https://github.com/mmogr/gglib/actions/workflows/promote.yml/badge.svg)](https://github.com/mmogr/gglib/actions/workflows/promote.yml)
 [![Engine pins](https://github.com/mmogr/gglib/actions/workflows/engine-pins.yml/badge.svg)](https://github.com/mmogr/gglib/actions/workflows/engine-pins.yml)
 [![Update dependencies](https://github.com/mmogr/gglib/actions/workflows/update-deps.yml/badge.svg)](https://github.com/mmogr/gglib/actions/workflows/update-deps.yml)
 [![Update Badges](https://github.com/mmogr/gglib/actions/workflows/badges.yml/badge.svg)](https://github.com/mmogr/gglib/actions/workflows/badges.yml)
@@ -284,11 +282,10 @@ and the desktop app, and says which one `gglib` will run afterwards. It only
 tells you: it never asks or stops. `gglib config paths` lists every copy at
 any time. Read the script first, or run its steps by hand.
 
-The repositories carry stable releases for x86_64; release candidates are on
-the [Releases page](https://github.com/mmogr/gglib/releases) as prereleases.
-The apt packages need Ubuntu 24.04+ or Debian 13+. On Arch the packages are
-the AUR's `gglib-bin` and `gglib-gui-bin`, so once they are on the AUR an AUR
-helper updates the same install.
+The repositories carry releases for x86_64. The apt packages need Ubuntu
+24.04+ or Debian 13+. On Arch the packages are the AUR's `gglib-bin` and
+`gglib-gui-bin`, so once they are on the AUR an AUR helper updates the same
+install.
 
 The image runtime's pre-built Linux release needs glibc 2.38 or newer, which
 Ubuntu 24.04 and Debian 13 have. On an older system gglib downloads nothing
@@ -342,10 +339,10 @@ make setup   # checks deps, builds everything, installs the gglib CLI
 gglib up
 ```
 
-That builds `main`, the development version, so its version is a release
-candidate's, `X.Y.Z-rc.N`. `make setup-stable` builds the newest stable
-release instead: it switches the checkout to the `stable` branch, runs the
-same setup there, and switches back.
+That builds `main`, the development version: it reads the last release's
+version and holds whatever has merged since. `make setup-stable` builds the
+newest release instead: it checks out that release's tag, runs the same
+setup there, and switches back.
 
 `make setup` installs both engines at their pinned releases, llama.cpp for
 chat and the image runtime that draws pictures. It goes on without the image runtime if that install
