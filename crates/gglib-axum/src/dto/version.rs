@@ -18,8 +18,9 @@ pub(crate) struct VersionDto {
     /// The `SemVer` release, e.g. `"0.15.4"`.
     ///
     /// Kept separate from `display` because the agentic-eval export writes
-    /// this field alone, and its CLI counterpart writes the bare version too —
-    /// the two exports have to stay comparable.
+    /// this field as its version, with `sha` beside it as its commit, and its
+    /// CLI counterpart writes the same two — the two exports have to stay
+    /// comparable.
     pub semver: String,
     /// The commit, abbreviated to a fixed width, or `"unknown"` outside a
     /// git checkout.

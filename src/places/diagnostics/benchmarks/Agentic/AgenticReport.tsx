@@ -45,8 +45,9 @@ export const AgenticReport: FC<{ report: AgenticEvalReport }> = ({ report }) => 
         if (!cancelled) setVersion(v);
       })
       .catch(() => {
-        // A failed lookup leaves `gglib_version` null, which is the shape the
-        // export already had — no worse than before, and not worth a banner.
+        // A failed lookup leaves `gglib_version` and `gglib_commit` null, which
+        // is the shape the export already had — no worse than before, and not
+        // worth a banner.
       });
     return () => {
       cancelled = true;
@@ -62,9 +63,18 @@ export const AgenticReport: FC<{ report: AgenticEvalReport }> = ({ report }) => 
     // The CLI's export shape (--output). `gglib_version` was a null here until
     // the daemon gained `/api/version`: the browser had no provenance to
     // offer, while the CLI wrote its own. Both now write the same bare
-    // `SemVer` from the same constant, so the two files are comparable.
+    // `SemVer` from the same constant, so the two files are comparable, and
+    // the commit beside it, since a build of `main` and the release before it
+    // carry one version. `sha` is a commit when it is hex, which the marker
+    // for "no commit" is not (gglib-build-info); the CLI writes null then too.
     // `hardware` stays null — nothing fetches a snapshot on this surface yet.
-    const payload = { gglib_version: version?.semver ?? null, hardware: null, report };
+    const commit = version && /^[0-9a-f]+$/.test(version.sha) ? version.sha : null;
+    const payload = {
+      gglib_version: version?.semver ?? null,
+      gglib_commit: commit,
+      hardware: null,
+      report,
+    };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
