@@ -45,7 +45,7 @@ DEPENDS ON ───────────────────────
   src-tauri          → axum, app-services, proxy, core, build-info
   app-services       → download, mcp, proxy, runtime, agent, core
   bootstrap          → db, download, gguf, hf, core
-  db                 → core
+  db                 → core, build-info
   download           → core
   engine-llama       → gguf, core
   gguf               → core
