@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.44.0](https://github.com/mmogr/gglib/compare/v0.43.1-rc.3...v0.44.0) (2027-01-01)
+
+
+### ⚠ BREAKING CHANGES
+
+* **daemon:** a conversation created over the API without a title has an empty one, not "New Conversation", and the terminal's chats are no longer titled by their date. POST /api/chat is gone; POST /v1/gglib/titles on the endpoint is where a title is asked for. `gglib config set title-generation-prompt` is refused as an unknown setting, and `titleGenerationPrompt` is not in the settings the daemon answers with.
+
+### What gglib now does
+
+* **daemon:** the daemon names a chat when its first reply ends, and the title prompt setting is gone ([#2461](https://github.com/mmogr/gglib/issues/2461)) ([cb820b8](https://github.com/mmogr/gglib/commit/cb820b8295905155b520bd152fb6c6dfba89f4c2))
+* **proxy:** a chat's title is asked for at /v1/gglib/titles ([#2460](https://github.com/mmogr/gglib/issues/2460)) ([a45650d](https://github.com/mmogr/gglib/commit/a45650dea3833907fda365f0f055d04b488d4dbb))
+
+
+### Internal
+
+* **deps:** bump the npm-compatible group with 2 updates ([#2469](https://github.com/mmogr/gglib/issues/2469)) ([7359db0](https://github.com/mmogr/gglib/commit/7359db0af8e7c0dc8fe9efdbb967afd3d4181d66))
+* **deps:** bump typescript-eslint ([#2468](https://github.com/mmogr/gglib/issues/2468)) ([e134b90](https://github.com/mmogr/gglib/commit/e134b90a32354587dbe12caf609e091f82c7c194))
+* **release:** merging the release PR ships the version, and candidates, Promote, the stable branch and maintenance lines are gone ([#2467](https://github.com/mmogr/gglib/issues/2467)) ([c1b729f](https://github.com/mmogr/gglib/commit/c1b729f61a698581d9b0e1b04d895ac6ed6649d8))
+
 ## [0.43.1-rc.3](https://github.com/mmogr/gglib/compare/v0.43.1-rc.2...v0.43.1-rc.3) (2026-12-31)
 
 
