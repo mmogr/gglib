@@ -826,60 +826,56 @@ setup: check-deps build-tauri install ## Full setup (check deps + build + instal
 	@$(MAKE) llama-install-auto
 	@scripts/install-engine.sh sd || echo "○ The image runtime was not installed or updated; chat models work without it. Retry with: make sd-install"
 
-# The newest stable release, built from source. `main` is the development
-# version and reads as the next release candidate; the branch `stable` is
-# where Promote leaves each stable version (CONTRIBUTING, "Run Promote").
+# The newest release, built from source. `main` is the development version:
+# it reads the last release's version and holds whatever has merged since.
+# A release is the tag `vX.Y.Z` on `main` (CONTRIBUTING, "Releases").
 #
-# `setup-stable` builds that branch and comes back: it refuses over
-# uncommitted changes to tracked files, fetches the branch by name (so a
-# clone made with one branch has it too), switches to it, takes it forward
-# only by a fast-forward, which every promotion is, and runs `setup` in a
-# make of its own, so the Makefile read is the stable version's, not this
-# one. Then it switches back to where the checkout was, however the build
-# ended: finished, failed, interrupted or its terminal closed. The switch,
-# the build and the way back are one shell for that, with the way back
-# trapped on its exit. A kill that cannot be caught leaves the checkout on
-# `stable`, as does a way back git refuses, and that one is said.
+# `setup-stable` builds the newest of those tags and comes back: it refuses
+# over uncommitted changes to tracked files, fetches the version tags (so a
+# clone made with one branch has them too), checks the newest out with no
+# branch, and runs `setup` in a make of its own, so the Makefile read is
+# that release's, not this one. Then it switches back to where the checkout
+# was, however the build ended: finished, failed, interrupted or its
+# terminal closed. The checkout, the build and the way back are one shell
+# for that, with the way back trapped on its exit. A kill that cannot be
+# caught leaves the checkout at the tag, as does a way back git refuses, and
+# that one is said.
 #
 # The make that builds is named through STABLE_MAKE, never written out in the
 # recipe: `make -n` runs any recipe line that names it, and this line
-# switches branches.
+# changes what is checked out.
 STABLE_MAKE = $(MAKE)
 
-setup-stable: ## Build the newest stable release, then return to this branch
+setup-stable: ## Build the newest release, then return to this branch
 	@if ! git diff --quiet || ! git diff --cached --quiet; then \
 		echo "✗ This checkout has uncommitted changes. Commit or stash them, then run this again."; \
 		exit 1; \
 	fi
-	@git fetch origin '+refs/heads/stable:refs/remotes/origin/stable'
-	@# The branch is made before the switch, not by it. A clone made with one
-	@# branch cannot track `origin/stable`, and `git switch --create --track`
-	@# there changes the files to the stable version's and then fails, still
-	@# on the old branch. `git branch` fails before it has done anything, and
-	@# the branch is then made without tracking.
-	@if ! git show-ref --verify --quiet refs/heads/stable; then \
-		git branch --quiet --track stable origin/stable 2>/dev/null \
-			|| git branch --quiet --no-track stable origin/stable; \
-	fi
+	@git fetch --quiet origin 'refs/tags/v*:refs/tags/v*'
 	@if from=$$(git symbolic-ref --quiet --short HEAD); then detach=; else from=$$(git rev-parse --short HEAD); detach=--detach; fi; \
+	newest=$$(git tag --list 'v[0-9]*' --sort=-version:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$$' | head -n 1); \
+	if [ -z "$$newest" ]; then \
+		echo "✗ This clone holds no release's tag, vX.Y.Z."; \
+		exit 1; \
+	fi; \
 	back() { \
 		status=$$?; \
 		trap - EXIT INT TERM HUP; \
 		if git switch --quiet $$detach "$$from"; then \
 			where="This checkout is back on $$from."; \
 		else \
-			where="This checkout is still on the stable branch; go back with: git switch $${detach:+--detach }$$from"; \
+			where="This checkout is still at $$newest; go back with: git switch $${detach:+--detach }$$from"; \
 		fi; \
 		if [ "$$status" -eq 0 ]; then \
-			echo "✓ Built the stable release. $$where"; \
+			echo "✓ Built $$newest. $$where"; \
 		else \
-			echo "✗ The stable build did not finish. $$where"; \
+			echo "✗ The build of $$newest did not finish. $$where"; \
 		fi; \
 		exit "$$status"; \
 	}; \
 	trap back EXIT; \
 	trap 'exit 130' INT TERM HUP; \
-	git switch --quiet stable && git merge --quiet --ff-only origin/stable && $(STABLE_MAKE) setup
+	git switch --quiet --detach "$$newest" && $(STABLE_MAKE) setup
 
 # Development workflow
 dev: fmt lint test ## Format, lint and test
