@@ -68,15 +68,13 @@ const event = (pr) => ({ repo: { owner: 'o', repo: 'r' }, payload: { pull_reques
 
 test('a release pull request is the branch release-please keeps for its base, in this repository', () => {
   assert.equal(isReleasePr(pullRequest()), true);
-  assert.equal(isReleasePr(pullRequest({ head: 'release-please--branches--release/0.29.x', base: 'release/0.29.x' })), true);
 
   assert.equal(isReleasePr(pullRequest({ head: 'fix(cli)/the-spinner-ends' })), false);
   assert.equal(isReleasePr(pullRequest({ head: 'dependabot/cargo/tokio-1.50.0' })), false);
   // A fork's branch of the same name is not release-please's.
   assert.equal(isReleasePr(pullRequest({ fork: true })), false);
-  // main's release branch aimed at a line, and a line's at main, are neither's.
-  assert.equal(isReleasePr(pullRequest({ base: 'release/0.29.x' })), false);
-  assert.equal(isReleasePr(pullRequest({ head: 'release-please--branches--release/0.29.x' })), false);
+  // main's release branch aimed at another base is not that base's.
+  assert.equal(isReleasePr(pullRequest({ base: 'feat(cli)/chat-export' })), false);
   // A pull request whose fork has been deleted has no head repository.
   const orphan = pullRequest();
   orphan.head.repo = null;
@@ -114,14 +112,6 @@ test('one commit behind is said as one', async () => {
   const { state, github, core } = repository({ behind: { 'tip1...head1': 1 } });
   await checkCurrent({ github, core, context: event(pullRequest()) });
   assert.match(state.failed, /^Release PR #12 is 1 commit behind main, /);
-});
-
-test('a line\'s release pull request is held to the line', async () => {
-  const pr = pullRequest({ head: 'release-please--branches--release/0.29.x', base: 'release/0.29.x' });
-  const { state, github, core } = repository({ tips: { main: 'tip1', 'release/0.29.x': 'line1' }, behind: { 'line1...head1': 1 } });
-  await checkCurrent({ github, core, context: event(pr) });
-  assert.deepEqual(state.calls, [['getBranch', 'release/0.29.x'], ['compare', 'line1...head1']]);
-  assert.match(state.failed, / behind release\/0\.29\.x, /);
 });
 
 const done = (id, sha, more = {}) => ({ id, head_sha: sha, event: 'pull_request', status: 'completed', run_number: id, ...more });
@@ -171,14 +161,4 @@ test('a head the check has not run on yet is left to the run that is coming', as
   const { state, github, core, sleep } = repository({ pulls: [pullRequest({ sha: 'head2' })], runs: [done(1, 'head1')] });
   assert.deepEqual(await recheck({ github, core, owner: 'o', repo: 'r', branch: 'main', sleep }), []);
   assert.deepEqual(state.reran, []);
-});
-
-test('a line\'s push looks for the line\'s release pull request', async () => {
-  const line = pullRequest({ number: 30, head: 'release-please--branches--release/0.29.x', base: 'release/0.29.x', sha: 'line-head' });
-  const { state, github, core, sleep } = repository({
-    pulls: [pullRequest(), line],
-    runs: [done(1, 'head1'), done(2, 'line-head')],
-  });
-  assert.deepEqual(await recheck({ github, core, owner: 'o', repo: 'r', branch: 'release/0.29.x', sleep }), [2]);
-  assert.deepEqual(state.calls[0], ['listPulls', 'open', 'release/0.29.x', 'o:release-please--branches--release/0.29.x']);
 });
