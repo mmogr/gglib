@@ -335,9 +335,10 @@ fn plist(root: &Root, bundle: &str, program: &str) {
     .expect("an Info.plist");
 }
 
-/// Four bundles: one that carries a `gglib` CLI beside its app, one whose app
-/// is itself the file named `gglib`, one with no CLI, and an older one whose
-/// plist is missing. A fifth name is not installed.
+/// Five bundles: one that carries a `gglib` CLI beside its app, one whose app
+/// is itself the file named `gglib`, one with no CLI, one whose CLI does not
+/// answer, and an older one whose plist is missing. A sixth name is not
+/// installed.
 #[test]
 fn a_mac_app_reports_the_build_of_the_gglib_inside_and_is_never_run() {
     let root = Root::new();
@@ -346,12 +347,15 @@ fn a_mac_app_reports_the_build_of_the_gglib_inside_and_is_never_run() {
     plist(&root, "home/Applications/gglib.app", "gglib");
     let app_itself = root.in_bundle("home/Applications/gglib.app/Contents/MacOS/gglib");
     plist(&root, "opt/gglib.app", "gglib-gui");
+    plist(&root, "srv/gglib.app", "gglib-gui");
+    let silent = root.in_bundle("srv/gglib.app/Contents/MacOS/gglib");
     root.dir("home/Applications/GGLib GUI.app/Contents");
     let bundles = vec![
         root.0.path().join("Applications/gglib.app"),
         root.0.path().join("Applications/GGLib GUI.app"),
         root.0.path().join("home/Applications/gglib.app"),
         root.0.path().join("opt/gglib.app"),
+        root.0.path().join("srv/gglib.app"),
         root.0.path().join("home/Applications/GGLib GUI.app"),
     ];
     let (read, asked) = reader(&[
@@ -373,14 +377,51 @@ fn a_mac_app_reports_the_build_of_the_gglib_inside_and_is_never_run() {
             ),
             format!("desktop_app_2 = {} (0.35.0)", bundles[2].display()),
             format!("desktop_app_3 = {} (0.35.0)", bundles[3].display()),
-            format!("desktop_app_4 = {} (version unknown)", bundles[4].display()),
+            // Its CLI was asked and gave nothing, so the plist's version stands.
+            format!("desktop_app_4 = {} (0.35.0)", bundles[4].display()),
+            format!("desktop_app_5 = {} (version unknown)", bundles[5].display()),
         ]
     );
     assert_eq!(
         *asked.lock().expect("the record"),
-        vec![cli],
+        vec![cli, silent],
         "only the CLI a bundle carries is run, never its app"
     );
+}
+
+/// The `gglib` inside a bundle that is also on `PATH`, as Homebrew links it,
+/// is asked once for both of its lines.
+#[test]
+fn a_bundled_gglib_that_is_also_on_path_is_asked_once() {
+    let root = Root::new();
+    plist(&root, "Applications/gglib.app", "gglib-gui");
+    let cli = root.in_bundle("Applications/gglib.app/Contents/MacOS/gglib");
+    let bundle = root.0.path().join("Applications/gglib.app");
+    let (read, asked) = reader(&[(&cli, "0.35.0 (a1b2c3d4e5f6)")]);
+    let mut machine = search(path_of(&[cli.parent().expect("its folder")]), None);
+    machine.apps = Apps::Bundles(vec![bundle.clone()]);
+
+    let got = lines(&machine, &read);
+
+    assert_eq!(
+        got.last(),
+        Some(&format!(
+            "desktop_app_1 = {} (0.35.0, a1b2c3d4e5f6)",
+            bundle.display()
+        ))
+    );
+    // On Windows a copy on `PATH` is `gglib.exe`, which the file in a bundle
+    // is not, so there the bundle's line is the only one that asks.
+    if cfg!(unix) {
+        assert_eq!(
+            got[0],
+            format!(
+                "gglib_on_path_1 = {} (0.35.0, a1b2c3d4e5f6, runs as `gglib`)",
+                cli.display()
+            )
+        );
+    }
+    assert_eq!(*asked.lock().expect("the record"), vec![cli]);
 }
 
 #[test]

@@ -474,9 +474,10 @@ async fn cmd_agentic(
         // The version alone does not name a build: `main` carries the last
         // released version until the next release. The commit beside it does,
         // and is null from a build made where there was no git.
+        let build = crate::handlers::config::copy_version::Build::running();
         let export = serde_json::json!({
-            "gglib_version": gglib_build_info::SEMVER,
-            "gglib_commit": gglib_build_info::HAS_GIT_SHA.then_some(gglib_build_info::GIT_SHA),
+            "gglib_version": build.version,
+            "gglib_commit": build.commit,
             "hardware": fetch_hardware_snapshot().await,
             "report": report,
         });

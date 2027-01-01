@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use gglib_db::{NewerLibrary, SCHEMA_GENERATION};
 
-use super::{Machine, Other, refusal, refused};
+use super::{Machine, Other, handed, refusal, refused};
 use crate::handlers::config::copies::{Apps, Search};
 use crate::handlers::config::copy_version::Build;
 
@@ -138,7 +138,13 @@ fn a_refusal_names_the_copy_that_opens_the_library() {
 
     let said = refusal(&newer(NEWER), &got, got.opener(NEWER));
 
-    assert!(said.contains("/old/gglib"), "{said}");
+    assert!(
+        said.starts_with(&format!(
+            "this gglib, {} at /old/gglib, is too old for your library",
+            gglib_build_info::LONG_VERSION
+        )),
+        "{said}"
+    );
     assert!(
         said.contains(&format!(
             "generation {NEWER}; this build knows {SCHEMA_GENERATION}"
@@ -170,6 +176,52 @@ fn a_copy_that_did_not_say_what_it_opens_is_named() {
     assert!(
         said.contains("gglib 1.2.3 (a1b2c3d4e5f6) at /slow/gglib did not say what it opens"),
         "{said}"
+    );
+}
+
+/// A copy that gave no build, and one from before `--version` printed a
+/// commit, are named by what they did give.
+#[test]
+fn a_copy_with_no_build_or_no_commit_is_still_named() {
+    let silent = Other {
+        path: PathBuf::from("/mute/gglib"),
+        build: None,
+        opens: None,
+    };
+    let early = Other {
+        path: PathBuf::from("/early/gglib"),
+        build: Some(Build::of_version("0.30.0".to_owned())),
+        opens: None,
+    };
+    let got = machine(true, vec![silent, early]);
+
+    let said = refusal(&newer(NEWER), &got, got.opener(NEWER));
+
+    assert!(
+        said.contains(
+            "gglib at /mute/gglib (version unknown), gglib 0.30.0 at /early/gglib \
+             did not say what it opens"
+        ),
+        "{said}"
+    );
+}
+
+/// The line said at a hand-over names both copies by their build, so two of
+/// one version read apart.
+#[test]
+fn the_hand_over_line_names_both_copies_by_their_build() {
+    let got = machine(true, vec![other("/new/gglib", Some(NEWER))]);
+
+    let said = handed(&got, &got.others[0]);
+
+    assert_eq!(
+        said,
+        format!(
+            "gglib {} at /old/gglib is too old for your library, so gglib 1.2.3 \
+             (a1b2c3d4e5f6) at /new/gglib is running this command. Update or remove the \
+             old one.",
+            gglib_build_info::LONG_VERSION
+        )
     );
 }
 

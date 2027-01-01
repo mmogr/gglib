@@ -19,6 +19,7 @@ its own module.
 | `SuitePicker.tsx` | Default-vs-custom task-suite selector with client-side JSON parse |
 | `RunHistoryTable.tsx` | "Recent Runs" strip, shared by all modes |
 | `format.ts` | Shared tps/ms/date/delta/factor formatting |
+| `agenticExport.ts` | The agentic report's downloaded file: the CLI's export shape, with the daemon's version and commit |
 
 ## Sub-directories
 
