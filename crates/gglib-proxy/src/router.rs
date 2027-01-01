@@ -110,6 +110,12 @@ pub(crate) fn build(state: AppState, access: &ProxyAccessConfig) -> Router {
             "/v1/chat/completions/control",
             post(crate::control::control),
         )
+        // A chat's title, asked of a model: a turn's worth of use, like a
+        // chat, and its questions as long as that chat's own.
+        .route(
+            "/v1/gglib/titles",
+            post(crate::titles::titles).layer(crate::body_limit::layer()),
+        )
         .route("/v1/embeddings", post(crate::embeddings::embeddings))
         // Drawing, local or paired: a turn's worth of use, like a chat.
         .route(

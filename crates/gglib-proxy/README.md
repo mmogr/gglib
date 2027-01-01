@@ -76,6 +76,7 @@ This crate provides an OpenAI-compatible HTTP server that:
 │  │ /v1/models(/{name})             models_endpoint.rs                           │    │
 │  │ /v1/gglib/models/{name}/detail  model_detail_endpoint.rs                     │    │
 │  │ /v1/gglib/models/{name}/load    load_endpoint.rs                             │    │
+│  │ /v1/gglib/titles                titles.rs ─▶ server.rs                       │    │
 │  │ /v1/images/generations          images.rs                                    │    │
 │  │ /v1/gglib/images/drawing        images.rs                                    │    │
 │  │ /v1/gglib/proxy/status(/stream) server.rs, reading dashboard.rs              │    │
@@ -127,6 +128,7 @@ This crate provides an OpenAI-compatible HTTP server that:
 - **`forward_unary.rs`** — The non-streaming half of `/v1/chat/completions`: one request up, one body back, normalised, judged by `repair` and answered with the draw that validates
 - **`unary_body.rs`** — A non-streaming request sent and its body read whole within the total bound, and scanned by the drift alarm; shared by the chat and embeddings routes
 - **`control.rs`** — `POST /v1/chat/completions/control`: a press that ends a live reply's thinking, handed to the llama-server running the model it names, found among the running servers and never admitted or loaded; llama-server's answer comes back unchanged, and where there is no server to hand it to it is refused in fixed words
+- **`titles.rs`** — `POST /v1/gglib/titles`: a chat's title, asked for with core's `domain::title` as a chat completion of the proxy's own, which `server.rs` answers as it answers a client's
 - **`embeddings.rs`** — `POST /v1/embeddings`; the chat path minus truncation, sampling, sessions and SSE, plus the pre-swap guard that keeps a non-embedding model from being loaded to serve it
 - **`images.rs`** — `POST /v1/images/generations`, `OpenAI`'s Images API over the daemon's image driver; its handler body is public because the daemon mounts it at `POST /api/images/generations` too, and is told which door it answers (`Reader`): a draw the image runtime failed carries the runtime's own words at the daemon's door and only the kind of failure at this one, as the words can name a file by its path. `GET /v1/gglib/images/drawing` answers whether a turn sent with Draw pressed can draw here, lists this machine's image models, and judges the one `?image_model=<id>` chooses, by core's `drawing_availability`
 - **`images_stream.rs`** — The streamed form: `image_generation.progress` at every stage and step, `image_generation.partial_image` at most `partial_images` times, evenly spread, and one `image_generation.completed` per image, last; a failure partway is an `error` event
@@ -245,6 +247,7 @@ with `403 device_not_named`.
 | `/v1/gglib/models/{name}/detail` | GET | bearer | One model in full, by id, name or `name:profile` — see [The model list](#the-model-list) |
 | `/v1/gglib/models/{name}/load` | POST | bearer | Have a model resident before a turn needs it, admitted as a chat completion would be; optional `num_ctx` in the body; answers `{model, started, context}` |
 | `/v1/chat/completions` | POST | bearer | Chat completion (streaming/non-streaming) |
+| `/v1/gglib/titles` | POST | bearer | A title for the chat its first questions start: `{model, questions}` answered `{title}`, null when there is too little to name or the model gave none |
 | `/v1/embeddings` | POST | bearer | Embeddings — see [Embeddings](#embeddings) |
 | `/v1/images/generations` | POST | bearer | Draw with the daemon's image driver, `OpenAI`'s Images API; `stream: true` for progress, partial images and one completed event per image; gglib's `image`, `mask` and `strength` draw from a picture, all of it or where the mask is white |
 | `/v1/gglib/images/drawing` | GET | bearer | Whether a turn sent with Draw pressed can draw here, and the image models to choose from: `{available, code?, reason?, model?, model_id?, models}`; `?image_model=<id>` judges that one |

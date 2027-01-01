@@ -6,7 +6,7 @@
 //! forwarded or answered in the model's place.
 //!
 //! A module of its own gives the decision its own return type
-//! ([`GuardStep`]), which `chat_completions` matches on, and a seam a test
+//! ([`GuardStep`]), which `complete_chat` matches on, and a seam a test
 //! can reach without a running server.
 
 use bytes::Bytes;

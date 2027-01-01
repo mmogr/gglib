@@ -58,6 +58,13 @@ const ROUTES: &[(&str, Reached)] = &[
              machine; no command sends it with --remote",
         ),
     ),
+    (
+        "/v1/gglib/titles",
+        Exempt(
+            "a device asks it for a chat it keeps itself; no command names a chat on the \
+             paired machine",
+        ),
+    ),
     ("/v1/embeddings", Exempt("no gglib command embeds")),
     ("/v1/images/generations", By(&[&["gglib", "draw", "a cat"]])),
     (

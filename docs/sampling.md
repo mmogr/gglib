@@ -482,7 +482,9 @@ Inside `gglib proxy` there is one more distinction. "Request override" is two
 separate rungs there — an operator's own `gglib proxy --temperature …` flags
 sit **above** the client's request parameters, because the person running the
 server stating what the server does cannot be true if any client silently
-outranks it. So the pipeline folds **six** rungs:
+outranks it. A chat's title (`POST /v1/gglib/titles`) is the one request they
+do not touch: it is the endpoint's own, asked at the temperature, token cap
+and thinking budget its recipe states. So the pipeline folds **six** rungs:
 
 ```
 cli → client → profile → model (user-set) → global → model (recipe)

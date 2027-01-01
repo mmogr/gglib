@@ -124,6 +124,7 @@ impl FarProxy {
             Feature::WrapUp => {
                 "cannot wrap up a run's thinking for this machine; update gglib there"
             }
+            Feature::Titles => "does not title chats for this machine; update gglib there",
         };
         GuiError::Conflict(format!(
             "{}, on gglib {}, {not}",

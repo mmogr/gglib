@@ -89,6 +89,9 @@ infrastructure concerns (database, filesystem, etc.).
 - `thinking` - A chat's Thinking choice (`Thinking`: `off` or `default`), which a
   turn says and `ConversationSettings.thinking` remembers, and the one rule
   (`thinking::settle`) that reads a turn by it at the daemon's doors and in the CLI
+- `title` - A chat's title: the request that asks a model for one
+  (`title::request`), the rule that says whether its reply is one
+  (`title::accept`), and what a chat is called without one (`title::fallback`)
 - `folder` - A chat's folder, where gglib's own file tools read in its runs:
   `folder::launched` for `gglib chat`'s and `gglib q`'s launch directory,
   never home or a system folder (`folder::adopted`, the rule on values, and

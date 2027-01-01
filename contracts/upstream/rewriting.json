@@ -165,7 +165,8 @@
         "crates/gglib-proxy/src/runs/sse.rs",
         "crates/gglib-proxy/src/runs/turn.rs",
         "crates/gglib-proxy/src/serve_config.rs",
-        "crates/gglib-proxy/src/server.rs"
+        "crates/gglib-proxy/src/server.rs",
+        "crates/gglib-proxy/src/titles.rs"
       ]
     }
   ]

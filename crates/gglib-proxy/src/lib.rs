@@ -4,7 +4,7 @@
 // lints only warn on it; here it is an error wherever clippy runs.
 #![deny(clippy::await_holding_lock, clippy::await_holding_refcell_ref)]
 
-// Public, like the ten named below: gglib-axum installs this module's Host
+// Public, like the eleven named below: gglib-axum installs this module's Host
 // guard, origin guard and CORS layer in the daemon's router too.
 pub mod access;
 mod admin;
@@ -12,10 +12,10 @@ pub(crate) mod audit_records;
 pub(crate) mod body_limit;
 pub(crate) mod chats;
 pub(crate) mod client_send;
-// Crate-internal. Ten stay `pub` below. Nine are the ones other crates name by
+// Crate-internal. Eleven stay `pub` below. Ten are the ones other crates name by
 // path: control, dashboard, loopback, models, props, repair, runs,
-// slot_eviction, slots.
-// The ninth, template_caps_read, is public because `props::fetch_props` returns
+// slot_eviction, slots, titles.
+// The eleventh, template_caps_read, is public because `props::fetch_props` returns
 // its `PropsReading`, which gglib-runtime reads.
 // `server` is internal too — the root re-exports `serve`, which is all
 // anyone needs from it.
@@ -83,6 +83,7 @@ pub mod slots;
 pub(crate) mod slots_poller;
 pub(crate) mod sse_stream;
 pub mod template_caps_read;
+pub mod titles;
 pub(crate) mod token_calibration;
 // Test builds only, but public under
 // `test-support`: `gglib-cli`'s tests read the list as well as this crate's.

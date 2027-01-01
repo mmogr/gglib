@@ -9,7 +9,7 @@ answers that one entry, with any `/` in the id sent as `%2F`; an id the list
 doesn't hold is `404 model_not_found`. The list's `gglib` object
 says which gglib answered: `{"version": "…", "features": [...]}`, the features
 being those of gglib's own routes, under `/v1/gglib/`, that this process
-serves (`chats`, `runs`, `drawing`, `status`). `gglib proxy test <model>`
+serves (`chats`, `runs`, `drawing`, `status`, `wrap_up`, `titles`). `gglib proxy test <model>`
 prints these recipes with your endpoint's address and that model's id filled
 in, as `gglib up` does when it finishes. opencode does not read `/v1/models`,
 so its recipe lists each model you want to pick from by its id.

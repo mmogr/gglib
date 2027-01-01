@@ -253,7 +253,7 @@ fn tool_name(tool: &serde_json::Value) -> Option<&str> {
 /// similarity comes back low for a session that should be stable, the
 /// question is whether the *client* changed the tool list shape between
 /// turns rather than anything gglib did. [`canonicalize_tool_order`] runs
-/// before this (see the call site in `chat_completions`), so *order* drift
+/// before this (see the call site in `complete_chat`), so *order* drift
 /// cannot be the answer. What this log diagnoses is *membership* drift:
 /// comparing two consecutive log lines for the same `session_id`, identical
 /// list → not the cause; different names → a real client-side change

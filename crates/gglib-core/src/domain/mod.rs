@@ -64,6 +64,7 @@ pub mod state_words;
 pub(crate) mod template_caps;
 pub mod tensor_table;
 pub mod thinking;
+pub mod title;
 pub mod variant_fit;
 
 // Re-export model types at the domain level for convenience

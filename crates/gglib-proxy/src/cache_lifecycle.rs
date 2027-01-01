@@ -244,6 +244,26 @@ where
     Ok((result, restore_result))
 }
 
+/// The cycle of a prompt no later request carries on from, a chat's title:
+/// the permit is held while it is generated, and nothing is restored for it
+/// or saved of it. It is what the server holds in RAM from the moment it is
+/// sent, whether or not its caller stays for the answer, so the session it
+/// displaces is restored from disk on its next turn.
+pub(crate) async fn run_unkept<F, Fut, T>(
+    config: &StreamConfig,
+    slot_gate: &Semaphore,
+    session_id: &str,
+    generation_work: F,
+) -> T
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = T>,
+{
+    let _permit = slot_gate.acquire().await.unwrap();
+    config.state.mark_hot(config.model_id, session_id);
+    generation_work().await
+}
+
 /// Streaming cache lifecycle: acquire permit, restore, return permit for spawn.
 ///
 /// The caller (`sse_stream::spawn_and_return`) receives the
@@ -352,6 +372,30 @@ mod tests {
         assert!(config.state.may_save("test_session"));
         // Global clear flag reset — prevents deadlock
         assert!(config.state.may_save("another_session"));
+    }
+
+    /// A prompt that is not kept reaches the server for neither a restore nor
+    /// a save, and the session hot before it is hot no longer.
+    #[tokio::test]
+    async fn an_unkept_prompt_is_not_saved_and_displaces_the_hot_session() {
+        // Refused if ever called: three tries and two backoffs, 200ms+.
+        let config = config("http://127.0.0.1:0", Path::new("/tmp/slots"), UNIX_EPOCH);
+        config.state.mark_hot(0, "the-chat");
+
+        let started = tokio::time::Instant::now();
+        let said = run_unkept(&config, &Semaphore::new(1), "its-title", || async {
+            "a title"
+        })
+        .await;
+        let elapsed = started.elapsed();
+
+        assert_eq!(said, "a title");
+        assert!(
+            elapsed < Duration::from_millis(150),
+            "an unkept prompt should not reach the network, took {elapsed:?}"
+        );
+        assert!(!config.state.is_hot(0, "the-chat"));
+        assert!(config.state.is_hot(0, "its-title"));
     }
 
     /// A save the state forbids never reaches the server, and leaves nothing

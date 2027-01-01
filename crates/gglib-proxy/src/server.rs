@@ -31,7 +31,7 @@ use gglib_core::request_pipeline::{ModelContext, ModelRoute, SamplingLayers, res
 use gglib_core::retry::RetryPolicy;
 use gglib_mcp::McpService;
 
-use crate::cache_lifecycle::{StreamConfig, resolve_cache_triple, run_with_cache};
+use crate::cache_lifecycle::{StreamConfig, resolve_cache_triple, run_unkept, run_with_cache};
 use crate::connections::ActiveConnectionsRegistry;
 use crate::dashboard::{CacheStatus, CacheStatusCache, DashboardState, spawn_dashboard_publisher};
 use crate::forward::{ForwardError, ForwardRequest, forward_chat_completion};
@@ -397,23 +397,42 @@ pub(crate) async fn handle_proxy_status_stream(State(state): State<AppState>) ->
     )
 }
 
-/// Handle chat completions - ensure model is running and proxy to llama-server.
-#[expect(
-    clippy::too_many_lines,
-    reason = "the chat request's entry in order (parse, route, admit, forward), with each \
-              refusal answered where its condition is found"
-)]
+/// Whose chat completion one is, which decides whose sampling it runs at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Asker {
+    /// A client's: the operator's flags stand above its sampling, which
+    /// counts only as far as `trust_client_sampling` says.
+    Client,
+    /// The proxy's own, whose body states the sampling its work needs:
+    /// neither the flags nor the setting, both about clients, touch it.
+    Proxy,
+}
+
+/// `POST /v1/chat/completions`: a client's chat completion.
 pub(crate) async fn chat_completions(
     State(state): State<AppState>,
     headers: HeaderMap,
     body: Result<Bytes, BytesRejection>,
 ) -> Response {
     debug!("POST /v1/chat/completions");
-    let body = match body {
-        Ok(body) => body,
-        Err(rejection) => return crate::body_limit::rejected(&rejection),
-    };
+    match body {
+        Ok(body) => complete_chat(&state, &headers, body, Asker::Client).await,
+        Err(rejection) => crate::body_limit::rejected(&rejection),
+    }
+}
 
+/// Answer a chat completion - ensure model is running and proxy to llama-server.
+#[expect(
+    clippy::too_many_lines,
+    reason = "the chat request's entry in order (parse, route, admit, forward), with each \
+              refusal answered where its condition is found"
+)]
+pub(crate) async fn complete_chat(
+    state: &AppState,
+    headers: &HeaderMap,
+    body: Bytes,
+    asker: Asker,
+) -> Response {
     // Canonicalize the system prompt and tool order once, up front, and
     // reuse the result for both the content-hash session id fallback below
     // and the forwarded request (forward_chat_completion does not
@@ -612,7 +631,7 @@ pub(crate) async fn chat_completions(
     // stall after the first token, while the server still passes /health),
     // carry it out now — before routing this request into a server that has
     // proven it is not producing output.
-    recycle_if_asked_and_idle(&state).await;
+    recycle_if_asked_and_idle(state).await;
 
     // An embedding model cannot answer this. gglib launches models tagged
     // `embedding` with `--embeddings`, which llama-server reads as "restrict to
@@ -687,7 +706,7 @@ pub(crate) async fn chat_completions(
     // one was admitted to until the lease goes back, which is after the stop
     // and before the request queues again.
     if state.upstream_health.recycle_pending() && state.dashboard.connections.is_empty() {
-        recycle_if_asked_and_idle(&state).await;
+        recycle_if_asked_and_idle(state).await;
         drop(admission);
         admission = match admit().await {
             Ok(admission) => admission,
@@ -705,7 +724,8 @@ pub(crate) async fn chat_completions(
     };
 
     let ctx = RequestCtx {
-        headers: &headers,
+        headers,
+        asker,
         is_streaming,
         session_id: sanitized_session_id.as_deref(),
         profile: request_profile,
@@ -716,7 +736,7 @@ pub(crate) async fn chat_completions(
     // hand if the upstream turns out to be dead. `Bytes` is reference-counted,
     // so the clone is O(1).
     let first = body.clone();
-    match attempt(&state, &ctx, admission, &settings, first, loop_guard_trip).await {
+    match attempt(state, &ctx, admission, &settings, first, loop_guard_trip).await {
         Ok(response) => response,
         Err(ForwardError::UpstreamDead) => {
             // llama-server was dead after admission returned a stale port.
@@ -748,7 +768,7 @@ pub(crate) async fn chat_completions(
             // counts one intervention per request the guard acted on, not one
             // per attempt. (`requests` is counted per attempt on this path.)
             // The retry does carry the note, which is in `body`.
-            match attempt(&state, &ctx, admission, &settings, body, None).await {
+            match attempt(state, &ctx, admission, &settings, body, None).await {
                 Ok(response) => response,
                 // Dead again straight after a restart: give up, with the 503
                 // and the Retry-After a model that is still loading gets.
@@ -764,6 +784,7 @@ pub(crate) async fn chat_completions(
 /// admission and no settings read can change.
 struct RequestCtx<'a> {
     headers: &'a HeaderMap,
+    asker: Asker,
     is_streaming: bool,
     /// The sanitized session id, from the header or the content hash.
     session_id: Option<&'a str>,
@@ -857,11 +878,12 @@ async fn attempt(
 
     // Global defaults come from `settings`: on a first attempt, the same
     // snapshot the profile list did.
+    let own = ctx.asker == Asker::Proxy;
     let sampling = SamplingLayers {
-        cli_override: state.inference_override.clone(),
+        cli_override: state.inference_override.clone().filter(|_| !own),
         profile: ctx.profile.clone(),
         global: settings.inference_defaults.clone(),
-        trust_client_sampling: settings.trust_client_sampling.unwrap_or(false),
+        trust_client_sampling: own || settings.trust_client_sampling.unwrap_or(false),
     };
 
     // Build StreamConfig for this attempt (Some only when cache is enabled).
@@ -912,6 +934,14 @@ async fn attempt(
     // Every arm can return `UpstreamDead`: the streaming one from its TCP
     // probe, the others from the send.
     match (ctx.session_id, &stream_config) {
+        // The proxy's own request is a prompt no chat carries on from: its
+        // slot is neither restored nor saved.
+        (Some(sid), Some(cfg)) if own => {
+            run_unkept(cfg, &state.slot_gate, sid, || {
+                forward_chat_completion(req, None, None, None)
+            })
+            .await
+        }
         (Some(sid), Some(cfg)) => {
             if ctx.is_streaming {
                 // Streaming with cache: use prepare_streaming_cycle + sse_stream::spawn_and_return
