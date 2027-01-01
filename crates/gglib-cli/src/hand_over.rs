@@ -43,17 +43,21 @@ pub const HANDED_OVER: &str = "GGLIB_HANDED_OVER";
 pub(crate) struct Other {
     /// Where it is on `PATH`.
     pub(crate) path: PathBuf,
-    /// Its version, if it gave one.
-    pub(crate) version: Option<String>,
+    /// Which build it is, if it said.
+    pub(crate) build: Option<copy_version::Build>,
     /// The library generation it opens, if that could be learned.
     pub(crate) opens: Option<i64>,
 }
 
 impl Other {
-    /// `<path> (<version>)`.
+    /// `gglib <build> at <path>`, the build as `--version` spells it, so two
+    /// copies of one version read apart.
     fn named(&self) -> String {
-        let version = self.version.as_deref().unwrap_or("version unknown");
-        format!("{} ({version})", self.path.display())
+        let path = self.path.display();
+        self.build.as_ref().map_or_else(
+            || format!("gglib at {path} (version unknown)"),
+            |build| format!("gglib {build} at {path}"),
+        )
     }
 }
 
@@ -68,36 +72,35 @@ pub(crate) struct Machine {
 }
 
 impl Machine {
-    /// This machine, with each other copy asked its version and its
+    /// This machine, with each other copy asked its build and its
     /// generation.
     fn here() -> Self {
         Self::of(
             &copies::Search::here(),
-            &|bin| copy_version::read_version(bin, copy_version::VERSION_WAIT),
+            &|bin| copy_version::read_build(bin, copy_version::VERSION_WAIT),
             &|bin, version| {
                 copy_generation::read_generation(bin, version, copy_generation::GENERATION_WAIT)
             },
         )
     }
 
-    /// What `search` finds, with `version_of` and `generation_of` asked of
-    /// each other copy. A copy with no version is not asked its generation.
+    /// What `search` finds, with `build_of` and `generation_of` asked of
+    /// each other copy. A copy that gave no build is not asked its
+    /// generation, which goes by the version.
     pub(crate) fn of(
         search: &copies::Search,
-        version_of: &dyn Fn(&Path) -> Option<String>,
+        build_of: &dyn Fn(&Path) -> Option<copy_version::Build>,
         generation_of: &dyn Fn(&Path, &str) -> Option<i64>,
     ) -> Self {
         let (on_path, paths) = copies::others_on_path(search);
         let others = paths
             .into_iter()
             .map(|path| {
-                let version = version_of(&path);
-                let opens = version.as_deref().and_then(|v| generation_of(&path, v));
-                Other {
-                    path,
-                    version,
-                    opens,
-                }
+                let build = build_of(&path);
+                let opens = build
+                    .as_ref()
+                    .and_then(|build| generation_of(&path, &build.version));
+                Other { path, build, opens }
             })
             .collect();
         let running = search.running.as_ref().map_or_else(
@@ -159,7 +162,7 @@ fn handed(machine: &Machine, other: &Other) -> String {
     format!(
         "gglib {} at {} is too old for your library, so {} is running this command. \
          Update or remove the old one.",
-        gglib_build_info::SEMVER,
+        gglib_build_info::LONG_VERSION,
         machine.running,
         other.named()
     )
@@ -169,9 +172,9 @@ fn handed(machine: &Machine, other: &Other) -> String {
 /// is the copy that opens it, if there is one.
 pub(crate) fn refusal(newer: &NewerLibrary, machine: &Machine, opener: Option<&Other>) -> String {
     let mut said = format!(
-        "this gglib ({} at {}) is too old for your library, which a newer gglib made \
+        "this gglib, {} at {}, is too old for your library, which a newer gglib made \
          (schema generation {}; this build knows {SCHEMA_GENERATION}).",
-        gglib_build_info::SEMVER,
+        gglib_build_info::LONG_VERSION,
         machine.running,
         newer.found
     );

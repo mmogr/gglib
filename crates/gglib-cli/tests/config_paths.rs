@@ -237,7 +237,7 @@ fn the_old_lines_come_first_and_each_copy_on_path_follows() {
         copies,
         [
             format!(
-                "gglib_on_path_1 = {} (0.34.0, runs as `gglib`)",
+                "gglib_on_path_1 = {} (0.34.0, a1b2c3d4e5f6, runs as `gglib`)",
                 answers.display()
             ),
             format!(

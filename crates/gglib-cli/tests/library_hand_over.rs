@@ -159,7 +159,7 @@ fn an_installed_copy_hands_its_command_to_one_that_opens_the_library() {
     assert!(said.contains("is too old for your library"), "{said}");
     assert!(
         said.contains(&format!(
-            "{} (9.9.9) is running this command",
+            "so gglib 9.9.9 (0123456789ab) at {} is running this command",
             newer.display()
         )),
         "{said}"
@@ -184,7 +184,7 @@ fn on_windows_an_installed_copy_names_the_copy_to_run_and_runs_nothing() {
     let said = err(&got);
     assert!(
         said.contains(&format!(
-            "{} (9.9.9) opens it: run that one",
+            "gglib 9.9.9 (0123456789ab) at {} opens it: run that one",
             newer.display()
         )),
         "{said}"
@@ -232,7 +232,10 @@ fn a_build_run_from_its_folder_is_refused_with_the_copy_to_run() {
     assert!(out(&got).is_empty(), "{}", text(&got));
     let said = err(&got);
     assert!(
-        said.contains(&format!("{} (9.9.9) opens it", newer.display())),
+        said.contains(&format!(
+            "gglib 9.9.9 (0123456789ab) at {} opens it",
+            newer.display()
+        )),
         "{said}"
     );
     assert!(said.contains("GGLIB_DATA_DIR"), "{said}");

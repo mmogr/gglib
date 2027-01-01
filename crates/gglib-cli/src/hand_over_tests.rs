@@ -8,6 +8,7 @@ use gglib_db::{NewerLibrary, SCHEMA_GENERATION};
 
 use super::{Machine, Other, refusal, refused};
 use crate::handlers::config::copies::{Apps, Search};
+use crate::handlers::config::copy_version::Build;
 
 /// A `gglib` in `dir/name`, which is made.
 fn copy(dir: &Path, name: &str) -> PathBuf {
@@ -29,8 +30,16 @@ fn search(on_path: &[&Path], running: &Path) -> Search {
     Search {
         path: std::env::join_paths(dirs).expect("a PATH"),
         running: Some(running.to_path_buf()),
-        running_version: "9.9.9".to_owned(),
+        running_build: Build::of_version("9.9.9".to_owned()),
         apps: Apps::Bundles(Vec::new()),
+    }
+}
+
+/// The build every other copy here says it is.
+fn build() -> Build {
+    Build {
+        version: "1.2.3".to_owned(),
+        commit: Some("a1b2c3d4e5f6".to_owned()),
     }
 }
 
@@ -38,7 +47,7 @@ fn search(on_path: &[&Path], running: &Path) -> Search {
 fn other(path: &str, opens: Option<i64>) -> Other {
     Other {
         path: PathBuf::from(path),
-        version: Some("1.2.3".to_owned()),
+        build: Some(build()),
         opens,
     }
 }
@@ -65,10 +74,10 @@ fn the_other_copies_are_asked_and_the_running_one_is_not() {
         copy(root.path(), "c"),
     );
     let silent = copy(root.path(), "d");
-    let version = |bin: &Path| (bin != silent).then(|| "1.2.3".to_owned());
+    let version = |bin: &Path| (bin != silent).then(build);
     let generation = |bin: &Path, version: &str| {
-        assert_eq!(version, "1.2.3");
-        assert_ne!(bin, silent, "a copy with no version is not asked");
+        assert_eq!(version, "1.2.3", "the generation goes by the version alone");
+        assert_ne!(bin, silent, "a copy with no build is not asked");
         Some(if bin == old { 10 } else { 12 })
     };
 
@@ -137,7 +146,7 @@ fn a_refusal_names_the_copy_that_opens_the_library() {
         "{said}"
     );
     assert!(
-        said.contains("/new/gglib (1.2.3) opens it: run that one"),
+        said.contains("gglib 1.2.3 (a1b2c3d4e5f6) at /new/gglib opens it: run that one"),
         "{said}"
     );
     assert!(!said.contains("GGLIB_DATA_DIR"), "{said}");
@@ -159,7 +168,7 @@ fn a_copy_that_did_not_say_what_it_opens_is_named() {
     let said = refusal(&newer(NEWER), &got, got.opener(NEWER));
 
     assert!(
-        said.contains("/slow/gglib (1.2.3) did not say what it opens"),
+        said.contains("gglib 1.2.3 (a1b2c3d4e5f6) at /slow/gglib did not say what it opens"),
         "{said}"
     );
 }
@@ -179,7 +188,10 @@ fn a_build_off_path_is_told_how_to_keep_a_library_of_its_own() {
 
     let said = refusal(&newer(NEWER), &got, got.opener(NEWER));
 
-    assert!(said.contains("/new/gglib (1.2.3) opens it"), "{said}");
+    assert!(
+        said.contains("gglib 1.2.3 (a1b2c3d4e5f6) at /new/gglib opens it"),
+        "{said}"
+    );
     assert!(
         said.contains("GGLIB_DATA_DIR and GGLIB_DAEMON_PORT"),
         "{said}"
