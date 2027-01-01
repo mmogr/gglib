@@ -252,12 +252,16 @@ desktop_app_1 = /Applications/gglib.app (0.42.0-rc.1)
   tries them, once each however many entries or links reach it. The first
   is the one `gglib` runs; the rest are shadowed. `this one` marks the
   binary that answered; when it is not on `PATH`, a `running_from` line
-  says so. Another copy's version is its `--version`, given two seconds,
-  or `version unknown`.
+  says so. Each copy is named by its build: the version, then the commit
+  it was built from, as its `--version` prints them, given two seconds.
+  The commit tells apart two copies of one version, such as a release and
+  a build of `main` made since. A copy that prints no commit has its
+  version alone, and one that does not answer is `version unknown`.
 - `desktop_app_N` is each desktop app installed: `gglib.app` (or the older
   `GGLib GUI.app`) in `/Applications` or `~/Applications` on a Mac, with
-  the version its `Info.plist` gives; `gglib-gui` on `PATH` on Linux,
-  with the version of the `gglib` beside it. The app is never launched.
+  the build of the `gglib` inside the bundle, or the version its
+  `Info.plist` gives when it carries none; `gglib-gui` on `PATH` on Linux,
+  with the build of the `gglib` beside it. The app is never launched.
   With nothing found, `gglib_on_path` or `desktop_app` says `none found`.
 
 ## Flags
