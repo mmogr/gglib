@@ -10,6 +10,7 @@ publish = false
 test-utils = []
 
 [dependencies]
+gglib-build-info = { workspace = true }
 gglib-core = { workspace = true }
 
 # Universal dependencies

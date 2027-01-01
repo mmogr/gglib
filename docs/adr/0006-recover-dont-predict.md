@@ -101,8 +101,8 @@ deliberate sitting rather than something that accrues across restarts.
 > automatic reads it — a person does, through `gglib proxy trips`,
 > `GET /api/proxy/loop-guard-trips` or the panel under the loop guard's
 > setting. And instead of discarding evidence from another build, it stamps
-> each row with the gglib version and the guard's mode so a reader can keep
-> them apart. It records neither the llama.cpp build nor the model file, so it
+> each row with the gglib build (its version and commit) and the guard's mode
+> so a reader can keep them apart. It records neither the llama.cpp build nor the model file, so it
 > answers the staleness objection only as far as a person splits the reading
 > by date. "Nobody needed yesterday's numbers" was true of the scheduler's
 > readers and is not true of this one.

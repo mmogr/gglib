@@ -1,7 +1,7 @@
 //! The loop guard's log, which outlives the process.
 //!
 //! One row for every decision the guard took, and one row per day, model and
-//! gglib version counting the requests it scanned. Unlike every
+//! gglib build counting the requests it scanned. Unlike every
 //! counter in [`super::defects`], it survives a restart.
 //!
 //! It exists for one reader. ADR 0011's kill criterion asks whether the
@@ -13,16 +13,20 @@
 //! to. Nothing reads it but a person, through `gglib proxy trips`, the
 //! daemon's `GET /api/proxy/loop-guard-trips` and the panel under the guard's
 //! own setting; every row is dated, so the reader chooses the window; and
-//! every row names the gglib version, so a reading can be kept to one gglib
-//! release instead of averaged across them. The guard notes a looping run
+//! every row names the gglib build, its version and the commit it was built
+//! from as `gglib --version` prints them, so a reading can be kept to one
+//! release, or to one build between two releases, instead of averaged across
+//! them. The guard notes a looping run
 //! once and ends it if it trips again (ADR 0021), so it logs two rows for such
 //! a run, and a stagnation trip that tool turns keep standing is noted on each
 //! later request.
 //!
-//! That meets the objection only in part. The version is the workspace's, so
-//! development builds between two releases share it. Nothing here records the
-//! llama.cpp build or the model file, so a reading that spans a llama.cpp
-//! upgrade or a re-downloaded model has to be split by date, by hand.
+//! That meets the objection only in part. A build made where there was no
+//! git names its version alone, as does every row a gglib from before the
+//! commit was stamped wrote, so those share a row per version. Nothing here
+//! records the llama.cpp build or the model file, so a reading that spans a
+//! llama.cpp upgrade or a re-downloaded model has to be split by date, by
+//! hand.
 //!
 //! # What a trip row is, and is not
 //!
@@ -79,9 +83,6 @@ pub const LOOP_GUARD_LOG_DEFAULT_DAYS: u32 = 30;
 /// The longest model name a row keeps. The catalog's name comes from the model
 /// file, and nothing limits its length on the way in.
 pub const MODEL_NAME_LIMIT: usize = 256;
-
-/// The version every row is stamped with: the workspace's, which is gglib's.
-pub const GGLIB_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const SECS_PER_DAY: u64 = 86_400;
 
@@ -211,7 +212,7 @@ impl LoopGuardTripEvent {
     }
 }
 
-/// One day of the log for one model and gglib version: how many
+/// One day of the log for one model and gglib build: how many
 /// requests the guard scanned, and how many it acted on — ordinarily some of
 /// those, though a trip whose scan was lost has none.
 ///
@@ -226,7 +227,9 @@ pub struct LoopGuardTripDay {
     pub day: String,
     /// The model the requests named, bounded.
     pub model_name: String,
-    /// The gglib version that scanned them.
+    /// The gglib build that scanned them, as `gglib --version` prints it:
+    /// `0.44.0 (a1b2c3d4e5f6)`. A build with no commit, and a row written
+    /// before the commit was stamped, names the version alone.
     pub gglib_version: String,
     /// Requests the guard scanned — the denominator.
     #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]

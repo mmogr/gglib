@@ -69,8 +69,8 @@ fn render(
         )?;
         return Ok(());
     }
-    // MODEL and VERSION are as wide as their widest value, so an rc version
-    // or a long model name never pushes its row out of line. In a narrow
+    // MODEL and VERSION are as wide as their widest value, so a build named
+    // with its commit or a long model name never pushes its row out of line. In a narrow
     // terminal the day, the model, the trips and the scans stay longest.
     let mut table = Table::new(vec![
         Column::new("DAY (UTC)").pad(10),

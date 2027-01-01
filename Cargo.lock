@@ -2691,6 +2691,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "chrono",
+ "gglib-build-info",
  "gglib-core",
  "libsqlite3-sys",
  "serde_json",

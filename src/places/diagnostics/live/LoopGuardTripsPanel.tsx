@@ -2,7 +2,8 @@
  * The loop guard's log, on Diagnostics › Live — the GUI face of
  * `gglib proxy trips`.
  *
- * Per UTC day, model and gglib version: how many requests the guard
+ * Per UTC day, model and gglib build (its version and commit, as
+ * `gglib --version` prints them): how many requests the guard
  * scanned, how many it acted on, by detector, and from how many sessions —
  * the same columns the CLI prints. A day scanned without a trip is a row with
  * zero trips, which is the reading ADR 0011's kill criterion is about. Read

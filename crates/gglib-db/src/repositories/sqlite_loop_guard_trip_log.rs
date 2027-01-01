@@ -3,7 +3,7 @@
 //! through.
 //!
 //! Two tables. `loop_guard_trips` holds one row per decision the guard took.
-//! `loop_guard_scans` holds one row per UTC day, model and gglib version,
+//! `loop_guard_scans` holds one row per UTC day, model and gglib build,
 //! counting the requests the guard scanned — the denominator. The
 //! summary has a row for every key **either** table holds: a day the guard
 //! scanned and never tripped comes back with `trips` at zero rather than not
@@ -20,7 +20,7 @@ use gglib_core::domain::loop_guard_log::{LoopGuardTripDay, LoopGuardTripEvent, e
 use gglib_core::ports::RepositoryError;
 
 /// What one day's scans are counted under: the epoch day and the bounded
-/// model name. The gglib version is the writer's own, added at flush.
+/// model name. The gglib build is the writer's own, added at flush.
 pub(crate) type ScanKey = (i64, String);
 
 const SECS_PER_DAY: i64 = 86_400;
@@ -58,7 +58,7 @@ fn count(row: &sqlx::sqlite::SqliteRow, column: &str) -> Result<u64, RepositoryE
 /// onto what that day already counts.
 pub(crate) async fn write_batch(
     conn: &mut SqliteConnection,
-    version: &str,
+    build: &str,
     trips: &[LoopGuardTripEvent],
     scans: &HashMap<ScanKey, u64>,
 ) -> Result<(), sqlx::Error> {
@@ -70,7 +70,7 @@ pub(crate) async fn write_batch(
         )
         .bind(i64::try_from(trip.recorded_at_secs()).unwrap_or(i64::MAX))
         .bind(trip.model_name())
-        .bind(version)
+        .bind(build)
         .bind(detector_str(trip.detector()))
         .bind(trip.signature_hash())
         .bind(trip.session_hash())
@@ -88,7 +88,7 @@ pub(crate) async fn write_batch(
         )
         .bind(day)
         .bind(model_name)
-        .bind(version)
+        .bind(build)
         .bind(i64::try_from(*scanned).unwrap_or(i64::MAX))
         .execute(&mut *conn)
         .await?;
@@ -105,7 +105,7 @@ pub(crate) async fn write_batch(
 /// to rule out. Today is never cut by the cap, so a runaway day stays whole
 /// until it is over — and if today alone holds more trips than the cap, every
 /// earlier day goes. The cap counts trip rows; scan rows, one per day, model
-/// and version (a client-chosen model name included), are bounded by the
+/// and build (a client-chosen model name included), are bounded by the
 /// retention alone.
 pub(crate) async fn prune(
     conn: &mut SqliteConnection,
@@ -148,7 +148,7 @@ async fn delete_days_before(
 
 impl SqliteLoopGuardTripLog {
     /// Every day from `first_day` on (an [`epoch_day`]) that either table
-    /// holds a row for, one entry per model and gglib version, newest
+    /// holds a row for, one entry per model and gglib build, newest
     /// day first. A day with scans and no trips is included, with `trips` at
     /// zero; so is a trip whose scan was lost, with `scanned` at zero.
     ///
