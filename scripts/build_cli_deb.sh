@@ -13,10 +13,6 @@
 # links, not written by hand, so it cannot drift from the build: on the
 # ubuntu-24.04 image that is libc6 (>= 2.39), libasound2t64 and libgcc-s1,
 # which is also the honest statement of where this binary runs.
-#
-# The Debian version spells a prerelease with `~`, so 0.26.0~rc.1 sorts before
-# 0.26.0. With `-` dpkg would read "rc.1" as the Debian revision and order it
-# after the release.
 set -euo pipefail
 
 if [ "$#" -ne 3 ]; then
@@ -31,7 +27,6 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 [ -x "$BINARY" ] || { echo "::error::$BINARY is not an executable file" >&2; exit 1; }
 
-DEB_VERSION="${VERSION/-/\~}"
 ARCH="$(dpkg --print-architecture)"
 
 WORK="$(mktemp -d)"
@@ -53,7 +48,7 @@ INSTALLED_KB="$(du -sk "$PKG/usr" | cut -f1)"
 mkdir -p "$PKG/DEBIAN"
 cat > "$PKG/DEBIAN/control" <<EOF
 Package: gglib
-Version: $DEB_VERSION
+Version: $VERSION
 Architecture: $ARCH
 Maintainer: mmogr <172192206+mmogr@users.noreply.github.com>
 Installed-Size: $INSTALLED_KB

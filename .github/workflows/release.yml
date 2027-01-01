@@ -1,11 +1,11 @@
-# Builds a release's assets and publishes them to its GitHub release, then,
-# for a stable version, to the apt, dnf and pacman repositories, the AUR,
-# Homebrew and the docs site.
+# Builds a release's assets and publishes them to its GitHub release, then
+# to the apt, dnf and pacman repositories, the AUR, Homebrew and the docs
+# site.
 #
-# CI's `release` job (release-tag.yml) tags a candidate, and promote.yml a
-# stable version; each makes the release and dispatches this workflow with
-# `tag`. A run of its own, not a part of the CI run, so cancelling CI after
-# the tag cannot leave a release half built. A build that failed is re-run with the same tag:
+# CI's `release` job (release-tag.yml) tags a version, makes its release and
+# dispatches this workflow with `tag`. A run of its own, not a part of the
+# CI run, so cancelling CI after the tag cannot leave a release half built.
+# A build that failed is re-run with the same tag:
 #
 #   gh workflow run release.yml --ref main -f tag=v<version>
 #
@@ -67,7 +67,6 @@ jobs:
     timeout-minutes: 10
     outputs:
       version: ${{ steps.version.outputs.version }}
-      is-prerelease: ${{ steps.version.outputs.is-prerelease }}
       sha: ${{ steps.version.outputs.sha }}
       # The prefix of the asset artifacts' names, which `publish` collects.
       artifacts: ${{ steps.version.outputs.artifacts }}
@@ -85,10 +84,10 @@ jobs:
             echo "::error::give a tag to build and publish (-f tag=v<version>), or -f test_run=true"
             exit 1
           fi
-          # Only a version tag is built: nothing else is checked out, named
+          # Only a version's tag is built: nothing else is checked out, named
           # or published from here.
-          if [ -n "$TAG" ] && ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
-            echo "::error::$TAG is not a version tag (vX.Y.Z or vX.Y.Z-rc.N)"
+          if [ -n "$TAG" ] && ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::$TAG is not a version's tag, vX.Y.Z"
             exit 1
           fi
 
@@ -109,15 +108,16 @@ jobs:
             echo "::error::$TAG's Cargo.toml says $VERSION"
             exit 1
           fi
+          # The rpm and the deb take the version as it is. rpmbuild refuses
+          # one with a `-` in it, and dpkg reads what follows a `-` as the
+          # Debian revision. Said here, for a test run of a ref that reads
+          # anything else, and not by rpmbuild an hour in.
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Cargo.toml says $VERSION, which is not a version X.Y.Z; the packages are built for one"
+            exit 1
+          fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-
-          # A prerelease is any version carrying a -alpha, -beta or -rc suffix.
-          if [[ "$VERSION" == *"-alpha"* ]] || [[ "$VERSION" == *"-beta"* ]] || [[ "$VERSION" == *"-rc"* ]]; then
-            echo "is-prerelease=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "is-prerelease=false" >> "$GITHUB_OUTPUT"
-          fi
 
           if [ "$TEST_RUN" = "true" ]; then
             echo "artifacts=dryrun" >> "$GITHUB_OUTPUT"
@@ -157,8 +157,8 @@ jobs:
             echo "phone=$phone"
           } >> "$GITHUB_OUTPUT"
 
-      # release-tag.yml and promote.yml make the release before they
-      # dispatch; publishing adds assets to it and never creates one.
+      # release-tag.yml makes the release before it dispatches; publishing
+      # adds assets to it and never creates one.
       - name: Require the release to exist
         if: inputs.tag != ''
         env:
@@ -166,7 +166,7 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null; then
-            echo "::error::there is no release for $TAG. For a candidate, re-run the failed jobs of the CI run that tagged it, which makes the release and dispatches this again; or by hand: gh release create $TAG --title 'Release $TAG' --generate-notes --verify-tag (--prerelease for a candidate, --notes-start-tag <last stable> for a stable version), for a candidate swap the merged release PR's label autorelease: pending for autorelease: tagged, then dispatch again"
+            echo "::error::there is no release for $TAG. Re-run the failed jobs of the CI run that tagged it, which makes the release and dispatches this again; or by hand: gh release create $TAG --title 'Release $TAG' --generate-notes --notes-start-tag <the version before it> --verify-tag --latest, swap the merged release PR's label autorelease: pending for autorelease: tagged, then dispatch again"
             exit 1
           fi
 
@@ -185,7 +185,6 @@ jobs:
           ONLY: ${{ inputs.only }}
           VERSION: ${{ steps.version.outputs.version }}
           SHA: ${{ steps.version.outputs.sha }}
-          PRERELEASE: ${{ steps.version.outputs.is-prerelease }}
           CLI: ${{ steps.legs.outputs.cli }}
           GUI: ${{ steps.legs.outputs.gui }}
           PHONE: ${{ steps.legs.outputs.phone }}
@@ -202,12 +201,7 @@ jobs:
                 echo "## Release $TAG"
               fi
               echo
-              case "$VERSION" in
-                *-rc*) kind="a release candidate" ;;
-                *-*) kind="a prerelease" ;;
-                *) kind="a stable version" ;;
-              esac
-              echo "| Version | $VERSION, $kind |"
+              echo "| Version | $VERSION |"
               echo "|---|---|"
               echo "| Commit | [\`${SHA:0:7}\`]($repo/commit/$SHA) |"
               # The macOS command line is built and packaged by the macOS
@@ -229,8 +223,6 @@ jobs:
               echo "| Engine pins | llama.cpp ${llama:-unknown}, stable-diffusion.cpp ${sd:-unknown} |"
               if [ "$TEST_RUN" = true ]; then
                 echo "| Goes to | Nowhere: a test run publishes nothing. Its files are this run's \`dryrun-*\` artifacts, kept 7 days. |"
-              elif [ "$PRERELEASE" = true ]; then
-                echo "| Goes to | The [GitHub prerelease]($repo/releases/tag/$TAG), once every build has passed its smoke test, and nowhere else. |"
               else
                 echo "| Goes to | The [GitHub release]($repo/releases/tag/$TAG), once every build has passed its smoke test. Then three jobs wait for an approval each: the apt, dnf and pacman repositories with the docs site (\`apt\`), the AUR (\`aur\`) and the Homebrew tap (\`homebrew\`). |"
               fi
@@ -516,17 +508,8 @@ jobs:
       # %LOCALAPPDATA%\gglib-gui and not %LOCALAPPDATA%\gglib, gglib's data
       # folder.
       #
-      # A release candidate's version, 0.26.2-rc.6, suits neither Linux
-      # package as it stands. RPM refuses a `-` in a version, and dpkg reads
-      # everything after it as the Debian revision, which sorts the candidate
-      # after 0.26.2. Tauri gives neither package a version of its own, and
-      # its `version` must be semver, so `0.26.2~rc.6` cannot be passed in. So
-      # the rpm is bundled from the built app with the version split the
-      # Fedora way, Version 0.26.2 and Release 0.rc.6, which sorts before the
-      # release's 0.26.2-1; `tauri bundle` leaves the binary, and the version
-      # it shows, alone. The deb is repacked with the `~` spelling the CLI's
-      # deb uses (build_cli_deb.sh). A stable version keeps its own version in
-      # both, and its rpm the default Release 1.
+      # The rpm is bundled from the app the AppImage step built, and the deb
+      # depends on the CLI's deb of this same version.
       - name: Build Tauri app
         run: |
           set -euo pipefail
@@ -536,27 +519,10 @@ jobs:
             npm run tauri:build -- --target ${{ matrix.target }} --bundles nsis --config "$sidecar"
           elif [ "${{ runner.os }}" = "Linux" ]; then
             version="${{ needs.meta.outputs.version }}"
-            rpm_args=(--config "$sidecar")
-            if [[ "$version" == *-* ]]; then
-              base="${version%%-*}"
-              pre="${version#*-}"
-              if [[ ! "$pre" =~ ^[A-Za-z0-9.]+$ ]]; then
-                echo "::error::cannot spell prerelease '$pre' as an rpm release"
-                exit 1
-              fi
-              rpm_args+=(--config "{\"version\":\"$base\",\"bundle\":{\"linux\":{\"rpm\":{\"release\":\"0.$pre\"}}}}")
-            fi
             npm run tauri:build -- --target ${{ matrix.target }} --bundles appimage --config "$sidecar"
-            npm run tauri:bundle -- --target ${{ matrix.target }} --bundles rpm "${rpm_args[@]}"
-            depends="{\"bundle\":{\"linux\":{\"deb\":{\"depends\":[\"gglib (= ${version/-/\~})\"]}}}}"
+            npm run tauri:bundle -- --target ${{ matrix.target }} --bundles rpm --config "$sidecar"
+            depends="{\"bundle\":{\"linux\":{\"deb\":{\"depends\":[\"gglib (= $version)\"]}}}}"
             npm run tauri:build -- --target ${{ matrix.target }} --bundles deb --config "$depends"
-            if [[ "$version" == *-* ]]; then
-              deb=$(find "target/${{ matrix.target }}/release/bundle/deb" -maxdepth 1 -name '*.deb' | head -n1)
-              unpacked="$RUNNER_TEMP/gui-deb"
-              dpkg-deb -R "$deb" "$unpacked"
-              sed -i "s/^Version: .*/Version: ${version/-/\~}/" "$unpacked/DEBIAN/control"
-              dpkg-deb --root-owner-group --build "$unpacked" "$deb" >/dev/null
-            fi
           else
             npm run tauri:build -- --target ${{ matrix.target }} --config "$sidecar"
           fi
@@ -586,7 +552,7 @@ jobs:
             version="${{ needs.meta.outputs.version }}"
             deb_version=$(dpkg-deb --field "$deb" Version)
             echo "deb Version: $deb_version"
-            test "$deb_version" = "${version/-/\~}"
+            test "$deb_version" = "$version"
             if dpkg-deb --contents "$deb" | grep -q '/usr/bin/gglib$'; then
               echo "::error::the deb carries /usr/bin/gglib, which the CLI's deb owns"
               exit 1
@@ -594,11 +560,9 @@ jobs:
             rpm=$(find "$bundle/rpm" -maxdepth 1 -name '*.rpm' | head -n1)
             test "$(rpm -qp --qf '%{NAME}' "$rpm")" = gglib-gui
             rpm -qlp "$rpm" | grep -qx '/usr/bin/gglib'
-            want_rpm="$version-1"
-            if [[ "$version" == *-* ]]; then want_rpm="${version%%-*}-0.${version#*-}"; fi
             rpm_version=$(rpm -qp --qf '%{VERSION}-%{RELEASE}' "$rpm")
             echo "rpm Version-Release: $rpm_version"
-            test "$rpm_version" = "$want_rpm"
+            test "$rpm_version" = "$version-1"
             appimage=$(find "$bundle/appimage" -maxdepth 1 -name '*.AppImage' | head -n1)
             chmod +x "$appimage"
             ( cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/$appimage" --appimage-extract >/dev/null )
@@ -944,10 +908,8 @@ jobs:
   #
   # One leg per desktop target `meta` lists, so a test run with `only` smokes
   # that target alone. `build` has no leg on a test run of macOS alone, and is
-  # skipped then. `publish` waits for every leg, on a candidate and on a
-  # stable version alike: Promote's stable tag is a commit of its own, its
-  # version changed, and this workflow builds it again, so those bytes have
-  # not been smoked as the candidate's were.
+  # skipped then. `publish` waits for every leg: nothing is published until
+  # each has passed.
   #
   # The harness is the workflow's, not the tag's: the checkout is the ref this
   # workflow runs from (main, for a release), so the script, the action and
@@ -1179,7 +1141,7 @@ jobs:
     name: Build Arch packages
     runs-on: ubuntu-24.04
     needs: [meta, publish]
-    if: needs.meta.outputs.is-prerelease == 'false' && inputs.test_run != true
+    if: inputs.test_run != true
     timeout-minutes: 20
     permissions:
       contents: read
@@ -1246,16 +1208,15 @@ jobs:
   # the AUR (the repository trees have no index page, and the AUR page exists
   # only after the first push), the tap for Homebrew.
   #
-  # Stable releases only. A release candidate gets its GitHub prerelease and
-  # stops; nothing it builds reaches the package repositories or the docs.
-  # That is what lets RCs be cut as often as wanted.
+  # Every release reaches them, each after its approval. A test run reaches
+  # none.
   #
   # A channel's secret belongs in its environment's secrets, so a job reads
   # only its own key. A repository secret of the same name works too, but
   # every job can read it, and an environment secret overrides it.
   #
   # An environment a job names is created on first use with no reviewers, so
-  # all three must exist, with reviewers, before a stable release runs.
+  # all three must exist, with reviewers, before a release runs.
   # The apt, dnf and pacman repositories, served from the Pages site beside
   # install.sh and the one key that signs them all. deploy-docs publishes
   # what this uploads.
@@ -1263,7 +1224,7 @@ jobs:
     name: Build Linux package repositories
     runs-on: ubuntu-24.04
     needs: [meta, arch-packages]
-    if: needs.meta.outputs.is-prerelease == 'false' && inputs.test_run != true
+    if: inputs.test_run != true
     timeout-minutes: 30
     permissions:
       contents: read
@@ -1278,7 +1239,7 @@ jobs:
           persist-credentials: false
 
       # apt-packages.yml installs these two through the action whenever the
-      # action changes, since this job runs only for a stable release.
+      # action changes, since this job runs only for a release.
       - name: Install apt-ftparchive and createrepo_c
         uses: ./.github/actions/apt-packages
         with:
@@ -1339,7 +1300,7 @@ jobs:
     name: Publish to the AUR
     runs-on: ubuntu-24.04
     needs: [meta, arch-packages]
-    if: needs.meta.outputs.is-prerelease == 'false' && inputs.test_run != true
+    if: inputs.test_run != true
     timeout-minutes: 20
     permissions:
       contents: read
@@ -1414,7 +1375,7 @@ jobs:
     name: Publish to the Homebrew tap
     runs-on: ubuntu-24.04
     needs: [meta, publish]
-    if: needs.meta.outputs.is-prerelease == 'false' && inputs.test_run != true
+    if: inputs.test_run != true
     timeout-minutes: 20
     permissions:
       contents: read
@@ -1481,10 +1442,10 @@ jobs:
     # The apt, dnf and pacman repositories and install.sh are served from the
     # same Pages site, and a Pages deploy replaces the whole site. So this job
     # publishes them all and waits for `linux-repos`, which waits for the
-    # `apt` approval: a stable release reaches the docs and the repositories
+    # `apt` approval: a release reaches the docs and the repositories
     # together or not at all.
     needs: [meta, linux-repos]
-    if: needs.meta.outputs.is-prerelease == 'false' && inputs.test_run != true
+    if: inputs.test_run != true
     timeout-minutes: 20
     permissions:
       contents: read
@@ -1492,7 +1453,7 @@ jobs:
       id-token: write
     # Declared so deploy-pages records the deployment, and so the
     # environment's rule that only main deploys applies: github.ref is main
-    # for the dispatches release-tag.yml and promote.yml make.
+    # for the dispatch release-tag.yml makes.
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

@@ -2,7 +2,7 @@
 #
 # Rendered by scripts/render_aur.sh, which fills in pkgver and the checksum
 # from the release's SHA256SUMS. Edit this template in the gglib repository,
-# not the copy on the AUR: each stable release overwrites that copy.
+# not the copy on the AUR: each release overwrites that copy.
 #
 # Repackages the release's .deb, which Tauri builds with the binary, desktop
 # entry and icons already laid out under /usr. The deb does not carry the CLI

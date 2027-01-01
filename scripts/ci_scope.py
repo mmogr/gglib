@@ -318,63 +318,62 @@ def edit(files: dict[str, str], changes: dict[str, str | None]) -> dict[str, str
     return {path: body for path, body in out.items() if changes.get(path, "") is not None}
 
 
-RC2, RC3 = tree("0.29.0-rc.2"), tree("0.29.0-rc.3")
+BASE, NEXT = tree("0.29.1"), tree("0.29.2")
 CODE_CHANGE = "pub fn one() -> u8 {\n    2\n}\n"
-RELEASE_RC3 = edit(RC3, {"CHANGELOG.md": "# Changelog\n\n## 0.29.0-rc.3\n\n* a fix\n"})
+RELEASE = edit(NEXT, {"CHANGELOG.md": "# Changelog\n\n## 0.29.2\n\n* a fix\n"})
 
 # (name, base, head, event, pr_count, what ffi-inputs-changed.sh answers or
 #  None when it must not be asked, the outputs that are true)
 CASES = [
-    ("a release pull request", RC2, RELEASE_RC3, "pull_request", None, None, "version_only"),
-    ("a promotion", RC3, tree("0.29.0"), "pull_request", None, None, "version_only"),
+    ("a release pull request", BASE, RELEASE, "pull_request", None, None, "version_only"),
     # bar stays at 0.29.0, the version released from: an unchanged line is
     # not read.
-    ("a first candidate", tree("0.29.0"), tree("0.30.0-rc.1"), "pull_request", None, None, "version_only"),
-    # foo moves from 0.29.0 to 0.30.0-rc.1 in the same change. Its version
+    ("a release pull request for the next minor", tree("0.29.0"), tree("0.30.0"), "pull_request", None, None, "version_only"),
+    # foo moves from 0.29.0 to 0.30.0 in the same change. Its version
     # line passes the replacement, and its checksum line fails it: a
     # registry crate cannot move without one.
     (
-        "a first candidate that moves a third-party crate across the same versions",
+        "a release pull request that moves a third-party crate across the same versions",
         tree("0.29.0", foo="0.29.0"),
-        tree("0.30.0-rc.1", foo="0.30.0-rc.1", foo_sum="cccc"),
+        tree("0.30.0", foo="0.30.0", foo_sum="cccc"),
         "pull_request", None, True, "rust ffi ios lock cross_os apple",
     ),
     (
         "a release pull request with a third-party bump",
-        RC2, tree("0.29.0-rc.3", foo="1.2.4", foo_sum="dddd"),
+        BASE, tree("0.29.2", foo="1.2.4", foo_sum="dddd"),
         "pull_request", None, True, "rust ffi ios lock cross_os apple",
     ),
     (
         "a release pull request that adds a file",
-        RC2, edit(RC3, {"docs/notes.md": "# Notes\n"}),
+        BASE, edit(NEXT, {"docs/notes.md": "# Notes\n"}),
         "pull_request", None, True, "rust ffi ios lock cross_os apple",
     ),
     (
         "a release pull request that inserts a line beside the version",
-        RC2,
-        edit(RC3, {"package.json": RC3["package.json"].replace('rc.3",\n', 'rc.3",\n  "type": "module",\n')}),
+        BASE,
+        edit(NEXT, {"package.json": NEXT["package.json"].replace('0.29.2",\n', '0.29.2",\n  "type": "module",\n')}),
         "pull_request", None, True, "rust ffi ios lock cross_os apple",
     ),
     # CHANGELOG.md is the one file whose lines are not read, so only the
     # rule against an added file stops this.
     (
         "a release pull request that adds CHANGELOG.md",
-        edit(RC2, {"CHANGELOG.md": None}),
-        RELEASE_RC3,
+        edit(BASE, {"CHANGELOG.md": None}),
+        RELEASE,
         "pull_request", None, True, "rust ffi ios lock cross_os apple",
     ),
     (
         "a release pull request that changes another field of package.json",
-        RC2, edit(RC3, {"package.json": RC3["package.json"].replace("true", "false")}),
+        BASE, edit(NEXT, {"package.json": NEXT["package.json"].replace("true", "false")}),
         "pull_request", None, True, "rust ffi ios lock cross_os apple",
     ),
-    ("the changelog alone, the version unmoved", RC2, edit(RC2, {"CHANGELOG.md": RELEASE_RC3["CHANGELOG.md"]}), "pull_request", None, False, ""),
-    ("the frontend alone", RC2, edit(RC2, {"src/main.tsx": "export const one = 2;\n"}), "pull_request", None, False, ""),
+    ("the changelog alone, the version unmoved", BASE, edit(BASE, {"CHANGELOG.md": RELEASE["CHANGELOG.md"]}), "pull_request", None, False, ""),
+    ("the frontend alone", BASE, edit(BASE, {"src/main.tsx": "export const one = 2;\n"}), "pull_request", None, False, ""),
     (
         "docs, scripts, another workflow and the root README",
-        RC2,
+        BASE,
         edit(
-            RC2,
+            BASE,
             {
                 "docs/guide.md": "# Guide\n\nMore.\n",
                 "scripts/check.py": "print('fine')\n",
@@ -384,34 +383,34 @@ CASES = [
         ),
         "pull_request", None, False, "",
     ),
-    ("clippy.toml", RC2, edit(RC2, {"clippy.toml": "too-many-arguments-threshold = 9\n"}), "pull_request", None, False, "rust ios cross_os"),
+    ("clippy.toml", BASE, edit(BASE, {"clippy.toml": "too-many-arguments-threshold = 9\n"}), "pull_request", None, False, "rust ios cross_os"),
     (
         "a known-failures list alone",
-        RC2, edit(RC2, {"scripts/known-failures/windows.txt": "gglib-core gglib_core paths::a\n"}),
+        BASE, edit(BASE, {"scripts/known-failures/windows.txt": "gglib-core gglib_core paths::a\n"}),
         "pull_request", None, False, "rust ios cross_os",
     ),
-    ("scripts/llama_pin.sh", RC2, edit(RC2, {"scripts/llama_pin.sh": "#!/bin/sh\necho b2\n"}), "pull_request", None, True, "rust ffi ios cross_os apple"),
-    ("ci.yml", RC2, edit(RC2, {".github/workflows/ci.yml": "name: CI\non: push\n"}), "pull_request", None, True, "rust ffi ios cross_os apple"),
-    ("a crate's README", RC2, edit(RC2, {"crates/gglib-core/README.md": "# gglib-core, the core\n"}), "pull_request", None, False, "rust ios cross_os"),
+    ("scripts/llama_pin.sh", BASE, edit(BASE, {"scripts/llama_pin.sh": "#!/bin/sh\necho b2\n"}), "pull_request", None, True, "rust ffi ios cross_os apple"),
+    ("ci.yml", BASE, edit(BASE, {".github/workflows/ci.yml": "name: CI\non: push\n"}), "pull_request", None, True, "rust ffi ios cross_os apple"),
+    ("a crate's README", BASE, edit(BASE, {"crates/gglib-core/README.md": "# gglib-core, the core\n"}), "pull_request", None, False, "rust ios cross_os"),
     (
         "a file moved out of a crate into docs",
-        RC2,
-        edit(RC2, {"crates/gglib-core/src/lib.rs": None, "docs/lib.rs": RC2["crates/gglib-core/src/lib.rs"]}),
+        BASE,
+        edit(BASE, {"crates/gglib-core/src/lib.rs": None, "docs/lib.rs": BASE["crates/gglib-core/src/lib.rs"]}),
         "pull_request", None, False, "rust ios cross_os",
     ),
     (
         "a file moved from docs into a crate",
-        RC2,
-        edit(RC2, {"docs/guide.md": None, "crates/gglib-core/guide.md": RC2["docs/guide.md"]}),
+        BASE,
+        edit(BASE, {"docs/guide.md": None, "crates/gglib-core/guide.md": BASE["docs/guide.md"]}),
         "pull_request", None, False, "rust ios cross_os",
     ),
-    ("rust-toolchain.toml", RC2, edit(RC2, {"rust-toolchain.toml": '[toolchain]\nchannel = "1.98.0"\n'}), "pull_request", None, True, "rust ffi ios lock cross_os apple"),
-    ("a push of code a pull request tested", RC2, edit(RC2, {"crates/gglib-core/src/lib.rs": CODE_CHANGE}), "push", 1, False, "rust ios"),
-    ("a push that moves the lockfile", RC2, tree("0.29.0-rc.2", foo="1.2.4", foo_sum="dddd"), "push", 1, True, "rust ffi ios lock cross_os apple"),
-    ("a push that moves the cargo config", RC2, edit(RC2, {".cargo/config.toml": "[build]\n"}), "push", 1, True, "rust ffi ios lock cross_os apple"),
-    ("a push of code with no pull request", RC2, edit(RC2, {"crates/gglib-core/src/lib.rs": CODE_CHANGE}), "push", 0, False, "rust ios cross_os"),
-    ("a push of the frontend with no pull request", RC2, edit(RC2, {"src/main.tsx": "export const one = 2;\n"}), "push", 0, False, ""),
-    ("a push of a release with no pull request", RC2, RELEASE_RC3, "push", 0, None, "version_only"),
+    ("rust-toolchain.toml", BASE, edit(BASE, {"rust-toolchain.toml": '[toolchain]\nchannel = "1.98.0"\n'}), "pull_request", None, True, "rust ffi ios lock cross_os apple"),
+    ("a push of code a pull request tested", BASE, edit(BASE, {"crates/gglib-core/src/lib.rs": CODE_CHANGE}), "push", 1, False, "rust ios"),
+    ("a push that moves the lockfile", BASE, tree("0.29.1", foo="1.2.4", foo_sum="dddd"), "push", 1, True, "rust ffi ios lock cross_os apple"),
+    ("a push that moves the cargo config", BASE, edit(BASE, {".cargo/config.toml": "[build]\n"}), "push", 1, True, "rust ffi ios lock cross_os apple"),
+    ("a push of code with no pull request", BASE, edit(BASE, {"crates/gglib-core/src/lib.rs": CODE_CHANGE}), "push", 0, False, "rust ios cross_os"),
+    ("a push of the frontend with no pull request", BASE, edit(BASE, {"src/main.tsx": "export const one = 2;\n"}), "push", 0, False, ""),
+    ("a push of a release with no pull request", BASE, RELEASE, "push", 0, None, "version_only"),
 ]
 
 # A release pull request whose package.json also became executable: a change
@@ -487,7 +486,7 @@ def self_test() -> bool:
         if reaches_rust(path) != expected:
             failures.append(f"{path}: reaches_rust is {not expected}, planted {expected}")
     cases = [(n, b, h, e, p, f, x, None) for n, b, h, e, p, f, x in CASES]
-    cases.append((MODE_CASE[0], RC2, RC3, "pull_request", None, True, MODE_CASE[1], "package.json"))
+    cases.append((MODE_CASE[0], BASE, NEXT, "pull_request", None, True, MODE_CASE[1], "package.json"))
     with tempfile.TemporaryDirectory() as root:
         for name, base, head, event, pr_count, ffi_says, expected, chmod in cases:
             repo = make_repo(root, name, base, head, chmod)
@@ -506,7 +505,7 @@ def self_test() -> bool:
             if got != want:
                 wrong = ", ".join(f"{k}={str(got[k]).lower()}" for k in OUTPUTS if got[k] != want[k])
                 failures.append(f"{name}: {wrong}")
-        repo = make_repo(root, "refused", RC2, RC3)
+        repo = make_repo(root, "refused", BASE, NEXT)
         for event, pr_count in (("push", None), ("merge_group", None)):
             try:
                 decide(repo, "HEAD^1", "HEAD", event, pr_count, lambda *_: False)

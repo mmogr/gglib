@@ -1,5 +1,5 @@
 # Rendered by scripts/render_homebrew.sh into mmogr/homebrew-tap on each
-# stable release. Edit this template in the gglib repository, not the tap.
+# release. Edit this template in the gglib repository, not the tap.
 #
 # The gglib command alone, for macOS and Linux. On a Mac the gglib cask
 # installs the desktop app with this same command.

@@ -83,12 +83,10 @@ SWIFT_DIR="${OUT_DIR}/swift"
 STAGE_DIR="${OUT_DIR}/frameworks"
 XCFRAMEWORK="${OUT_DIR}/${FRAMEWORK_NAME}.xcframework"
 
-# The workspace version, whole for the record and as dotted numbers for the
-# bundle: App Store validation takes only up to three period-separated
-# integers in CFBundleShortVersionString and CFBundleVersion, so a release
-# candidate's `-rc.N` is left off there.
+# The workspace version, which is the bundle's too: three period-separated
+# integers, all that App Store validation takes in
+# CFBundleShortVersionString and CFBundleVersion.
 VERSION="$(cargo pkgid --locked -p gglib-ffi | sed 's/.*[@#]//')"
-BUNDLE_VERSION="${VERSION%%-*}"
 
 TARGETS=(
     aarch64-apple-ios
@@ -140,9 +138,9 @@ write_info_plist() {
 	<key>CFBundlePackageType</key>
 	<string>FMWK</string>
 	<key>CFBundleShortVersionString</key>
-	<string>${BUNDLE_VERSION}</string>
+	<string>${VERSION}</string>
 	<key>CFBundleVersion</key>
-	<string>${BUNDLE_VERSION}</string>
+	<string>${VERSION}</string>
 	<key>CFBundleSupportedPlatforms</key>
 	<array>
 		<string>$2</string>

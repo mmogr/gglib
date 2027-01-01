@@ -357,13 +357,10 @@ enforce: ## Run the architecture enforcement checks
 	@# one, so a break in a rule first shows on someone's issue or on a
 	@# release. The tests beside the rules run here instead.
 	@node --test --test-reporter=dot .github/scripts/*.test.cjs
-	@# promote.py runs only when someone presses Promote, so a break in it would
-	@# first show in a stable release. Its fixtures run here instead.
-	@./scripts/promote.py --self-test
-	@# release_lines.py decides, in the release workflows alone, what main and
-	@# a maintenance line may each release; its fixtures run here for the same
-	@# reason as promote.py's.
-	@./scripts/release_lines.py --self-test
+	@# release_version.py decides, in the release workflows alone, whether a
+	@# version may be released, so a break in it would first show in a
+	@# release. Its fixtures run here instead.
+	@./scripts/release_version.py --self-test
 	@./scripts/doc_workspace.py --self-test
 	@# split_test_output.py divides a test run by crate from the line cargo
 	@# prints for each test binary, and that line is spelled differently on

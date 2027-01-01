@@ -3,7 +3,7 @@ description: >-
   Moves the workspace's own versions in Cargo.lock and package-lock.json to
   the version the manifests already carry, then checks that both lockfiles
   satisfy their manifests and that every file naming the version names this
-  one. release-please.yml and promote.yml run it once they have moved the
+  one. release-please.yml runs it once release-please has moved the
   version; the caller checks out first and commits what changed.
   scripts/check_workflow_yaml.sh holds it to `cargo update --workspace`.
 

@@ -23,7 +23,7 @@
 # On any system but Linux it says what installs gglib there instead (brew on
 # a Mac, the installer on Windows) and stops before anything is run.
 #
-# The repositories carry stable releases for x86_64. GGLIB_REPO_URL points the
+# The repositories carry releases for x86_64. GGLIB_REPO_URL points the
 # script at another copy of them; release.yml uses that to test a build.
 set -eu
 

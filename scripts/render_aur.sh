@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Render the AUR packages for one stable release.
+# Render the AUR packages for one release.
 #
 #   scripts/render_aur.sh <version> <SHA256SUMS> <out-dir>
 #
@@ -21,10 +21,6 @@ VERSION="$1"
 SUMS="$2"
 OUT_DIR="$3"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-
-case "$VERSION" in
-  *-*) echo "::error::$VERSION is a prerelease; the AUR carries stable releases only" >&2; exit 1 ;;
-esac
 
 sum_of() {
   local hash

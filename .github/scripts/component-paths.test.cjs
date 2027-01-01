@@ -18,7 +18,7 @@ test('the top-level folders have a component', () => {
   assert.equal(componentOfPath('src/components/Button.tsx'), 'component: frontend');
   assert.equal(componentOfPath('web_ui/index.html'), 'component: frontend');
   assert.equal(componentOfPath('.github/workflows/ci.yml'), 'component: ci');
-  assert.equal(componentOfPath('scripts/promote.py'), 'component: ci');
+  assert.equal(componentOfPath('scripts/release_version.py'), 'component: ci');
 });
 
 test('a prefix is matched at the start of the path only', () => {
