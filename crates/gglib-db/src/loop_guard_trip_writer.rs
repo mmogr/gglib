@@ -288,7 +288,9 @@ async fn write(
 ) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
     // The writer's own build, version and commit: a build of `main` and the
-    // release of the same version are then two rows, not one.
+    // release of the same version are then two rows, not one. The schema
+    // generation is not raised for the longer text: every gglib reads this
+    // column as text to show and to group by, so none misreads another's.
     write_batch(&mut tx, gglib_build_info::LONG_VERSION, trips, scans).await?;
     prune(&mut tx, now_secs(), limits.retention_days, limits.row_cap).await?;
     tx.commit().await

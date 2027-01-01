@@ -128,7 +128,7 @@ const fn default_trip_days() -> u32 {
 }
 
 /// `GET /api/proxy/loop-guard-trips` — the loop guard's log, one row per UTC
-/// day, model, gglib version and mode, newest day first (#1052).
+/// day, model, gglib build and mode, newest day first (#1052).
 ///
 /// A day the guard scanned and never tripped is a row with no trips: that
 /// row is the reading ADR 0011's criterion asks for.

@@ -7,7 +7,7 @@
 //! process exists to be read. The daemon's `GET /api/proxy/loop-guard-trips`
 //! reads the same tables for the GUI's settings panel.
 //!
-//! One row per UTC day, model and gglib version: the requests the guard
+//! One row per UTC day, model and gglib build: the requests the guard
 //! scanned, and the ones it acted on — noted, or ended — by detector, with how many sessions they came from. The ones
 //! acted on are ordinarily among the requests scanned, but one whose scan was
 //! lost is not, so a row can show more trips than scans. A day scanned without
@@ -70,17 +70,20 @@ fn render(
         return Ok(());
     }
     // MODEL and VERSION are as wide as their widest value, so a build named
-    // with its commit or a long model name never pushes its row out of line. In a narrow
-    // terminal the day, the model, the trips and the scans stay longest.
+    // with its commit or a long model name never pushes its row out of line.
+    // In a narrow terminal the day, the model, the trips and the scans stay
+    // longest. The build outlasts the other detail columns: it is what tells
+    // apart two rows of one day and model, and named with its commit it is
+    // too wide to be the first to go.
     let mut table = Table::new(vec![
         Column::new("DAY (UTC)").pad(10),
         Column::new("MODEL").shorten(Shorten::End { min: 12 }),
-        Column::new("VERSION").droppable(1),
+        Column::new("VERSION").droppable(4),
         Column::new("SCANNED").right().pad(7).droppable(5),
         Column::new("TRIPS").right().pad(5).droppable(6),
-        Column::new("LOOPS").right().pad(5).droppable(4),
-        Column::new("STAGN.").right().pad(6).droppable(3),
-        Column::new("SESSIONS").right().pad(8).droppable(2),
+        Column::new("LOOPS").right().pad(5).droppable(3),
+        Column::new("STAGN.").right().pad(6).droppable(2),
+        Column::new("SESSIONS").right().pad(8).droppable(1),
     ])
     .gap(2);
     for d in days {
