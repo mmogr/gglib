@@ -31,6 +31,11 @@ fn a_version_line_gives_the_version_and_the_commit_after_it() {
         build_in(&format!("gglib 0.44.0 ({full})")),
         Some(build("0.44.0", Some(full)))
     );
+    // A commit a packager typed in capitals is the same commit.
+    assert_eq!(
+        build_in("gglib 0.44.0 (B0FEBAA93F43)"),
+        Some(build("0.44.0", Some("b0febaa93f43")))
+    );
 }
 
 #[test]

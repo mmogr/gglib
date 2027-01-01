@@ -97,12 +97,14 @@ pub(super) fn build_in(line: &str) -> Option<Build> {
     Some(Build { version, commit })
 }
 
-/// The commit in `(a1b2c3d4e5f6)`: hex digits in parentheses, as many as git
-/// abbreviates to or as few as it prints in full.
+/// The commit in `(a1b2c3d4e5f6)`: hex digits in parentheses, from the seven
+/// the first releases printed to the forty of a commit in full. It is given
+/// in lower case, as git prints it, so one commit compares equal however a
+/// packager typed it.
 fn commit_word(word: &str) -> Option<String> {
     let hex = word.strip_prefix('(')?.strip_suffix(')')?;
     let is_commit = (7..=40).contains(&hex.len()) && hex.chars().all(|c| c.is_ascii_hexdigit());
-    is_commit.then(|| hex.to_owned())
+    is_commit.then(|| hex.to_ascii_lowercase())
 }
 
 /// The version in a line such as `gglib 0.35.0 (a1b2c3d4e5f6)`: its first

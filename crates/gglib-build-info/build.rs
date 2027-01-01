@@ -177,8 +177,10 @@ fn normalize_sha(value: &str) -> Option<String> {
     }
     // `get` rather than `[..n]`: the length check above is on bytes and the
     // hex check makes a split mid-character impossible, but indexing a `str`
-    // panics where this simply declines.
-    trimmed.get(..SHA_LEN).map(str::to_owned)
+    // panics where this simply declines. Lower case, as git prints a commit:
+    // the override is typed by hand, and a commit spelled two ways would read
+    // as two builds wherever one build is compared with another.
+    trimmed.get(..SHA_LEN).map(str::to_ascii_lowercase)
 }
 
 fn find_repo_root(start: &Path) -> Option<PathBuf> {
