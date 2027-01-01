@@ -11,14 +11,15 @@
 //! machine's. A turn that said a Thinking choice has the conversation
 //! remember it then too. The reply is saved when the run ends, all rows or
 //! none, with how long each turn thought: from its first reasoning event to
-//! its last, as they were logged.
+//! its last, as they were logged. A chat with no title is named after it, when
+//! the run completed.
 //!
 //! The message, the reply and the Thinking choice are written by
 //! `gglib_app_services::transcript`, which the CLI's chat saves through too.
 //! What is here is this door's own: its refusals, by code, and the model it
 //! names on the conversation.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use axum::http::StatusCode;
 use gglib_core::domain::agent::AgentMessage;
@@ -27,8 +28,9 @@ use gglib_core::domain::{Machine, ModelRef};
 use gglib_core::ports::ChatHistoryError;
 use gglib_core::services::AppCore;
 
-use gglib_app_services::RunEnded;
 use gglib_app_services::transcript::{self, FrameTimes};
+use gglib_app_services::{Namer, RunEnded, name_chat};
+use tokio_util::sync::CancellationToken;
 
 use crate::error::HttpError;
 
@@ -210,12 +212,34 @@ pub(super) async fn record_model(
     }
 }
 
+/// Who names a run's chat, and the signal that calls the naming off: the
+/// run's own stop ([`RunLog::stop`](gglib_app_services::RunLog::stop)), which
+/// a cancel and the daemon's shutdown both raise.
+pub(super) struct Naming {
+    pub namer: Namer,
+    pub stop: CancellationToken,
+}
+
 /// Save the reply to `conversation_id` once the run ends, whatever the end,
 /// as [`transcript::save_reply`] writes it from the run's logged frames:
-/// every row or none. A reply that could not be saved fails the run.
-pub(super) fn save_reply(core: Arc<AppCore>, conversation_id: i64, times: FrameTimes) -> RunEnded {
+/// every row or none. A reply that could not be saved fails the run. The
+/// chat of a run that completed is then named ([`name_chat`]), as `begun`
+/// says; a chat that could not be named, or whose naming a stop called off,
+/// changes nothing of the run.
+///
+/// `begun` is set once the turn's writes have begun: while it is empty there
+/// is no reply to save.
+pub(super) fn save_reply(
+    core: Arc<AppCore>,
+    conversation_id: i64,
+    times: FrameTimes,
+    begun: Arc<OnceLock<Naming>>,
+) -> RunEnded {
     Box::new(move |info, frames| {
         Box::pin(async move {
+            let Some(naming) = begun.get() else {
+                return Ok(());
+            };
             let finished = info.status == RunStatus::Completed;
             let history = core.chat_history();
             // One time per frame by construction: the loop records it right
@@ -233,6 +257,17 @@ pub(super) fn save_reply(core: Arc<AppCore>, conversation_id: i64, times: FrameT
             };
             tracing::debug!(run = %info.id, conversation = conversation_id, rows = total,
                 "an agent run's reply was saved");
+            if finished {
+                // A stop now ends the naming and nothing else: the run has
+                // ended, and its reply is saved.
+                tokio::select! {
+                    () = name_chat(history, &naming.namer, conversation_id) => {}
+                    () = naming.stop.cancelled() => {
+                        tracing::debug!(run = %info.id, conversation = conversation_id,
+                            "a chat's naming was called off");
+                    }
+                }
+            }
             Ok(())
         })
     })

@@ -103,9 +103,9 @@ export default function LibraryPlace() {
   );
 
   // A server started from the inspector for a chat opens that chat; the
-  // port is handed on, since the registry may not have heard of it yet.
+  // name is handed on, since the registry may not have heard of it yet.
   const handleServerStarted = (server: ServerViewModel) => {
-    void openChatOn(navigate, { id: server.modelId, port: server.port, name: server.modelName });
+    void openChatOn(navigate, { id: server.modelId, name: server.modelName });
   };
 
   return (

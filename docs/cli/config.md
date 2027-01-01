@@ -36,7 +36,6 @@ Current application settings:
   remote-pairing           None
   remote-serve             None
   start-at-login           None
-  title-generation-prompt  None
   tool-call-repair         None
   tool-timeout-ms          None
   trust-client-sampling    None

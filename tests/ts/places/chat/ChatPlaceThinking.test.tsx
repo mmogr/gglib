@@ -134,7 +134,7 @@ const farRef: ModelRef = { machine: { kind: 'paired', fingerprint: FAR_FINGERPRI
 const RAN_THERE: ConversationSettings = { model_name: 'qwen3-8b', model: { machine: { kind: 'local' }, id: 5 } };
 
 function renderLocal() {
-  return render(<ChatPlace modelName="Qwen3.8-27B" modelId={7} serverPort={4321} conversationId={fixture.conversations[0]?.id ?? null} />, { wrapper });
+  return render(<ChatPlace modelName="Qwen3.8-27B" modelId={7} conversationId={fixture.conversations[0]?.id ?? null} />, { wrapper });
 }
 
 /** The far machine's own chat 1, as `/chat/far/1` opens it. */

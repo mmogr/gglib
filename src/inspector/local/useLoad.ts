@@ -4,8 +4,8 @@
  * Load is one click and sends nothing the person did not choose: the model's
  * id, and no context, port or sampling (IN-7); the daemon resolves the rest
  * as `gglib model explain` says it would. A load opens no chat. Chat on a
- * model that is not loaded loads it first, then hands the new server's port
- * to the chat (`onServerStarted`). Unload always asks the daemon (TX-12,
+ * model that is not loaded loads it first, then opens
+ * the chat (`onServerStarted`). Unload always asks the daemon (TX-12,
  * `safeStopServer` behind `onStopServer`).
  *
  * llama.cpp missing (the setup status says so, or a load is refused for

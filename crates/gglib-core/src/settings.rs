@@ -134,9 +134,6 @@ pub struct Settings {
     /// Whether the first-run setup wizard has been completed.
     pub setup_completed: Option<bool>,
 
-    /// Custom prompt template for generating chat titles.
-    pub title_generation_prompt: Option<String>,
-
     // ── The endpoint ────────────────────────────────────────────────
     /// The address the endpoint (the OpenAI-compatible proxy) binds.
     ///
@@ -349,7 +346,6 @@ impl Settings {
             inference_defaults: None,
             inference_profiles: None,
             setup_completed: None,
-            title_generation_prompt: None,
             proxy_host: None,
             proxy_allowed_hosts: None,
             proxy_cache_on_disk: None,
@@ -477,9 +473,6 @@ impl Settings {
         }
         if let Some(ref v) = other.setup_completed {
             self.setup_completed = *v;
-        }
-        if let Some(ref v) = other.title_generation_prompt {
-            self.title_generation_prompt.clone_from(v);
         }
         if let Some(ref v) = other.proxy_host {
             self.proxy_host.clone_from(v);

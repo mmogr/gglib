@@ -12,7 +12,7 @@ import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import type { ChatMessage } from '../../../../src/services/transport';
 import type { HubChat } from '../../../../src/types/generated/HubChat';
-import { agentRun, chatTransport, conversation, framesThenWait, plusItem, wrapper, type ChatFixture } from './chatPlaceHarness';
+import { chatTransport, conversation, framesThenWait, plusItem, wrapper, type ChatFixture } from './chatPlaceHarness';
 import { farEntry, pairedModels } from '../../fixtures/fakeFarDaemon';
 import { IDLE_STATUS, applyRemoteStatus, resetRemoteState } from '../../../../src/services/remoteRegistry';
 import { resetModelLibrary } from '../../../../src/services/modelRegistry';
@@ -96,7 +96,7 @@ function renderDesk() {
 }
 
 function renderPage() {
-  return render(<ChatPlace modelName="qwen3" modelId={7} serverPort={4321} conversationId={fixture.conversations[0]?.id ?? null} />, { wrapper });
+  return render(<ChatPlace modelName="qwen3" modelId={7} conversationId={fixture.conversations[0]?.id ?? null} />, { wrapper });
 }
 
 beforeEach(() => {
@@ -264,7 +264,7 @@ describe('ChatPlace, the far machine’s chats', () => {
     fixture.rows[2] = [
       { id: 21, conversation_id: 2, role: 'user', content: 'Sent from the phone.', created_at: '2026-09-01T09:12:00Z', metadata: { device: 'phone-7c2e' } },
     ];
-    render(<ChatPlace modelName="qwen3" modelId={7} serverPort={4321} conversationId={2} />, { wrapper });
+    render(<ChatPlace modelName="qwen3" modelId={7} conversationId={2} />, { wrapper });
 
     const asked = turnOf(await screen.findByText('Sent from the phone.'));
     expect(within(asked).getByText('phone-7c2e')).toBeInTheDocument();
@@ -284,31 +284,4 @@ describe('ChatPlace, the far machine’s chats', () => {
     // Its text and no image, nothing said of thinking, and no drawing: neither button was touched.
     expect(far.addFarTurn).toHaveBeenCalledWith(1, expect.stringMatching(/^chat-/), 'And how do I fix it?', [], undefined, false, undefined);
   });
-
-  it('a far chat still called New Chat is not titled here when a reply finishes in it', async () => {
-    const user = userEvent.setup();
-    const far = transport.current as Record<string, unknown>;
-    far.listFarChats = vi.fn(async () => [{ ...FAR_CHATS[0], title: 'New Chat' }]);
-    // The run ends as soon as it is read, its reply finished.
-    far.readFarRunEvents = async function* (id: string) {
-      yield { type: 'end' as const, info: agentRun(id, 1, 'completed') };
-    };
-    const generateChatTitle = vi.fn(async () => 'Builds');
-    far.generateChatTitle = generateChatTitle;
-    joined();
-    const desk = renderDesk();
-    await screen.findByText('Why did the build break?');
-    expect(screen.getByRole('heading', { name: 'New Chat' })).toBeInTheDocument();
-
-    await user.type(screen.getByRole('textbox'), 'And how do I fix it?{Enter}');
-    // The run's end reads the far chat again: once at opening, once now.
-    await waitFor(() => expect(far.openFarChat).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument());
-
-    desk.unmount();
-    renderPage();
-    await screen.findByText('Asked here.');
-    expect(generateChatTitle).not.toHaveBeenCalled();
-  });
-
 });

@@ -10,7 +10,6 @@ import {
 import { clearProxyCache, subscribeProxyDashboard } from '../../../../src/services/clients/proxyDashboard';
 import { getServerLogs, listenToServerLogs } from '../../../../src/services/platform/serverLogs';
 import { fetchAttachmentBlob, uploadAttachment } from '../../../../src/services/transport/api/attachments';
-import { generateChatTitle } from '../../../../src/services/transport/api/chat';
 import { apiFetch, get, resetClientCache, setApiSession } from '../../../../src/services/transport/api/client';
 import { readFarRunEvents } from '../../../../src/services/transport/api/farChats';
 import { readRunEvents } from '../../../../src/services/transport/api/runs';
@@ -41,7 +40,6 @@ async function drain(events: AsyncGenerator<unknown>): Promise<void> {
   }
 }
 
-const question = { id: 1, conversation_id: 1, role: 'user' as const, content: 'hi', created_at: '2026-10-06T00:00:00Z' };
 const png = new Blob(['x'], { type: 'image/png' });
 
 /**
@@ -66,7 +64,6 @@ const DAEMON_FETCHES: [name: string, path: string, start: (signal: AbortSignal) 
   ['the server log snapshot', '/api/servers/9001/logs', () => getServerLogs(9001).catch(noop)],
   ['the server log stream', '/api/servers/9001/logs/stream', () => listenToServerLogs(9001, noop)],
   ['the event bus', '/api/events', () => new SSEConnectionManager('/api/events').subscribe(noop)],
-  ['the chat title request', '/api/chat', () => generateChatTitle({ serverPort: 9000, messages: [question] }).catch(noop)],
 ];
 
 /** Each raw fetch that is not to the daemon: its URL, and what starts it. */

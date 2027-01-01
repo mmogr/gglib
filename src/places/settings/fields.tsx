@@ -1,8 +1,8 @@
 /**
  * The settings place's fields, each saving itself on change: a text or a
- * number written when the person leaves the box or presses Enter (a text
- * area only when it is left; Escape puts back the stored value in either),
- * held while its write is on its way, a checkbox or a choice the moment it moves.
+ * number written when the person leaves the box or presses Enter (Escape puts
+ * back the stored value), held while its write is on its way, a checkbox or a
+ * choice the moment it moves.
  *
  * A field reads its stored value from the settings the provider holds and
  * writes `{ [key]: value }` under the binding's own name (ST-7), through
@@ -13,12 +13,10 @@
  * @module places/settings/fields
  */
 
-import { useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Button } from '../../components/ui/Button';
+import { useState, type ReactNode } from 'react';
 import { Checkbox } from '../../components/ui/Checkbox';
 import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
-import { Textarea } from '../../components/ui/Textarea';
 import type { NumericSettingSpec } from '../../constants/settingsDefaults';
 import { useSettings } from '../../hooks/useSettings';
 import type { AppSettings, UpdateSettingsRequest } from '../../types';
@@ -53,9 +51,6 @@ interface TextProps<K extends Key> {
   max?: string;
   mono?: boolean;
   width?: 'xs' | 'sm' | 'full';
-  multiline?: boolean;
-  /** Offer Reset, which clears the setting back to its default. */
-  resettable?: boolean;
 }
 
 const plainText = (stored: unknown) => (stored === null || stored === undefined ? '' : String(stored));
@@ -63,7 +58,7 @@ const trimmedOrNull = (text: string) => text.trim() || null;
 
 /** A box saved when it is left or Enter is pressed. */
 export function TextSetting<K extends Key>(props: TextProps<K>) {
-  const { k, id, label, description, defaultHint, unsetHint, note, placeholder, type = 'text', min, max, mono, width, multiline, resettable } = props;
+  const { k, id, label, description, defaultHint, unsetHint, note, placeholder, type = 'text', min, max, mono, width } = props;
   const toText = props.toText ?? (plainText as (stored: Wire<K>) => string);
   const fromText = props.fromText ?? (trimmedOrNull as (text: string) => Wire<K>);
   const stored = useStored(k);
@@ -76,28 +71,6 @@ export function TextSetting<K extends Key>(props: TextProps<K>) {
     if (draft === null) return;
     if (await save.commit(fromText(draft))) setDraft(null);
   };
-  const reset = async () => {
-    if (await save.commit(null as Wire<K>)) setDraft(null);
-  };
-  const common = {
-    id,
-    value: shown,
-    placeholder,
-    'aria-describedby': settingDescriptionId(id),
-    'aria-invalid': save.error !== null || undefined,
-    // Held while its write is on its way, as the checkboxes and choices are:
-    // an edit made then would be compared with the value before the write.
-    // Read-only, not disabled: disabling a focused box drops the keyboard's
-    // focus to the page, and it does not come back.
-    readOnly: save.saving,
-    'aria-busy': save.saving || undefined,
-    onBlur: () => void commit(),
-    onKeyDown: (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-      if (save.saving) return;
-      if (event.key === 'Enter' && !multiline) void commit();
-      if (event.key === 'Escape') setDraft(null);
-    },
-  };
 
   return (
     <SettingField
@@ -108,29 +81,34 @@ export function TextSetting<K extends Key>(props: TextProps<K>) {
       unsetHint={unsetHint}
       description={description}
       note={note}
-      action={
-        resettable && stored !== null ? (
-          <Button variant="link" size="sm" onClick={() => void reset()}>
-            Reset
-          </Button>
-        ) : undefined
-      }
       save={save}
     >
-      {multiline ? (
-        <Textarea {...common} rows={3} onChange={(event) => setDraft(event.target.value)} />
-      ) : (
-        <Input
-          {...common}
-          type={type}
-          min={min}
-          max={max}
-          className={mono ? 'font-mono' : undefined}
-          autoComplete="off"
-          spellCheck={false}
-          onChange={(event) => setDraft(event.target.value)}
-        />
-      )}
+      <Input
+        id={id}
+        value={shown}
+        placeholder={placeholder}
+        aria-describedby={settingDescriptionId(id)}
+        aria-invalid={save.error !== null || undefined}
+        // Held while its write is on its way, as the checkboxes and choices are:
+        // an edit made then would be compared with the value before the write.
+        // Read-only, not disabled: disabling a focused box drops the keyboard's
+        // focus to the page, and it does not come back.
+        readOnly={save.saving}
+        aria-busy={save.saving || undefined}
+        type={type}
+        min={min}
+        max={max}
+        className={mono ? 'font-mono' : undefined}
+        autoComplete="off"
+        spellCheck={false}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={() => void commit()}
+        onKeyDown={(event) => {
+          if (save.saving) return;
+          if (event.key === 'Enter') void commit();
+          if (event.key === 'Escape') setDraft(null);
+        }}
+      />
     </SettingField>
   );
 }

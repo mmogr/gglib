@@ -32,7 +32,6 @@ import { refreshChats, useChats } from '../../services/chatRegistry';
 import { useServerListHeard, useServerState } from '../../services/serverEvents';
 import { endpointFacts, useProxyState } from '../../services/proxyRegistry';
 import { sendLine } from '../../components/status/sendLine';
-import { DEFAULT_TITLE_GENERATION_PROMPT } from '../../services/transport';
 import type { ConversationSummary } from '../../services/transport';
 import type { HubChatOpen } from '../../types/generated/HubChatOpen';
 import type { ModelAbsence } from '../../types/generated/ModelAbsence';
@@ -45,9 +44,8 @@ const NO_CHATS: ConversationSummary[] = [];
  * Whose model is answering.
  *
  * The local arm is one of this machine's models, by the id the registry
- * knows; the port it is served on, when it is, names it for a title. A turn
- * needs none: the daemon loads the model the chat saved when it is not
- * running. The paired arm is a model of the machine on the other
+ * knows: the daemon loads the model the chat saved when it is not running.
+ * The paired arm is a model of the machine on the other
  * end of the tunnel, by that machine and its id there — the daemon supplies
  * its port and key per turn, so neither exists on this side, and a union
  * rather than optional numbers is what stops the health subscription being
@@ -79,26 +77,23 @@ export type ChatPlaceProps = {
   /** Open a new chat on the paired machine's model, by its id there; local only. */
   onOpenFar?: (id: number) => void;
 } & (
-  | { paired?: undefined; desk?: undefined; serverPort?: number; modelId: number }
+  | { paired?: undefined; desk?: undefined; modelId: number }
   | {
       /** The paired machine's model, and the name that machine is shown by. */
       paired: { far: ModelRef; machineName: string };
       desk?: undefined;
-      serverPort?: undefined;
       modelId?: undefined;
     }
   | {
       /** One of the paired machine's own chats, and the name that machine is shown by. */
       desk: { machineName: string };
       paired?: undefined;
-      serverPort?: undefined;
       modelId?: undefined;
     }
 );
 
 export default function ChatPlace(props: ChatPlaceProps) {
   const {
-    serverPort,
     modelId,
     modelName,
     conversationId,
@@ -154,7 +149,6 @@ export default function ChatPlace(props: ChatPlaceProps) {
   const { confirm } = useConfirmContext();
 
   const { settings } = useSettings();
-  const titleGenerationPrompt = settings?.titleGenerationPrompt || DEFAULT_TITLE_GENERATION_PROMPT;
 
   // Tool support and quantisation for the active model. The model is fixed
   // for the lifetime of the place: a switch from the composer's picker
@@ -255,8 +249,6 @@ export default function ChatPlace(props: ChatPlaceProps) {
           key={activeConversationId ?? 'none'}
           activeConversation={activeConversation}
           activeConversationId={activeConversationId}
-          serverPort={far ? undefined : serverPort}
-          titleGenerationPrompt={titleGenerationPrompt}
           onRenameConversation={actions.rename}
           onClearConversation={actions.startOver}
           onExportConversation={actions.exportChat}

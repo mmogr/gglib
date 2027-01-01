@@ -79,8 +79,8 @@ vi.mock('../../../src/services/clients/proxyDashboard', () => ({
 }));
 vi.mock('../../../src/places/diagnostics/DiagnosticsPlace', () => ({ default: () => <main aria-label="Diagnostics" /> }));
 vi.mock('../../../src/places/chat/ChatPlace', () => ({
-  default: ({ serverPort, conversationId }: { serverPort?: number; conversationId: number | null }) => (
-    <div data-testid="chat-page" data-port={serverPort} data-conversation={conversationId ?? 'none'} />
+  default: ({ modelName, conversationId }: { modelName: string; conversationId: number | null }) => (
+    <div data-testid="chat-page" data-conversation={conversationId ?? 'none'}>{`Chatting with ${modelName}`}</div>
   ),
 }));
 
@@ -333,12 +333,12 @@ describe('the endpoint place', () => {
       expect(screen.queryByRole('region', { name: 'Loaded' })).not.toBeInTheDocument();
     });
 
-    it("off: a row's Chat opens a chat on the model, handed its server's port", async () => {
+    it("off: a row's Chat opens a chat on the model, by its name", async () => {
       const { user, at } = renderEndpoint(DOWN);
       await heardRunning();
       await user.click(within(loadedRow('Qwen3-4B')).getByRole('button', { name: 'Chat' }));
       await waitFor(() => expect(at()).toBe('/chat/new?model=1'));
-      expect(await screen.findByTestId('chat-page')).toHaveAttribute('data-port', '9001');
+      expect(await screen.findByTestId('chat-page')).toHaveTextContent('Chatting with Qwen3-4B');
     });
 
     it('off: a running server becomes a Loaded row with its own port, once the list is heard', () => {
@@ -396,17 +396,17 @@ describe('the endpoint place', () => {
       expect(at()).toBe('/models/1/log');
     });
 
-    it('Chat with it opens a chat on the model, handed the slot\'s port before the server list has heard of it', async () => {
+    it('Chat with it opens a chat on the model, handed its name before the server list has heard of it', async () => {
       const { user, at } = renderEndpoint();
       await frame(admitted([residentSlot(1, 'Qwen3-4B', { port: 9431 })]));
       await user.click(within(loadedRow('Qwen3-4B')).getByRole('button', { name: 'More for Qwen3-4B' }));
       await user.click(screen.getByRole('menuitem', { name: 'Chat with it' }));
       // No chat on it yet: an empty one on it.
       await waitFor(() => expect(at()).toBe('/chat/new?model=1'));
-      expect(await screen.findByTestId('chat-page')).toHaveAttribute('data-port', '9431');
+      expect(await screen.findByTestId('chat-page')).toHaveTextContent('Chatting with Qwen3-4B');
     });
 
-    it("a row's Chat opens the model's latest chat, handed the slot's port", async () => {
+    it("a row's Chat opens the model's latest chat, handed its name", async () => {
       transport.listConversations.mockImplementation(async () => [
         { id: 4, title: 'older', model_id: 1, system_prompt: null, created_at: '2026-11-01 09:00:00', updated_at: '2026-11-01 09:00:00' },
         { id: 5, title: 'newer', model_id: 1, system_prompt: null, created_at: '2026-11-02 09:00:00', updated_at: '2026-11-02 09:00:00' },
@@ -417,7 +417,7 @@ describe('the endpoint place', () => {
       await user.click(within(loadedRow('Qwen3-4B')).getByRole('button', { name: 'Chat' }));
       await waitFor(() => expect(at()).toBe('/chat/5'));
       const chat = await screen.findByTestId('chat-page');
-      expect(chat).toHaveAttribute('data-port', '9431');
+      expect(chat).toHaveTextContent('Chatting with Qwen3-4B');
       expect(chat).toHaveAttribute('data-conversation', '5');
     });
 

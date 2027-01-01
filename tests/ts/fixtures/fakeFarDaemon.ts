@@ -133,7 +133,7 @@ export class FakeFarDaemon {
         const run = live.find((r) => r.info.conversation_id === id);
         return {
           id,
-          title: this.titles[id] ?? 'New Chat',
+          title: this.titles[id] ?? '',
           updated_at: '2026-09-30 09:13:07',
           ...(run && { live_run: run.info.id }),
         };
@@ -147,7 +147,7 @@ export class FakeFarDaemon {
       }
       const conversation = {
         id,
-        title: this.titles[id] ?? 'New Chat',
+        title: this.titles[id] ?? '',
         model_id: null,
         system_prompt: 'You are the hub.',
         created_at: '2026-09-30 09:12:30',

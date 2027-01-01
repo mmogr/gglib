@@ -29,7 +29,6 @@ const UNSET: AppSettings = {
   inferenceDefaults: null,
   inferenceProfiles: null,
   setupCompleted: null,
-  titleGenerationPrompt: null,
   proxyHost: null,
   proxyAllowedHosts: null,
   proxyCacheOnDisk: null,

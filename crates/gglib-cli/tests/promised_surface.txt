@@ -157,7 +157,6 @@ gglib config set
     proxy-port
     setup-completed (hidden)
     start-at-login
-    title-generation-prompt
     tool-call-repair
     tool-timeout-ms
     trust-client-sampling
@@ -187,7 +186,6 @@ gglib config unset
     proxy-port
     setup-completed (hidden)
     start-at-login
-    title-generation-prompt
     tool-call-repair
     tool-timeout-ms
     trust-client-sampling
@@ -498,7 +496,6 @@ remote_pairing (hidden)
 remote_serve (hidden)
 setup_completed (hidden)
 start_at_login
-title_generation_prompt
 tool_call_repair
 tool_timeout_ms
 trust_client_sampling

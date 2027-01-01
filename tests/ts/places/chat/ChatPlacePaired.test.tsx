@@ -58,7 +58,7 @@ vi.mock('../../../../src/services/transport', async () => {
       listConversations: vi.fn(async () => [
         {
           id: 1,
-          title: 'New Chat',
+          title: '',
           model_id: null,
           system_prompt: null,
           settings: null,

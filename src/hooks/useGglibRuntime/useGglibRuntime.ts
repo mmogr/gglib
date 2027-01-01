@@ -214,7 +214,6 @@ export function useGglibRuntime(options: UseGglibRuntimeOptions = {}): UseGglibR
     try {
       if (cid === undefined) {
         cid = await getTransport().createConversation({
-          title: 'New Chat',
           modelId: null,
           systemPrompt: DEFAULT_SYSTEM_PROMPT,
           model: options.model ?? null,

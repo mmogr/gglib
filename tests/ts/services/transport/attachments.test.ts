@@ -3,9 +3,6 @@
  * bytes, posted with the page's credential to this machine's store or the
  * far machine's, and a read is the bytes back with that credential. The
  * transport object has both, under names no other module spreads over.
- *
- * Also the title of a chat whose questions are images alone, which the
- * model is not asked for: it is sent the text alone.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -17,7 +14,6 @@ vi.mock('../../../../src/services/platform', () => ({
 import { createApiTransport } from '../../../../src/services/transport/api';
 import * as attachments from '../../../../src/services/transport/api/attachments';
 import { fetchAttachmentBlob, uploadAttachment } from '../../../../src/services/transport/api/attachments';
-import { generateChatTitle } from '../../../../src/services/transport/api/chat';
 import { setApiSession } from '../../../../src/services/transport/api/client';
 import { TransportError } from '../../../../src/services/transport/errors';
 import { FakeFarDaemon } from '../../fixtures/fakeFarDaemon';
@@ -85,28 +81,5 @@ describe('image stores', () => {
     const transport = createApiTransport();
     expect(transport.uploadAttachment).toBe(attachments.uploadAttachment);
     expect(transport.fetchAttachmentBlob).toBe(attachments.fetchAttachmentBlob);
-  });
-});
-
-describe('generateChatTitle', () => {
-  const row = (role: 'user' | 'assistant', content: string, images = 0) => ({
-    id: 1, conversation_id: 1, role, content, created_at: '2026-10-04T00:00:00Z',
-    ...(images > 0 && { images: Array.from({ length: images }, (_, i) => ({ id: `${i}`, mime: 'image/png', width: 1, height: 1 })) }),
-  });
-
-  it('titles a chat whose questions are images alone without asking the model', async () => {
-    const title = await generateChatTitle({ serverPort: 9000, messages: [row('user', '', 1), row('assistant', 'A cat.')] });
-
-    expect(title).toBe('Image chat');
-    expect(fetchSpy).not.toHaveBeenCalled();
-  });
-
-  it('asks the model when a question has text, images or not', async () => {
-    fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify('Cat breeds')));
-
-    const title = await generateChatTitle({ serverPort: 9000, messages: [row('user', 'what breed?', 1), row('assistant', 'A tabby.')] });
-
-    expect(title).toBe('Cat breeds');
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 });

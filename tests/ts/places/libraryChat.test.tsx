@@ -26,7 +26,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
-import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
 // The library the page loads. Empty for the paired cases; one model for the
@@ -121,15 +120,12 @@ vi.mock('../../../src/services/remoteEvents', () => ({
 }));
 
 // The screen under test is "which page is showing", so the chat page is a
-// placard: it names the model, port and conversation it was given, says
+// placard: it names the model and conversation it was given, says
 // which machine a paired session is on, and offers its model switch, and
 // Unload when it was handed one.
-// The port is held as the real page holds its session, from its first
-// render, so a switch that does not remount the page shows the old one.
 vi.mock('../../../src/places/chat/ChatPlace', () => ({
   default: ({
     modelName,
-    serverPort,
     conversationId,
     draft,
     paired,
@@ -137,7 +133,6 @@ vi.mock('../../../src/places/chat/ChatPlace', () => ({
     onUnloadModel,
   }: {
     modelName: string;
-    serverPort?: number;
     conversationId?: number | null;
     draft?: { text: string; images: File[] };
     paired?: { far: { id: number }; machineName: string };
@@ -147,14 +142,12 @@ vi.mock('../../../src/places/chat/ChatPlace', () => ({
     ) => Promise<void>;
     onUnloadModel?: () => Promise<void>;
   }) => {
-    const [mountedPort] = useState(serverPort);
     // There is no Close: the sidebar (here, Back) leaves the chat.
     const navigate = useNavigate();
     return (
       <div
         data-testid="chat-page"
         data-paired={paired ? `${paired.machineName}:${paired.far.id}` : ''}
-        data-port={mountedPort}
         data-conversation={conversationId ?? ''}
         data-draft={draft?.text ?? ''}
         data-draft-images={draft?.images.map((f) => f.name).join(',') ?? ''}
@@ -513,7 +506,6 @@ describe('the library, into a chat', () => {
     // Nothing is started: the conversation's next turn loads the model.
     expect(serveModel).not.toHaveBeenCalled();
     const chat = screen.getByTestId('chat-page');
-    expect(chat).not.toHaveAttribute('data-port');
     expect(chat).toHaveAttribute('data-conversation', '2');
     expect(chat).toHaveAttribute('data-draft', 'half a thought');
     expect(chat).toHaveAttribute('data-draft-images', 'shot.png');
@@ -521,14 +513,13 @@ describe('the library, into a chat', () => {
     expect(stopServer).not.toHaveBeenCalled();
   });
 
-  it('moves the chat to a server already running, on its port', async () => {
+  it('moves the chat to a server already running', async () => {
     stub.choice = { modelId: 8, modelName: 'llama-3.2-3b' };
     const user = await openChatOnQwen([{ modelId: 8, modelName: 'llama-3.2-3b', port: 9200, status: 'running' }]);
 
     await user.click(screen.getByRole('button', { name: 'Switch model' }));
 
     await waitFor(() => expect(screen.getByTestId('chat-page')).toHaveTextContent('Chatting with llama-3.2-3b'));
-    expect(screen.getByTestId('chat-page')).toHaveAttribute('data-port', '9200');
     expect(updateConversationSettings.mock.calls).toEqual([savedAs(2, 8)]);
     expect(serveModel).not.toHaveBeenCalled();
   });
@@ -567,7 +558,6 @@ describe('the library, into a chat', () => {
     await act(async () => {});
     const chat = screen.getByTestId('chat-page');
     expect(chat).toHaveTextContent('Chatting with qwen3-8b');
-    expect(chat).toHaveAttribute('data-port', '9123');
   });
 
   it('lands the last model picked, whichever save answers first', async () => {
@@ -608,7 +598,6 @@ describe('the library, into a chat', () => {
     await answer();
 
     expect(screen.getByTestId('chat-page')).toHaveTextContent('Chatting with qwen3-8b');
-    expect(screen.getByTestId('chat-page')).toHaveAttribute('data-port', '9123');
   });
 
   it('queues a download in the desktop window with no word from its shell', async () => {

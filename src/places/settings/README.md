@@ -47,12 +47,12 @@ and budget are Models › Sampling defaults'.
 | `GeneralSection.tsx` | Start the endpoint when gglib launches; in the desktop app only, Start gglib at login and Keep running in the menu bar when the window closes |
 | `EndpointSection.tsx` | Port, the API key, Bind address (the endpoint's), Allowed hosts (`hostsText`/`hostsFrom`), the prompt cache on disk and its budget, Model servers start at; What gglib does to requests: Repair broken tool calls, Stop repeated calls, Let clients set sampling |
 | `ModelsSection.tsx` | The models folder, Download queue size, Context for models without their own, Model for gglib q, Image model for drawing (`imageChoices`), Sampling defaults, Profiles |
-| `ToolsSection.tsx` | The tool servers (`tools/`, over the one `useMcpServers`), Let MCP clients draw, Agent limits (Max tool rounds, Max stuck steps, Parallel tool calls, Tool timeout (ms)), Title prompt with Reset, the "Learn more about MCP" footnote |
+| `ToolsSection.tsx` | The tool servers (`tools/`, over the one `useMcpServers`), Let MCP clients draw, Agent limits (Max tool rounds, Max stuck steps, Parallel tool calls, Tool timeout (ms)), the "Learn more about MCP" footnote |
 | `tools/` | The tool server rows and their add and edit sheet: its own README |
 | `EnginesSection.tsx` | A row for llama.cpp and for stable-diffusion.cpp |
 | `AboutSection.tsx` | The build, Documentation (the native Help menu's address), and Stop gglib… asked first, then held as Stopping gglib… until the window's service-not-running screen takes over (`app/ServiceDown`); a refusal in the daemon's words |
 | `useFieldSave.ts` | One field's write: `useUndoableWrite` (nothing for the value stored, Undo for `UNDO_MS`, the refusal kept), `useSettingSave` (`{ [key]: value }` through the provider), `sameValue` |
-| `fields.tsx` | The fields that save themselves: `TextSetting` (a box, or a text area, with Reset where asked), `NumberSetting` (its spec's default, hint and range), `ToggleSetting` (its polarity and what it writes), `ChoiceSetting`; `useStored` reads a setting back under the name it writes |
+| `fields.tsx` | The fields that save themselves: `TextSetting` (a box), `NumberSetting` (its spec's default, hint and range), `ToggleSetting` (its polarity and what it writes), `ChoiceSetting`; `useStored` reads a setting back under the name it writes |
 | `SettingField.tsx` | A field's label, control, hint row (`settingDescriptionId` for `aria-describedby`), restart note and save line |
 | `SaveLine.tsx` | Under a field: the refusal, or "Saved." with Undo |
 | `SecretSetting.tsx` | The API key: Set with nothing stored; Show, Copy, Replace (asked first) and Clear with one held; Undo writing the key before back |
@@ -89,7 +89,7 @@ library)"; "Sampling defaults", "None set", "Change…", "Save", "Cancel" and
 the form's caption; "Profiles", its sentence, "No profiles yet. Add one, or
 install the starter profiles.", "in model picker", "Edit", "More for
 <name>", "Delete…" and "Delete the profile "<name>"?", "Add profile", "Edit
-<name>"; the Title prompt's "Reset". Engines (an engine's state is
+<name>". Engines (an engine's state is
 `ENGINE_WORDS`, the CLI's `Status:` words): "prebuilt" / "built from source", "Pinned to
 <release>", "Install", "Update to <release>…" with "Update <product> to
 <release>?" and its sentence, "More for <product>", "Reinstall",

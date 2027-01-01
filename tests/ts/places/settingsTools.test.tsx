@@ -579,8 +579,7 @@ describe('the rest of Tools', () => {
     const footnote = screen.getByRole('link', { name: 'Learn more about MCP' });
 
     expect(servers.compareDocumentPosition(draw) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(draw.compareDocumentPosition(screen.getByLabelText('Title prompt')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(footnote).toHaveAttribute('href', 'https://modelcontextprotocol.io/introduction');
-    expect(screen.getByLabelText('Title prompt').compareDocumentPosition(footnote) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(draw.compareDocumentPosition(footnote) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

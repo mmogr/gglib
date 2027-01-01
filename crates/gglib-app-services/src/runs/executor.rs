@@ -23,6 +23,7 @@ use gglib_core::domain::runs::RunError;
 use gglib_core::ports::thinking_data;
 use serde::Serialize;
 use serde_json::Value;
+use tokio_util::sync::CancellationToken;
 
 use super::cell::{RunCell, Stopped};
 use super::press::{Pressed, Presser};
@@ -40,6 +41,15 @@ impl RunLog {
             cell,
             thinking: Mutex::new(ThinkingLine::default()),
         }
+    }
+
+    /// The signal that the run is asked to stop: a cancel, or the daemon
+    /// shutting down. The run's work is dropped on it; what is done for a
+    /// run once its work has ended, the saving of its reply apart, ends on
+    /// it too.
+    #[must_use]
+    pub fn stop(&self) -> CancellationToken {
+        self.cell.cancel.clone()
     }
 
     /// The run's id; the scripted executor finds its script by it.

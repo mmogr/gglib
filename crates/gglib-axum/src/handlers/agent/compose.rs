@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use tokio::sync::{OwnedSemaphorePermit, mpsc};
 
-use gglib_app_services::Presser;
 use gglib_app_services::transcript::MadeBy;
+use gglib_app_services::{Namer, Presser};
 use gglib_core::AGENT_EVENT_CHANNEL_CAPACITY;
 use gglib_core::domain::ModelRef;
 use gglib_core::domain::agent::{AgentConfig, AgentEvent, AgentMessage};
@@ -46,6 +46,9 @@ pub(crate) struct Prepared {
     /// Where a press that ends the reply's thinking goes: the door the
     /// loop's turns go through, naming the model they name.
     pub(crate) presser: Presser,
+    /// Who names the run's chat once its reply is saved: asked through the
+    /// same door, naming the same model.
+    pub(crate) namer: Namer,
     /// Where a taken press is written and counted in this process, for a
     /// loop on a paired machine's model; otherwise none.
     pub(crate) wrap_ups: Option<WrapUps>,
@@ -182,8 +185,8 @@ pub(super) async fn prepare_over(
     let draw = req.draw;
     // The folder before Draw: a `[]` that Draw then names the image tool in
     // is still a model that calls no other tool.
-    let named = req.tool_filter.map(|f| f.into_iter().collect());
-    let tool_filter = with_drawing(with_folder(named, folder.is_some()), req.draw);
+    let allowed = req.tool_filter.map(|f| f.into_iter().collect());
+    let tool_filter = with_drawing(with_folder(allowed, folder.is_some()), req.draw);
     // The image tool exists for this loop only when the message was sent
     // with Draw pressed; without it no filter, `null` included, reaches one.
     // The image model the person chose goes on the tool, for the request it
@@ -206,10 +209,9 @@ pub(super) async fn prepare_over(
 
     let local_model = upstream.local_model;
     let far_model = upstream.far_model.clone();
-    let presser = Presser::new(
-        upstream.door.clone(),
-        upstream.model.clone().unwrap_or_default(),
-    );
+    let model = upstream.model.clone().unwrap_or_default();
+    let presser = Presser::new(upstream.door.clone(), model.clone());
+    let namer = Namer::new(upstream.door.clone(), model);
     // A far run's guard decisions go to this process's ledger (#1091),
     // under the name that machine has for the model, and so do the presses
     // that machine takes.
@@ -262,6 +264,7 @@ pub(super) async fn prepare_over(
         local_model,
         far_model,
         presser,
+        namer,
         wrap_ups,
     }
 }

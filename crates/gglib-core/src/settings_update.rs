@@ -38,7 +38,6 @@ pub struct SettingsUpdate {
     pub inference_defaults: Option<Option<InferenceConfig>>,
     pub inference_profiles: Option<Option<Vec<InferenceProfile>>>,
     pub setup_completed: Option<Option<bool>>,
-    pub title_generation_prompt: Option<Option<String>>,
     pub proxy_host: Option<Option<String>>,
     pub proxy_allowed_hosts: Option<Option<Vec<String>>>,
     pub proxy_cache_on_disk: Option<Option<bool>>,

@@ -137,6 +137,7 @@ Provides table formatting utilities and helper functions.
 - `truncate_string(s: &str, max_len: usize)` - Safely truncates with ellipsis
 - `truncate_with(s: &str, max_len: usize, marker: &str)` - The same cut, ending in `marker`
 - `first_chars(s: &str, max: usize)` - The first `max` characters, never part of one
+- `shown_title(title: &str)` - A chat's title, or `New Chat` for one not yet named
 - `short_sha(sha: &str)` - The first 8 characters of a hash
 - `format_number(n: u64)` - Renders a count as `500`, `1.5K` or `1.5M`
 

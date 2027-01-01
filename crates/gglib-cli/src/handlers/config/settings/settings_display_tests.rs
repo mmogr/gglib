@@ -220,8 +220,8 @@ fn settings_display_rows_null_displays_as_none() {
     let rows = settings_display_rows(&settings, None, None);
     let row = rows
         .iter()
-        .find(|(k, _)| k == "title-generation-prompt")
-        .expect("title-generation-prompt should be present");
+        .find(|(k, _)| k == "proxy-host")
+        .expect("proxy-host should be present");
     assert_eq!(row.1, "None");
 }
 

@@ -1,22 +1,15 @@
 import { FC, ReactNode } from 'react';
 import { Input } from '../../ui/Input';
-import { StatusMark } from '../../status/StatusMark';
 import { Menu, type MenuItem } from '../../ui/Menu';
 
 interface ChatPanelHeaderProps {
   title: string;
-  /** Whether the assistant is currently producing a response. */
-  isThreadRunning: boolean;
-  /** Why title generation is unavailable, or null when it is available. */
-  generateTitleBlockedReason: string | null;
   isRenaming: boolean;
   titleDraft: string;
-  isGeneratingTitle: boolean;
   onStartRename: () => void;
   onChangeTitleDraft: (value: string) => void;
   onCommitRename: () => void;
   onCancelRename: () => void;
-  onGenerateTitle: () => void;
   /** Open the system prompt's editor above the first turn. */
   onEditSystemPrompt: () => void;
   onClearConversation: () => Promise<void>;
@@ -32,22 +25,18 @@ const TITLE = 'text-base font-semibold leading-tight';
 
 /**
  * The chat's head: its title (16/600), which is the menu button for what
- * changes the chat: Rename · Generate title · System prompt… · Export ·
- * Start over (same prompt)… — Delete…. A far chat is changed only on its
- * own machine, so its title is plain text.
+ * changes the chat: Rename · System prompt… · Export · Start over (same
+ * prompt)… — Delete…. A far chat is changed only on its own machine, so its
+ * title is plain text.
  */
 export const ChatPanelHeader: FC<ChatPanelHeaderProps> = ({
   title,
-  isThreadRunning,
-  generateTitleBlockedReason,
   isRenaming,
   titleDraft,
-  isGeneratingTitle,
   onStartRename,
   onChangeTitleDraft,
   onCommitRename,
   onCancelRename,
-  onGenerateTitle,
   onEditSystemPrompt,
   onClearConversation,
   onExportConversation,
@@ -55,15 +44,8 @@ export const ChatPanelHeader: FC<ChatPanelHeaderProps> = ({
   children,
   readOnly = false,
 }) => {
-  const generateBlocked = generateTitleBlockedReason ?? (isThreadRunning ? 'Wait for the reply to finish' : null);
   const items: MenuItem[] = [
     { label: 'Rename', onPick: onStartRename },
-    {
-      label: 'Generate title',
-      onPick: onGenerateTitle,
-      disabled: generateBlocked !== null || isGeneratingTitle,
-      title: generateBlocked ?? 'Ask the model for a title',
-    },
     { label: 'System prompt…', onPick: onEditSystemPrompt },
     { label: 'Export', onPick: onExportConversation },
     { label: 'Start over (same prompt)…', onPick: () => void onClearConversation() },
@@ -97,7 +79,6 @@ export const ChatPanelHeader: FC<ChatPanelHeaderProps> = ({
             />
           </h2>
         )}
-        {isGeneratingTitle && <StatusMark kind="changing" label="Generating title…" />}
       </div>
       {children}
     </div>

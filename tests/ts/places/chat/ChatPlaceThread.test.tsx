@@ -78,7 +78,7 @@ type Stub = ReturnType<typeof chatTransport> & { deleteMessage: ReturnType<typeo
 const stub = () => transport.current as Stub;
 
 function renderLocal() {
-  return render(<ChatPlace modelName="Qwen3.8-27B" modelId={7} serverPort={4321} conversationId={1} />, { wrapper });
+  return render(<ChatPlace modelName="Qwen3.8-27B" modelId={7} conversationId={1} />, { wrapper });
 }
 
 /** The turn an element is in. */
@@ -634,7 +634,7 @@ describe('ChatPlace, the action line', () => {
       { id: 21, conversation_id: 2, role: 'user', content: 'What is a tensor?', created_at: '2026-09-01T10:00:00Z' },
       { id: 22, conversation_id: 2, role: 'assistant', content: 'A block of numbers.', created_at: '2026-09-01T10:00:09Z' },
     ];
-    render(<ChatPlaceWithList modelName="Qwen3.8-27B" modelId={7} serverPort={4321} conversationId={1} />, { wrapper });
+    render(<ChatPlaceWithList modelName="Qwen3.8-27B" modelId={7} conversationId={1} />, { wrapper });
     await screen.findByText(ANSWER);
 
     await user.click(screen.getByRole('button', { name: 'More for this message' }));

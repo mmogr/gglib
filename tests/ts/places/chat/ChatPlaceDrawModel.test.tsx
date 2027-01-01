@@ -123,7 +123,7 @@ const close = (user: User) => user.keyboard('{Escape}');
 const askedAbout = () => stub().drawingAvailability.mock.calls.map(([, chat]) => chat?.imageModel ?? null);
 
 async function renderPage() {
-  render(<ChatPlace modelName="Qwen3.8-27B" modelId={7} serverPort={4321} conversationId={fixture.conversations[0]?.id ?? null} />, { wrapper });
+  render(<ChatPlace modelName="Qwen3.8-27B" modelId={7} conversationId={fixture.conversations[0]?.id ?? null} />, { wrapper });
   await waitFor(() => expect(screen.queryByText('Loading messages…')).not.toBeInTheDocument());
   await waitFor(() => expect(drawItem()).not.toHaveAttribute('title', 'Checking whether a message here can draw.'));
   await close(userEvent.setup());
@@ -164,7 +164,7 @@ describe('ChatPlace, Draw a picture ▸', () => {
   it('is not a submenu with no image model, with one, or for a machine whose answer has no list', async () => {
     for (const listed of [[], [FLUX], undefined]) {
       models = listed;
-      const { unmount } = render(<ChatPlace modelName="Qwen3.8-27B" modelId={7} serverPort={4321} conversationId={fixture.conversations[0]?.id ?? null} />, { wrapper });
+      const { unmount } = render(<ChatPlace modelName="Qwen3.8-27B" modelId={7} conversationId={fixture.conversations[0]?.id ?? null} />, { wrapper });
       await waitFor(() => expect(drawItem()).toBeEnabled());
       noMenu();
       expect(drawItem()).toHaveAttribute(

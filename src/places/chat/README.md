@@ -23,7 +23,7 @@ system prompt line.
 The words this place says that are its own, not the daemon's (state words
 come from `components/status/words.ts`):
 
-- the title ▾: Rename · Generate title · System prompt… · Export · Start over (same prompt)… · Delete…; Generate title's reasons: "Start a server to generate titles", "Wait for the reply to finish", "Ask the model for a title"
+- the title ▾: Rename · System prompt… · Export · Start over (same prompt)… · Delete…; a chat not yet named reads "New Chat"
 - the system prompt: "Custom system prompt · Edit", Reset to default, Cancel, Save
 - after an export that could not read every image: "1 image could not be read. It is in the file by its id only." / "<n> images could not be read. They are in the file by their ids only."
 - the confirm sheets: `Delete "<title>"?` / "Its messages are deleted too. This cannot be undone."; "Start over with the same prompt?" / "This conversation is deleted, and an empty one with its title and system prompt takes its place."

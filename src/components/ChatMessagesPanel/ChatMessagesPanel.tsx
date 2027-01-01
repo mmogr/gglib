@@ -23,7 +23,7 @@ import {
 } from './components';
 import type { MessageActionsContextValue, ModelChoice, SendNote } from './components';
 import {
-  useTitleGeneration,
+  useTitleRename,
   useMessageDeletion,
   usePictureKeeping,
 } from './hooks';
@@ -42,13 +42,11 @@ import { NO_PREVIEWS, type RunPreviews } from '../../hooks/useGglibRuntime/runPr
 import { RunPreviewsProvider } from './context/RunPreviewsContext';
 import { ThinkingLineProvider } from './context/ThinkingLineContext';
 import { WrapUpProvider } from './context/WrapUpContext';
+import { shownTitle } from '../../utils/chatTitle';
 
 interface ChatMessagesPanelProps {
   activeConversation: ConversationSummary | null;
   activeConversationId: number | null;
-  /** Absent for a chat with another machine: no local server to title with. */
-  serverPort?: number;
-  titleGenerationPrompt: string;
   onRenameConversation: (title: string) => Promise<void>;
   onClearConversation: () => Promise<void>;
   onExportConversation: () => void;
@@ -62,7 +60,7 @@ interface ChatMessagesPanelProps {
   showToast: (message: string, type?: ToastType, duration?: number) => void;
   timingTracker: ReasoningTimingTracker | null;
   currentStreamingAssistantMessageId: string | null;
-  /** The run the page last read to its end, as it ended: a reply that finishes in a chat not yet titled titles it. */
+  /** The run the page last read to its end, as it ended: one that failed is said under the turns. */
   endedRun: RunInfo | null;
   /**
    * Whether the active model supports tool/function calling.
@@ -139,8 +137,6 @@ const ReadingColumn: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 const ChatMessagesPanel: React.FC<ChatMessagesPanelProps> = ({
   activeConversation,
   activeConversationId,
-  serverPort,
-  titleGenerationPrompt,
   onRenameConversation,
   onClearConversation,
   onExportConversation,
@@ -188,7 +184,7 @@ const ChatMessagesPanel: React.FC<ChatMessagesPanelProps> = ({
   const tick = useSharedTicker(!!currentStreamingAssistantMessageId, 100);
 
   // ─────────────────────────────────────────────────────────────────────────────
-  // Title generation hook — handles rename and AI title generation
+  // The title's rename field
   // ─────────────────────────────────────────────────────────────────────────────
   const {
     titleDraft,
@@ -197,17 +193,7 @@ const ChatMessagesPanel: React.FC<ChatMessagesPanelProps> = ({
     startRenaming,
     cancelRenaming,
     commitRename,
-    isGeneratingTitle,
-    generateTitle,
-  } = useTitleGeneration({
-    endedRun,
-    activeConversation,
-    activeConversationId,
-    serverPort,
-    titleGenerationPrompt,
-    onRenameConversation,
-    showToast,
-  });
+  } = useTitleRename({ activeConversation, onRenameConversation });
 
   // ─────────────────────────────────────────────────────────────────────────────
   // Delete flow — lives here because the cascade reload resets the thread
@@ -251,12 +237,6 @@ const ChatMessagesPanel: React.FC<ChatMessagesPanelProps> = ({
     []
   );
 
-  const generateTitleBlockedReason = !activeConversationId
-    ? 'No active conversation'
-    : !serverPort
-      ? 'Start a server to generate titles'
-      : null;
-
   // The run read here failed: its line under the turns says why (`Unanswered`),
   // so the banner does not say the same failure again.
   const failure = endedRun?.status === 'failed' ? (endedRun.error?.message ?? '') : null;
@@ -269,17 +249,13 @@ const ChatMessagesPanel: React.FC<ChatMessagesPanelProps> = ({
   const head = (
     <>
       <ChatPanelHeader
-        title={activeConversation?.title || 'New Chat'}
-        isThreadRunning={isThreadRunning}
-        generateTitleBlockedReason={generateTitleBlockedReason}
+        title={shownTitle(activeConversation?.title)}
         isRenaming={isRenaming}
         titleDraft={titleDraft}
-        isGeneratingTitle={isGeneratingTitle}
         onStartRename={startRenaming}
         onChangeTitleDraft={setTitleDraft}
         onCommitRename={commitRename}
         onCancelRename={cancelRenaming}
-        onGenerateTitle={() => generateTitle()}
         onEditSystemPrompt={() => setEditingPrompt(true)}
         onClearConversation={onClearConversation}
         onExportConversation={onExportConversation}

@@ -68,7 +68,7 @@ function page(model: { imageInput: boolean; contextLength?: number | null; serve
 
 function renderLocal(props: { draft?: ChatDraft; onSwitchModel?: (c: ModelChoice, ctx: () => { conversationId: number | null; draft: ChatDraft }) => Promise<void> } = {}) {
   return render(
-    <ChatPlace modelName="Qwen3.8-27B" modelId={7} serverPort={4321} conversationId={fixture.conversations[0]?.id ?? null} {...props} />,
+    <ChatPlace modelName="Qwen3.8-27B" modelId={7} conversationId={fixture.conversations[0]?.id ?? null} {...props} />,
     { wrapper },
   );
 }

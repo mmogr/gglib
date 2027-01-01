@@ -3,7 +3,7 @@
  * open on (the conversation keeps its address, and has saved its new model,
  * which the chat list may not have read yet) and the unsent text and images
  * in the composer;
- * on an Open chat, the port the model was just served on, which the server
+ * on an Open chat, the model just served and its name, which the server
  * registry may not have heard yet.
  *
  * A module store rather than history state: the draft carries `File`s. The
@@ -22,8 +22,6 @@ import type { ChatDraft } from '../types/messages';
 export interface ChatHandoff {
   /** This machine's model the chat opens on. */
   modelId: number;
-  /** The port the model answers on, from the start that just finished. */
-  port?: number;
   /** The model's name, for a page the registries have not caught up with. */
   modelName?: string;
   /** The unsent text and images to put back in the composer. */

@@ -1,8 +1,6 @@
 //! Chat API routes and handlers.
 //!
-//! This module provides the endpoints for conversations and their messages,
-//! and mounts the one that asks a model for a chat's title
-//! (`handlers/chat_title.rs`).
+//! This module provides the endpoints for conversations and their messages.
 //!
 //! Chat handlers use the unified `AppState` from `routes.rs` and access
 //! `core` and `gui` services through it.
@@ -17,7 +15,6 @@ use serde::Deserialize;
 use crate::chat_changes;
 use crate::error::HttpError;
 use crate::handlers::agent::{keep_a_model, keep_machine};
-use crate::handlers::chat_title;
 use crate::state::AppState;
 use gglib_core::domain::chat::{Conversation, ConversationSettings, NewConversation};
 use gglib_core::domain::{ConversationSettingsPatch, Machine, ModelRef};
@@ -80,7 +77,6 @@ pub(crate) struct UpdateConversationRequest {
 /// - `/api/conversations/{id}/changes` - Edit, regenerate or branch a chat
 /// - `/api/conversations/{id}/pictures` - Keep a picture beside the one it was made from
 /// - `/api/messages/{id}` - Delete a message and those after it
-/// - `/api/chat` - Ask the model a chat runs on for the chat's title
 ///
 /// # Returns
 ///
@@ -120,8 +116,6 @@ pub(crate) fn chat_routes_no_prefix() -> Router<AppState> {
             post(chat_changes::keep_picture),
         )
         .route("/messages/{id}", delete(delete_message))
-        // A chat's title, asked of the model it runs on
-        .route("/chat", post(chat_title::generate))
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -139,7 +133,8 @@ pub(crate) async fn list_conversations(
 
 /// Create a new conversation. One made for a `model` keeps it as its
 /// settings' model, which then decides its `model_id`: a conversation's
-/// machine is fixed when it is made.
+/// machine is fixed when it is made. One made with no title has an empty one
+/// until its first reply ends, which names it (`handlers/agent`).
 /// POST /api/conversations
 pub(crate) async fn create_conversation(
     State(state): State<AppState>,
@@ -150,7 +145,7 @@ pub(crate) async fn create_conversation(
         ..ConversationSettings::default()
     });
     let conv = NewConversation {
-        title: req.title.unwrap_or_else(|| "New Conversation".to_string()),
+        title: req.title.unwrap_or_default(),
         model_id: req.model_id,
         system_prompt: req.system_prompt,
         settings,

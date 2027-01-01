@@ -104,8 +104,16 @@ pub(super) async fn follow(
             // Its reply is saved when it ends, and a turn on the chat before
             // then would be refused.
             let ended = daemon.run_events(id, 0, |_| ControlFlow::Continue(()));
-            if tokio::time::timeout(CANCEL_WAIT, ended).await.is_err() {
-                tracing::warn!("the cancelled run {id} did not end within {CANCEL_WAIT:?}");
+            match tokio::time::timeout(CANCEL_WAIT, ended).await {
+                // The reply had ended before the press, while its chat was
+                // being named: it is whole, and saved as such.
+                Ok(Ok(Some(end))) if end.status == RunStatus::Completed => {
+                    return Followed { answered: true, line: None };
+                }
+                Ok(_) => {}
+                Err(_) => {
+                    tracing::warn!("the cancelled run {id} did not end within {CANCEL_WAIT:?}");
+                }
             }
             let line = Some("[agent response cancelled — Ctrl+C]".to_owned());
             return Followed { answered: false, line };

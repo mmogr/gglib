@@ -170,6 +170,11 @@ pub(super) fn paced(
         dropped: Arc::clone(&dropped),
         pace,
     });
+    let door = gglib_runtime::Door {
+        root_url: "http://127.0.0.1:9".to_owned(),
+        key: None,
+        name: None,
+    };
     let prepared = Prepared {
         agent_loop,
         messages: vec![user()],
@@ -186,15 +191,10 @@ pub(super) fn paced(
         },
         local_model: None,
         far_model: None,
-        // A scripted loop has no reply a press could reach.
-        presser: gglib_app_services::Presser::new(
-            gglib_runtime::Door {
-                root_url: "http://127.0.0.1:9".to_owned(),
-                key: None,
-                name: None,
-            },
-            "qwen".to_owned(),
-        ),
+        // A scripted loop has no reply a press could reach, and no endpoint
+        // that could name its chat.
+        presser: gglib_app_services::Presser::new(door.clone(), "qwen".to_owned()),
+        namer: gglib_app_services::Namer::new(door, "qwen".to_owned()),
         wrap_ups: None,
     };
     (prepared, dropped)

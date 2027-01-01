@@ -3,10 +3,11 @@
  * this machine's, and those of the machine it is joined to (read through
  * this machine's daemon, never copied).
  *
- * One store, so a chat renamed, deleted, started or titled in the place is
- * in the sidebar's list at once. A list is read again when something asks
+ * One store, so a chat renamed, deleted or started in the place is in
+ * the sidebar's list at once. A list is read again when something asks
  * (`refreshChats`): the sidebar when it mounts and when a reply ends, the
- * place after anything it changes. A read that lands after a newer one was
+ * place after anything it changes and when a run it reads ends, which may
+ * have named the chat. A read that lands after a newer one was
  * asked is dropped; one that fails keeps the list it had, and says so
  * (`failed`), so a first read that fails is not taken for no chats.
  *

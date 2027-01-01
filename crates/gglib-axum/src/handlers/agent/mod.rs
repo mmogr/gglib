@@ -45,6 +45,9 @@ mod run_made_tests;
 #[path = "run_model_tests.rs"]
 mod run_model_tests;
 #[cfg(test)]
+#[path = "run_naming_tests.rs"]
+mod run_naming_tests;
+#[cfg(test)]
 #[path = "run_preview_tests.rs"]
 mod run_preview_tests;
 #[cfg(test)]

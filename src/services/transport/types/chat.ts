@@ -69,29 +69,10 @@ export type SavedThread = Omit<ChatThread, 'messages'> & { messages: ChatMessage
  * Parameters for creating a new conversation.
  */
 export interface CreateConversationParams {
-  title: string;
+  /** Its title; a chat made with none is named when its first reply ends. */
+  title?: string;
   modelId?: ModelId | null;
   systemPrompt?: string | null;
   /** The model it is for, by its machine: kept as its settings' model, so its machine is fixed. */
   model?: ModelRef | null;
 }
-
-/**
- * Parameters for generating a chat title via LLM.
- */
-export interface GenerateTitleParams {
-  serverPort: number;
-  messages: ChatMessage[];
-  prompt?: string;
-}
-
-/**
- * Default prompt for AI-generated chat titles.
- */
-export const DEFAULT_TITLE_GENERATION_PROMPT =
-  'Based on this conversation, generate a short descriptive title (max 6 words). ' +
-  'Respond with ONLY the title text, no quotes, no explanation, no punctuation at the end.';
-
-// ============================================================================
-// Transport Interface
-// ============================================================================

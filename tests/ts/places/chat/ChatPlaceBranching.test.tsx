@@ -94,7 +94,7 @@ beforeEach(() => {
 });
 
 async function renderPage() {
-  render(<ChatPlace modelName="qwen3" modelId={7} serverPort={4321} conversationId={fixture.conversations[0]?.id ?? null} />, { wrapper });
+  render(<ChatPlace modelName="qwen3" modelId={7} conversationId={fixture.conversations[0]?.id ?? null} />, { wrapper });
   await screen.findByText('Day 1: temples');
 }
 
@@ -152,7 +152,7 @@ describe('ChatPlace edits and Retry', () => {
     points = { 1: [{ message_id: 2, index: 0, options }], 2: [{ message_id: 4, index: 1, options }] };
     const user = userEvent.setup();
     const onOpened = vi.fn();
-    render(<ChatPlace modelName="qwen3" modelId={7} serverPort={4321} conversationId={1} onOpened={onOpened} />, { wrapper });
+    render(<ChatPlace modelName="qwen3" modelId={7} conversationId={1} onOpened={onOpened} />, { wrapper });
     await screen.findByText('Day 1: temples');
 
     expect(screen.getByRole('button', { name: 'Branch 1 of 2' })).toBeInTheDocument();
@@ -202,7 +202,7 @@ describe('ChatPlace edits and Retry', () => {
     ];
     points = { 1: [{ message_id: null, index: 0, options }] };
     const onOpened = vi.fn();
-    render(<ChatPlace modelName="qwen3" modelId={7} serverPort={4321} conversationId={1} onOpened={onOpened} />, { wrapper });
+    render(<ChatPlace modelName="qwen3" modelId={7} conversationId={1} onOpened={onOpened} />, { wrapper });
     await screen.findByText('Day 1: temples');
 
     const line = screen.getByText('Other branches go on from here.').parentElement as HTMLElement;
