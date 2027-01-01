@@ -250,7 +250,7 @@ FIXTURE_REPO = {
         [workspace]
         members = ["crates/a", "crates/b", "crates/c", "app"]
         [workspace.package]
-        version = "1.2.3-rc.4"
+        version = "1.2.3"
         """,
     "crates/layers.toml": """\
         order = ["adapter", "core"]
@@ -332,7 +332,7 @@ AFTER_CI = {
     "gglib-a-complexity.json": compact("complexity", "9", "brightgreen"),
     "gglib-b-complexity.json": compact("complexity", "30", "yellowgreen"),
     "gglib-c-complexity.json": compact("complexity", "140", "orange"),
-    "version.json": compact("version", "v1.2.3-rc.4", "blue"),
+    "version.json": compact("version", "v1.2.3", "blue"),
 }
 
 AFTER_COVERAGE = dict(AFTER_CI)

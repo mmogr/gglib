@@ -366,19 +366,22 @@ fn make_setup_runs_its_steps_in_order() {
     );
 }
 
-/// `make setup-stable` builds the stable branch and comes back. Its steps, in
-/// order: it refuses over uncommitted changes, fetches the branch, makes it,
-/// notes where the checkout is, traps the way back on the shell's exit and on
-/// the signals that end it, and only then switches and runs `setup`.
+/// `make setup-stable` builds the newest release's tag and comes back. Its
+/// steps, in order: it refuses over uncommitted changes, fetches the version
+/// tags, notes where the checkout is, picks the newest `vX.Y.Z`, traps the way
+/// back on the shell's exit and on the signals that end it, and only then
+/// checks the tag out and runs `setup`.
 ///
 /// `make -n` runs a recipe line that names the make it would start, and the
-/// line that builds also switches branches, so the dry run itself is checked
-/// to have left this checkout where it was.
+/// line that builds also changes what is checked out, so the dry run itself
+/// is checked to have left this checkout where it was.
 #[test]
 fn make_setup_stable_traps_the_way_back_before_it_switches() {
+    // The commit and the branch: with no branch checked out, the branch reads
+    // `HEAD` at any commit, so the commit is what shows a move to a tag.
     let head = || {
         let out = cmd("git")
-            .args(["rev-parse", "--abbrev-ref", "HEAD"])
+            .args(["rev-parse", "HEAD", "--abbrev-ref", "HEAD"])
             .current_dir(scripts_dir().join(".."))
             .output()
             .expect("git is on this machine");
@@ -390,14 +393,13 @@ fn make_setup_stable_traps_the_way_back_before_it_switches() {
 
     let steps = [
         "git diff --quiet || ! git diff --cached --quiet",
-        "git fetch origin '+refs/heads/stable:refs/remotes/origin/stable'",
-        "git branch --quiet --track stable origin/stable",
-        "git branch --quiet --no-track stable origin/stable",
+        "git fetch --quiet origin 'refs/tags/v*:refs/tags/v*'",
         "from=$(git symbolic-ref --quiet --short HEAD)",
+        "newest=$(git tag --list 'v[0-9]*' --sort=-version:refname | grep -E '^v[0-9]+\\.[0-9]+\\.[0-9]+$' | head -n 1)",
         "git switch --quiet $detach \"$from\"",
         "trap back EXIT",
         "trap 'exit 130' INT TERM HUP",
-        "git switch --quiet stable && git merge --quiet --ff-only origin/stable &&",
+        "git switch --quiet --detach \"$newest\" &&",
         "make setup",
     ];
     let mut from = 0;

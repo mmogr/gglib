@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Build the signed apt, dnf and pacman repositories for one stable release.
+# Build the signed apt, dnf and pacman repositories for one release.
 #
 #   scripts/build_linux_repos.sh <pkgs-dir> <arch-dir> <out-dir>
 #

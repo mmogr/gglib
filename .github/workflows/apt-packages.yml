@@ -32,8 +32,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # release.yml's `linux-repos` installs these two, in a job only a stable
-  # release runs; here they are seen to install through the action.
+  # release.yml's `linux-repos` installs these two, in a job only a release
+  # runs; here they are seen to install through the action.
   cold:
     name: Download and save (${{ matrix.os }})
     strategy:

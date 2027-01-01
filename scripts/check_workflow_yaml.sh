@@ -2,9 +2,9 @@
 #
 # Validate every YAML file under .github/ for duplicate mapping keys: the
 # workflows, and configuration such as the issue forms.
-# Also checks that the two workflows that move the version, release-please.yml
-# and promote.yml, re-lock the lockfiles rather than re-resolve them, through
-# the lock-the-version action, and runs actionlint over the workflows.
+# Also checks that the workflow that moves the version, release-please.yml,
+# re-locks the lockfiles rather than re-resolves them, through the
+# lock-the-version action, and runs actionlint over the workflows.
 #
 # GitHub rejects a workflow file containing a duplicate key outright: the run is
 # marked "failed because of a workflow file issue" and NO jobs start. That makes
@@ -81,21 +81,20 @@ end
 # `cargo update --workspace` re-locks only the workspace's own members, which
 # is the whole job of a version change.
 #
-# Nothing else can catch a regression here. Both workflows run outside pull
-# requests (release-please.yml on pushes to main, promote.yml when
-# dispatched), their output is a bot commit whose diff is expected to touch
-# the lockfiles, and a reviewer scanning a release PR has no reason to read
-# 250 lockfile lines. The one-word edit that reintroduces it is invisible until
-# it ships.
+# Nothing else can catch a regression here. release-please.yml runs outside
+# pull requests, after CI on main; its output is a bot commit whose diff is
+# expected to touch the lockfiles, and a reviewer scanning a release PR has
+# no reason to read 250 lockfile lines. The one-word edit that reintroduces
+# it is invisible until it ships.
 #
-# Both re-lock through the lock-the-version action, so the command is checked
-# there, and each workflow is checked to run the action.
+# It re-locks through the lock-the-version action, so the command is checked
+# there, and the workflow is checked to run the action.
 
 echo ""
-echo "Checking the version workflows re-lock rather than re-resolve..."
+echo "Checking the version workflow re-locks rather than re-resolves..."
 lock_action=.github/actions/lock-the-version/action.yml
 if [ ! -f "$lock_action" ]; then
-    echo -e "\033[0;31m✗\033[0m $lock_action is missing. Both version workflows re-lock the"
+    echo -e "\033[0;31m✗\033[0m $lock_action is missing. release-please.yml re-locks the"
     echo "  lockfiles through it; if it was renamed, rename it in this check too."
     exit 1
 fi
@@ -109,29 +108,28 @@ fi
 if ! grep -qE '^[^#]*cargo[[:space:]]+update[[:space:]]+--workspace' "$lock_action"; then
     echo -e "\033[0;31m✗\033[0m $lock_action no longer runs 'cargo update --workspace', so nothing"
     echo "  moves the workspace crate versions in Cargo.lock and 'cargo metadata --locked'"
-    echo "  will fail the release PR or the promotion."
+    echo "  will fail the release PR."
     exit 1
 fi
 echo -e "\033[0;32m✓\033[0m $lock_action re-locks the workspace only"
-for workflow in .github/workflows/release-please.yml .github/workflows/promote.yml; do
-    if [ ! -f "$workflow" ]; then
-        echo -e "\033[0;31m✗\033[0m $workflow is missing. Both version workflows re-lock the"
-        echo "  lockfiles; if one was renamed, rename it in this check too."
-        exit 1
-    fi
-    if grep -qE '^[^#]*cargo[[:space:]]+(generate-lockfile|update)' "$workflow"; then
-        echo -e "\033[0;31m✗\033[0m $workflow moves Cargo.lock itself. The version workflows re-lock"
-        echo "  through $lock_action, which this check holds to 'cargo update --workspace'."
-        grep -nE '^[^#]*cargo[[:space:]]+(generate-lockfile|update)' "$workflow" | sed 's/^/    /'
-        exit 1
-    fi
-    if ! grep -qE '^[[:space:]]*uses:[[:space:]]*\./\.github/actions/lock-the-version[[:space:]]*$' "$workflow"; then
-        echo -e "\033[0;31m✗\033[0m $workflow no longer runs the lock-the-version action, so nothing"
-        echo "  moves the workspace crate versions in its lockfiles."
-        exit 1
-    fi
-    echo -e "\033[0;32m✓\033[0m $workflow re-locks through lock-the-version"
-done
+workflow=.github/workflows/release-please.yml
+if [ ! -f "$workflow" ]; then
+    echo -e "\033[0;31m✗\033[0m $workflow is missing. It re-locks the lockfiles; if it was"
+    echo "  renamed, rename it in this check too."
+    exit 1
+fi
+if grep -qE '^[^#]*cargo[[:space:]]+(generate-lockfile|update)' "$workflow"; then
+    echo -e "\033[0;31m✗\033[0m $workflow moves Cargo.lock itself. It re-locks through"
+    echo "  $lock_action, which this check holds to 'cargo update --workspace'."
+    grep -nE '^[^#]*cargo[[:space:]]+(generate-lockfile|update)' "$workflow" | sed 's/^/    /'
+    exit 1
+fi
+if ! grep -qE '^[[:space:]]*uses:[[:space:]]*\./\.github/actions/lock-the-version[[:space:]]*$' "$workflow"; then
+    echo -e "\033[0;31m✗\033[0m $workflow no longer runs the lock-the-version action, so nothing"
+    echo "  moves the workspace crate versions in its lockfiles."
+    exit 1
+fi
+echo -e "\033[0;32m✓\033[0m $workflow re-locks through lock-the-version"
 
 # ---------------------------------------------------------------------------
 # actionlint, with shellcheck over every run: script

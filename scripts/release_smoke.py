@@ -1342,19 +1342,19 @@ def self_test() -> int:
 
     def versions() -> None:
         sha = "0123456789abcdef0123456789abcdef01234567"
-        expect("this release", check_version("gglib 0.37.0-rc.1 (0123456789ab)\n", "0.37.0-rc.1", sha), None)
-        expect("this release, Windows line ends", check_version("gglib 0.37.0-rc.1 (0123456789ab)\r\n", "0.37.0-rc.1", sha), None)
+        expect("this release", check_version("gglib 0.37.1 (0123456789ab)\n", "0.37.1", sha), None)
+        expect("this release, Windows line ends", check_version("gglib 0.37.1 (0123456789ab)\r\n", "0.37.1", sha), None)
         for what, said in (
             ("another version", "gglib 0.36.0 (0123456789ab)"),
-            ("the stable version of the candidate", "gglib 0.37.0 (0123456789ab)"),
-            ("a longer prerelease", "gglib 0.37.0-rc.10 (0123456789ab)"),
-            ("another commit", "gglib 0.37.0-rc.1 (fedcba987654)"),
-            ("no commit", "gglib 0.37.0-rc.1"),
+            ("a version this one begins", "gglib 0.37.10 (0123456789ab)"),
+            ("a version with more after it", "gglib 0.37.1-rc.1 (0123456789ab)"),
+            ("another commit", "gglib 0.37.1 (fedcba987654)"),
+            ("no commit", "gglib 0.37.1"),
             ("nothing", ""),
-            ("another program", "llama-server 0.37.0-rc.1 (0123456789ab)"),
+            ("another program", "llama-server 0.37.1 (0123456789ab)"),
         ):
-            if check_version(said, "0.37.0-rc.1", sha) is None:
-                wrong.append(f"the version check took {what} ({said!r}) for 0.37.0-rc.1 at {sha[:12]}")
+            if check_version(said, "0.37.1", sha) is None:
+                wrong.append(f"the version check took {what} ({said!r}) for 0.37.1 at {sha[:12]}")
 
     attempt("the version check", versions)
 

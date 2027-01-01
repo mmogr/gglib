@@ -11,8 +11,7 @@ if you can. Replies come in the report.
 
 ## Supported versions
 
-Fixes go into the latest stable release. Older releases and release
-candidates are not patched.
+Fixes go into the latest release. Older releases are not patched.
 
 ## What gglib protects
 

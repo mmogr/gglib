@@ -4,8 +4,8 @@
 The card is one 800x224 image, written twice, as `status-light.svg` and
 `status-dark.svg`, which differ only in their colour values. It shows:
 
-* The newest release, stable or candidate, and how many days ago it was
-  published.
+* The newest release, and how many days ago it was published. A release is
+  one GitHub marks neither a prerelease nor a draft.
 * llama.cpp's pin (`scripts/llama_pin.sh`) and how many whole days its release
   was published before upstream's latest. "Latest" is the release GitHub marks
   latest for ggml-org/llama.cpp, which is its newest `v*` release that is not
@@ -14,9 +14,8 @@ The card is one 800x224 image, written twice, as `status-light.svg` and
   reads as level with it.
 * Releases by week over 52 ISO weeks (UTC, Monday first), ending with the
   week of the card's date. A release counts in the week its publication date
-  falls in. Each release is 2px, stable releases dark at the bottom and
-  candidates grey above them. A week with more than the row holds is cut at
-  the top of the row and marked with a `+` above it.
+  falls in. Each release is 2px. A week with more than the row holds is cut
+  at the top of the row and marked with a `+` above it.
 * Merged pull requests by component over the 90 days up to the card's date,
   one bar. A pull request whose author is a bot (`author.is_bot`: Dependabot,
   the release bot) is left out whatever its labels; any other counts once for
@@ -29,7 +28,7 @@ The card is one 800x224 image, written twice, as `status-light.svg` and
   `name n` after the seventh segment, and ends with `…` when they do not
   all fit. With seven components or fewer the bar reaches the right edge and
   the rest line has no room; what it would have said is in the description.
-* The commits on main since the last stable release, by the first line of
+* The commits on main since the newest release, by the first line of
   each message: `feat:` or `feat(scope):` is a feature, `fix:` or
   `fix(scope):` a fix, and any `type!:` or `type(scope)!:` is breaking and
   only breaking.
@@ -122,6 +121,7 @@ ADVANCE = 0.6  # every glyph's advance in em; asserted against the fonts
 
 HEADER_BASE = 34.4
 WEEK_TOP, WEEK_BOTTOM = 58, 86  # the week columns' row
+WEEK_ROOM = WEEK_BOTTOM - WEEK_TOP - 2  # a column's height above its 1px base and a 1px gap
 WEEK_GAP = 3
 WEEK_LABEL_BASE = 82.4  # "releases, 12 months", bottom-aligned with the columns
 RELEASE_PX = 2
@@ -141,8 +141,7 @@ PALETTES = {
         "text": "#1f2328",
         "muted": "#59636e",
         "base": "#d0d7de",
-        "stable": "#1f2328",
-        "rc": "#b6bcc4",
+        "release": "#1f2328",
         "ramp": (
             "#c9651a", "#d4701f", "#de7b27", "#e68733", "#ec9342", "#f09f55", "#f3ab69",
             "#f5b77e", "#f7c393", "#f9cfa8", "#fadabc", "#fbe3cc", "#fcebd9", "#fdf1e4",
@@ -154,8 +153,7 @@ PALETTES = {
         "text": "#edece8",
         "muted": "#a9a8a2",
         "base": "#3a3a40",
-        "stable": "#edece8",
-        "rc": "#5c5c63",
+        "release": "#edece8",
         "ramp": (
             "#f7a950", "#ee9d47", "#e1913f", "#d28537", "#c27a31", "#b26f2c", "#a26427",
             "#915923", "#804e1f", "#6f441c", "#5e3a19", "#4e3117", "#402a15", "#342313",
@@ -202,14 +200,13 @@ def collect(out: str, now: dt.datetime) -> None:
     if len(raw) >= RELEASE_LIMIT:
         raise Failure(f"the release list came back full ({RELEASE_LIMIT}); it may be cut")
     releases = [
-        {"tag": r["tagName"], "published_at": r["publishedAt"], "prerelease": r["isPrerelease"]}
+        {"tag": r["tagName"], "published_at": r["publishedAt"]}
         for r in raw
-        if not r["isDraft"] and r["publishedAt"]
+        if not r["isDraft"] and not r["isPrerelease"] and r["publishedAt"]
     ]
-    stable = [r for r in releases if not r["prerelease"]]
-    if not stable:
-        raise Failure("there is no stable release to count changes from")
-    last_stable = max(stable, key=lambda r: r["published_at"])["tag"]
+    if not releases:
+        raise Failure("there is no release to count changes from")
+    newest = max(releases, key=lambda r: r["published_at"])["tag"]
 
     pin = llama_pin()
     pinned = gh_json("release", "view", pin, "-R", LLAMA, "--json", "tagName,publishedAt")
@@ -224,7 +221,7 @@ def collect(out: str, now: dt.datetime) -> None:
         raise Failure(f"the pull request list came back full ({PR_LIMIT}); it may be cut")
 
     messages = gh(
-        "api", f"repos/{REPO}/compare/{last_stable}...main", "--paginate",
+        "api", f"repos/{REPO}/compare/{newest}...main", "--paginate",
         "--jq", '.commits[].commit.message | split("\\n")[0]',
     )
 
@@ -248,8 +245,7 @@ def collect(out: str, now: dt.datetime) -> None:
             }
             for p in sorted(prs, key=lambda p: p["number"])
         ],
-        "last_stable": last_stable,
-        "commits_since_stable": [line for line in messages.splitlines() if line],
+        "commits_since_release": [line for line in messages.splitlines() if line],
     }
     directory = os.path.dirname(os.path.abspath(out))
     with tempfile.NamedTemporaryFile("w", dir=directory, delete=False, encoding="utf-8") as handle:
@@ -273,18 +269,18 @@ def monday(day: dt.date) -> dt.date:
     return day - dt.timedelta(days=day.weekday())
 
 
-def week_bins(releases: Sequence[dict], today: dt.date) -> List[Tuple[int, int]]:
-    """(stable, candidates) per ISO week, the oldest first, today's week last."""
+def week_bins(releases: Sequence[dict], today: dt.date) -> List[int]:
+    """The releases in each ISO week, the oldest week first, today's last."""
     first = monday(today) - dt.timedelta(weeks=WEEKS - 1)
-    bins = [[0, 0] for _ in range(WEEKS)]
+    bins = [0] * WEEKS
     for release in releases:
         day = day_of(release["published_at"])
         if day > today:
             continue
         index = (monday(day) - first).days // 7
         if 0 <= index < WEEKS:
-            bins[index][1 if release["prerelease"] else 0] += 1
-    return [(s, r) for s, r in bins]
+            bins[index] += 1
+    return bins
 
 
 def component_counts(prs: Sequence[dict], today: dt.date) -> List[Tuple[str, int]]:
@@ -407,12 +403,11 @@ class Card(NamedTuple):
     age: str
     pin: str
     behind: str
-    weeks: List[Tuple[int, int]]
+    weeks: List[int]
     segments: List[Segment]
     rest_x: float
     rest: str
     rest_items: List[str]
-    last_stable: str
     changes: Tuple[int, int, int]
 
 
@@ -456,21 +451,18 @@ def card_of(data: dict, today: dt.date) -> Card:
         rest_x=rest_x,
         rest=rest,
         rest_items=rest_items,
-        last_stable=data["last_stable"].removeprefix("v"),
-        changes=change_counts(data["commits_since_stable"]),
+        changes=change_counts(data["commits_since_release"]),
     )
 
 
 def description(card: Card) -> str:
-    stable = sum(s for s, _ in card.weeks)
-    candidates = sum(r for _, r in card.weeks)
     components = ", ".join(f"{s.name} {s.count}" for s in card.segments)
     features, fixes, breaking = card.changes
     return (
         f"{card.version}, {card.age}. llama.cpp {card.pin}, {card.behind}. "
-        f"Releases in the last 52 weeks: {stable} stable and {candidates} candidates. "
+        f"Releases in the last 52 weeks: {sum(card.weeks)}. "
         f"Merged pull requests by component label, {window_words(card.today)}: {components}. "
-        f"Since {card.last_stable}: {features} {plural(features, 'feature', 'features')}, "
+        f"Since {card.version.removeprefix('v')}: {features} {plural(features, 'feature', 'features')}, "
         f"{fixes} {plural(fixes, 'fix', 'fixes')}, {breaking} breaking."
     )
 
@@ -602,22 +594,16 @@ def draw(card: Card, fonts: Dict[str, Font], theme: str) -> str:
     x = RIGHT - c.text(RIGHT, HEADER_BASE, card.behind, 13, "muted", anchor="end") - 10
     c.text(x, HEADER_BASE, f"llama.cpp {card.pin}", 13, "text", "s", anchor="end")
 
-    # Releases by week. Like the mockup's `column-reverse` flex with a 1px
-    # gap: a 1px base, then the stable releases, then the candidates, each
-    # item 1px above the last even when it is empty.
+    # Releases by week: a 1px base, a 1px gap, then the week's releases.
     c.text(LEFT, WEEK_LABEL_BASE, "releases, 12 months", 12, "muted")
     column = (CHART_W - WEEK_GAP * (WEEKS - 1)) / WEEKS
-    room = (WEEK_BOTTOM - WEEK_TOP) - 3
-    for i, (stable, candidates) in enumerate(card.weeks):
+    for i, count in enumerate(card.weeks):
         x = CHART_X + i * (column + WEEK_GAP)
-        s = min(stable * RELEASE_PX, room)
-        r = min(candidates * RELEASE_PX, room - s)
+        height = min(count * RELEASE_PX, WEEK_ROOM)
         c.rect(x, WEEK_BOTTOM - 1, column, 1, p["base"], 0.5)
-        if s:
-            c.rect(x, WEEK_BOTTOM - 2 - s, column, s, p["stable"], 1)
-        if r:
-            c.rect(x, WEEK_BOTTOM - 3 - s - r, column, r, p["rc"], 1)
-        if (stable + candidates) * RELEASE_PX > room:
+        if height:
+            c.rect(x, WEEK_BOTTOM - 2 - height, column, height, p["release"], 1)
+        if count * RELEASE_PX > WEEK_ROOM:
             c.text(x + column / 2 - ADVANCE * 9 / 2, WEEK_TOP - 2, "+", 9, "text", "s")
 
     # Merged pull requests by component.
@@ -629,8 +615,8 @@ def draw(card: Card, fonts: Dict[str, Font], theme: str) -> str:
     if card.rest:
         c.text(card.rest_x, SEGMENT_LABEL_BASE, card.rest, 11, "muted")
 
-    # Changes since the last stable release.
-    c.text(LEFT, SINCE_BASE, f"since {card.last_stable}", 12, "muted")
+    # Changes since the newest release.
+    c.text(LEFT, SINCE_BASE, f"since {card.version.removeprefix('v')}", 12, "muted")
     features, fixes, breaking = card.changes
     x = CHART_X
     for n, word in (
@@ -682,8 +668,8 @@ def write_svgs(svgs: Dict[str, str], out_dir: str) -> None:
 COLOUR = re.compile(r"#[0-9a-fA-F]{6}\b")
 
 
-def release(tag: str, when: str, pre: bool) -> dict:
-    return {"tag": tag, "published_at": when, "prerelease": pre}
+def release(tag: str, when: str) -> dict:
+    return {"tag": tag, "published_at": when}
 
 
 def pr(number: int, when: str, *labels: str, bot: bool = False) -> dict:
@@ -703,18 +689,18 @@ def self_test() -> bool:
     today = dt.date(2026, 10, 28)  # a Wednesday; its week starts Monday 26 Oct
 
     bins = week_bins([
-        release("v1", "2026-10-25T23:59:00Z", False),  # Sunday: the week before
-        release("v2", "2026-10-26T00:01:00Z", False),  # Monday: this week
-        release("v2-rc.1", "2026-10-26T09:00:00Z", True),
-        release("v0", "2025-10-26T12:00:00Z", False),  # 52 weeks before this Monday: out
-        release("v0.9", "2025-11-03T12:00:00Z", True),  # the first week shown
-        release("v3", "2026-10-29T12:00:00Z", False),  # after the card's date, same week
+        release("v1", "2026-10-25T23:59:00Z"),  # Sunday: the week before
+        release("v2", "2026-10-26T00:01:00Z"),  # Monday: this week
+        release("v2.1", "2026-10-26T09:00:00Z"),
+        release("v0", "2025-10-26T12:00:00Z"),  # 52 weeks before this Monday: out
+        release("v0.9", "2025-11-03T12:00:00Z"),  # the first week shown
+        release("v3", "2026-10-29T12:00:00Z"),  # after the card's date, same week
     ], today)
     case("weeks: 52 columns", len(bins), WEEKS)
-    case("weeks: Monday in this week, the day after the card left out", bins[-1], (1, 1))
-    case("weeks: Sunday in the week before", bins[-2], (1, 0))
-    case("weeks: the first column is 51 weeks back", bins[0], (0, 1))
-    case("weeks: nothing else", sum(s + r for s, r in bins), 4)
+    case("weeks: Monday in this week, the day after the card left out", bins[-1], 2)
+    case("weeks: Sunday in the week before", bins[-2], 1)
+    case("weeks: the first column is 51 weeks back", bins[0], 1)
+    case("weeks: nothing else", sum(bins), 4)
 
     counts = component_counts([
         pr(1, "2026-10-01T10:00:00Z", "component: core", "type: feature"),
@@ -758,14 +744,13 @@ def self_test() -> bool:
     case("widths: at least 1px", min(widths), 1)
 
     moved = card_of({
-        "releases": [release("v1.0.0", "2026-10-27T10:00:00Z", False)],
+        "releases": [release("v1.0.0", "2026-10-27T10:00:00Z")],
         "llama": {"pin": "b2", "pin_published_at": "2026-10-20T23:00:00Z",
                   "latest": "v0.8.0", "latest_published_at": "2026-10-19T10:00:00Z"},
         "pull_requests": [pr(i, "2026-10-20T10:00:00Z", "component: frontend") for i in range(200)]
         + [pr(1000 + i, "2026-10-20T10:00:00Z", f"component: {name}")
            for i, name in enumerate(["broadcast"] * 4 + ["db"] * 3)],
-        "last_stable": "v1.0.0",
-        "commits_since_stable": [],
+        "commits_since_release": [],
     }, today)
     case("card: a cut-to-nothing name moves to the rest line",
          [s.label for s in moved.segments], ["frontend", None, None])
@@ -784,8 +769,7 @@ def self_test() -> bool:
         data = json.load(handle)
     fixture_today = dt.date.fromisoformat(data["today"])
     fixture = card_of(data, fixture_today)
-    case("fixture: a clipped week", any((s + r) * RELEASE_PX > WEEK_BOTTOM - WEEK_TOP - 3
-                                        for s, r in fixture.weeks), True)
+    case("fixture: a clipped week", any(count * RELEASE_PX > WEEK_ROOM for count in fixture.weeks), True)
     case("fixture: a cut label", any(s.label and s.label.endswith("…") for s in fixture.segments),
          True)
     svgs = render(data, fixture_today)

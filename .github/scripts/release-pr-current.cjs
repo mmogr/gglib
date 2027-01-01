@@ -1,7 +1,7 @@
 // The check that holds a release pull request to its branch's latest commit,
 // and the step that runs the check again when the branch moves.
 // release-pr-current.yml runs `checkCurrent` on every pull request and
-// `recheck` on each push to a branch that releases.
+// `recheck` on each push to main.
 //
 // A release pull request merged behind its branch ships the commits it has
 // not seen with no line in the changelog, and may propose the wrong version:
@@ -18,8 +18,7 @@ const WORKFLOW_FILE = 'release-pr-current.yml';
 const CHECK_NAME = 'Release PR Current';
 
 // release-please keeps a branch's release pull request on a branch of this
-// name with the branch's own name after it: `release-please--branches--main`,
-// `release-please--branches--release/0.29.x`.
+// name with the branch's own name after it: `release-please--branches--main`.
 const HEAD_PREFIX = 'release-please--branches--';
 
 // Whether a pull request, as the `pull_request` event carries it, is the
