@@ -29,7 +29,7 @@
 //! written to a log that outlives the process, [`super::loop_guard_log`]. It
 //! answers the objection above in part: every row is dated, so a person
 //! chooses the window; nothing automatic reads it; and every row carries the
-//! gglib build and the guard's mode. It records neither the llama.cpp build
+//! gglib build. It records neither the llama.cpp build
 //! nor the model file, so a reading that spans either has to be split by
 //! date.
 
