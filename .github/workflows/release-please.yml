@@ -48,11 +48,15 @@ permissions:
   contents: read
   pull-requests: read
 
-# A newer CI run's trigger cancels a run still updating the pull request,
-# since the newer run reads a later main and rewrites the same pull request
-# from it.
+# One group for the runs that rewrite the pull request: a newer one cancels
+# one still at it, since it reads a later main and rewrites the same pull
+# request from it. A run with nothing to do, by the release-pr job's
+# condition, has a group of its own. GitHub applies this block to a run
+# whatever its jobs go on to do, so in the one group it would cancel the
+# rewrite and then skip (#2480). scripts/check_workflow_yaml.sh holds the
+# condition here to the job's.
 concurrency:
-  group: release-pr
+  group: ${{ (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')) && 'release-pr' || 'release-pr-nothing-to-do' }}
   cancel-in-progress: true
 
 defaults:

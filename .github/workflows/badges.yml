@@ -12,9 +12,13 @@ permissions:
 
 # One group for everything that pushes to the badges branch: this workflow
 # for both of its triggers, and status-card.yml. A second push queues behind
-# the first instead of racing it.
+# the first instead of racing it. A run with nothing to push, by the badges
+# job's condition, has a group of its own. A group holds one waiting run, and
+# GitHub applies this block to a run whatever its jobs go on to do, so in the
+# one group it would take a waiting push's place and then skip (#2480).
+# scripts/check_workflow_yaml.sh holds the condition here to the job's.
 concurrency:
-  group: badges-branch
+  group: ${{ (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push') && 'badges-branch' || 'badges-branch-nothing-to-do' }}
   cancel-in-progress: false
 
 defaults:
