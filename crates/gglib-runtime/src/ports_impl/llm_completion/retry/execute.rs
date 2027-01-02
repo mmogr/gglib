@@ -82,7 +82,7 @@ pub(crate) async fn send_with_retry(
                 tracing::warn!(
                     attempt,
                     delay_ms = after.as_millis(),
-                    reason = %reason,
+                    status = failure.status(),
                     "upstream unavailable — backing off before retry"
                 );
                 if let Some(observer) = observer {
@@ -98,7 +98,7 @@ pub(crate) async fn send_with_retry(
                 tracing::warn!(
                     attempts = attempt,
                     elapsed_ms = elapsed.as_millis(),
-                    reason = %reason,
+                    status = failure.status(),
                     give_up = give_up.as_str(),
                     "upstream still unavailable — giving up"
                 );
@@ -140,8 +140,8 @@ pub(crate) async fn send_with_retry(
 /// names the machine, this machine's names none. And an endpoint can fail for
 /// reasons its key is innocent of, so the code has to agree as well — that is
 /// [`Door::refusal`]. The sentence carries no status and no upstream wording,
-/// so the rendered reason is written to the log here rather than left to the
-/// caller, which would otherwise never see what the upstream actually said.
+/// so the status is written to the log here. What the upstream said is not:
+/// an upstream may write the request back into its error.
 fn terminal(failure: &Failure, door: Option<&Door>) -> anyhow::Error {
     if let Some((door, message)) = door.and_then(|door| Some((door, door.refusal(failure.code())?)))
     {
@@ -150,7 +150,7 @@ fn terminal(failure: &Failure, door: Option<&Door>) -> anyhow::Error {
         // same name the user is being shown.
         tracing::warn!(
             machine = door.name.as_deref().unwrap_or("this machine"),
-            reason = %failure.reason(),
+            status = failure.status(),
             "the endpoint refused the key it was dialled with"
         );
         return anyhow!(message);

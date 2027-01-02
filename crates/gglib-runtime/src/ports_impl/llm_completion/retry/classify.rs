@@ -37,7 +37,7 @@ use reqwest::{Response, StatusCode};
 use super::headers::parse_retry_after;
 
 /// Upper bound on how much of an error body's text is kept for the message.
-/// Enough to diagnose, short enough not to flood a log line.
+/// Enough to diagnose, short enough to read in the error a caller is given.
 const MAX_BODY_CHARS: usize = 500;
 
 /// What image data in a body's text is replaced with.
@@ -60,7 +60,8 @@ pub(super) enum Failure {
         status: u16,
         /// The upstream's own `Retry-After`, when it supplied a usable one.
         retry_after: Option<Duration>,
-        /// Human-readable cause, for logs and the user-facing retry notice.
+        /// Human-readable cause, for the error a caller is given. Not for a
+        /// log line: it can hold the upstream's own words.
         reason: String,
         /// The body's own `code` — see [`Failure::code`].
         code: Option<String>,
@@ -201,7 +202,7 @@ fn code_is_retryable(code: &str) -> bool {
     code == TUNNEL_UNAVAILABLE
 }
 
-/// Render a structured error body the way someone reading a log needs it.
+/// Render a structured error body the way someone reading the error needs it.
 ///
 /// The label is every discriminant the body carries: this proxy's `type`
 /// with its `code` after it in brackets, since the `type` is one of a few

@@ -155,7 +155,11 @@ pub(crate) async fn execute_tools_parallel(
     while let Some(join_result) = set.join_next().await {
         match join_result {
             Ok((i, result)) => results[i] = Some(result),
-            Err(e) => warn!("Tool task panicked: {e}"),
+            // A panic's message can quote what the tool was handling.
+            Err(e) => warn!(
+                panicked = e.is_panic(),
+                "a tool task ended without a result"
+            ),
         }
     }
 

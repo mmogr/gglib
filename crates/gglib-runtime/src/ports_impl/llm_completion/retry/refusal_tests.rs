@@ -37,6 +37,25 @@ fn paired_machine() -> Door {
     }
 }
 
+/// A refused key is logged by the machine's name and the status. The
+/// endpoint's own words for it go to the caller.
+#[tokio::test]
+async fn a_refused_key_is_logged_without_the_endpoints_words() {
+    let body = r#"{"error":{"message":"bad key: REASON-SECRET","type":"invalid_request_error","code":"invalid_api_key"}}"#;
+    let log = gglib_core::log_capture::LogCapture::start();
+
+    let told = refused(401, "Unauthorized", body, Some(&paired_machine())).await;
+
+    assert!(!told.is_empty());
+    let log = log.text();
+    assert!(
+        log.contains("the endpoint refused the key it was dialled with"),
+        "{log}"
+    );
+    assert!(log.contains("status=401"), "{log}");
+    assert!(!log.contains("REASON-SECRET"), "{log}");
+}
+
 /// Serve one refusal and return the message its caller ends up with.
 async fn refused(status: u16, reason: &str, body: &str, far: Option<&Door>) -> String {
     refusal(status, reason, body, far).await.to_string()

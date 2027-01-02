@@ -136,6 +136,8 @@ pub(crate) struct MockLlmPort {
     /// Each call in order: the names of the tools it offered, and whether
     /// it demanded a call (`chat_stream_requiring_call`).
     asked: Mutex<Vec<(Vec<String>, bool)>>,
+    /// What a call past the script fails with, when a test says.
+    failing_with: Option<String>,
 }
 
 impl MockLlmPort {
@@ -145,7 +147,16 @@ impl MockLlmPort {
             responses: Mutex::new(VecDeque::new()),
             messages_received: Mutex::new(Vec::new()),
             asked: Mutex::new(Vec::new()),
+            failing_with: None,
         }
+    }
+
+    /// Fail every call past the script with `message`, as an endpoint that
+    /// refused the request would (builder-style).
+    #[must_use]
+    pub(crate) fn failing_with(mut self, message: &str) -> Self {
+        self.failing_with = Some(message.to_owned());
+        self
     }
 
     /// Each call in order: the tools it offered, and whether it demanded a
@@ -250,12 +261,14 @@ impl MockLlmPort {
         let offered = tools.iter().map(|tool| tool.name.clone()).collect();
         self.asked.lock().await.push((offered, demanded));
 
-        let events = self
-            .responses
-            .lock()
-            .await
-            .pop_front()
-            .ok_or_else(|| anyhow::anyhow!("MockLlmPort: no more scripted responses"))?;
+        let events = self.responses.lock().await.pop_front().ok_or_else(|| {
+            anyhow::anyhow!(
+                "{}",
+                self.failing_with
+                    .as_deref()
+                    .unwrap_or("MockLlmPort: no more scripted responses")
+            )
+        })?;
         Ok(Box::pin(stream::iter(events.into_iter().map(Ok))))
     }
 }

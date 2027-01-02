@@ -351,10 +351,12 @@ fn upsert_tool_call_delta(
     let p = &mut partials[index];
     if let Some(id) = id {
         if let Some(ref existing) = p.id {
+            // An id is the model's or the engine's word, so only its place
+            // and sizes are said.
             warn!(
                 tool_index = index,
-                existing = %existing,
-                new = %id,
+                existing_bytes = existing.len(),
+                new_bytes = id.len(),
                 "ToolCallDelta overwrote existing id"
             );
         }
@@ -364,8 +366,8 @@ fn upsert_tool_call_delta(
         if let Some(ref existing) = p.name {
             warn!(
                 tool_index = index,
-                existing = %existing,
-                new = %name,
+                existing_bytes = existing.len(),
+                new_bytes = name.len(),
                 "ToolCallDelta overwrote existing name"
             );
         }
@@ -416,7 +418,13 @@ async fn assemble_tool_calls(
                     id,
                     name,
                 );
-                warn!(%message, "aborting stream collection due to incomplete tool-call partial");
+                // The message names the id and the name, which are the
+                // model's words: it goes to the run, and the log says which
+                // was missing.
+                warn!(
+                    missing = missing_fields_desc(id.as_deref(), name.as_deref()),
+                    "aborting stream collection due to incomplete tool-call partial"
+                );
                 return bail_stream(tx, message).await;
             }
         };
@@ -426,10 +434,12 @@ async fn assemble_tool_calls(
             Ok(v) => v,
             Err(e) => {
                 let message = format!("tool '{name}' (id: {id}) has malformed JSON arguments: {e}");
+                // The arguments are the call, and the name is the model's
+                // word for a tool nothing has yet checked: the log says the
+                // fault and the size, and the run is sent the message.
                 warn!(
-                    tool_name = %name,
-                    raw_args = %args_str,
-                    error = %e,
+                    fault = %gglib_core::parse_fault::ParseFault::from(&e),
+                    bytes = args_str.len(),
                     "tool-call arguments are not valid JSON"
                 );
                 return bail_stream(tx, message).await;

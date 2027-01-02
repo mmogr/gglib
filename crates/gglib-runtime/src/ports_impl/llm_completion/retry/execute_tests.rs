@@ -163,6 +163,27 @@ async fn gives_up_after_max_attempts() {
     );
 }
 
+/// A retry and a give-up are logged by the status that caused them. What the
+/// upstream said goes to the caller: an upstream may write the request back
+/// into its error.
+#[tokio::test]
+async fn a_retry_and_a_give_up_are_logged_without_the_upstreams_words() {
+    let body = r#"{"error":{"message":"busy: REASON-SECRET"}}"#;
+    let server = TestServer::start(vec![json(503, "Service Unavailable", body)]).await;
+    let log = gglib_core::log_capture::LogCapture::start();
+
+    let error = send(&server, &fast_policy(2))
+        .await
+        .expect_err("an upstream that stays busy must fail");
+
+    assert!(error.to_string().contains("REASON-SECRET"), "{error}");
+    let log = log.text();
+    assert!(log.contains("backing off before retry"), "{log}");
+    assert!(log.contains("upstream still unavailable"), "{log}");
+    assert!(log.contains("status=503"), "{log}");
+    assert!(!log.contains("REASON-SECRET"), "{log}");
+}
+
 #[tokio::test]
 async fn a_policy_of_one_attempt_disables_retrying() {
     let server = TestServer::start(vec![unavailable()]).await;

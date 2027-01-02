@@ -17,7 +17,7 @@
 //! makes no closing request.
 
 use gglib_core::normalize::{NoAnswer, no_answer};
-use gglib_core::ports::{AgentError, AgentRunOutput, LlmCompletionPort};
+use gglib_core::ports::{AgentError, AgentRunOutput, LlmCompletionPort, UpstreamRefusal};
 use gglib_core::{AgentConfig, AgentEvent, AgentMessage};
 use tokio::sync::mpsc;
 use tracing::warn;
@@ -117,7 +117,14 @@ async fn closing_reply(
     let stream = match llm.chat_stream(&asked, &[]).await {
         Ok(stream) => stream,
         Err(e) => {
-            warn!(error = %format!("{e:#}"), "the closing request at the step limit failed");
+            // The error can hold an engine's own words for the request it
+            // refused, so the log says its size, and the status when the
+            // endpoint gave one.
+            warn!(
+                status = ?e.downcast_ref::<UpstreamRefusal>().map(|refusal| refusal.status),
+                bytes = format!("{e:#}").len(),
+                "the closing request at the step limit failed"
+            );
             return None;
         }
     };
@@ -125,7 +132,10 @@ async fn closing_reply(
     {
         Ok(reply) => reply,
         Err(e) => {
-            warn!(error = %format!("{e:#}"), "the closing reply at the step limit failed");
+            warn!(
+                bytes = format!("{e:#}").len(),
+                "the closing reply at the step limit failed"
+            );
             return None;
         }
     };
