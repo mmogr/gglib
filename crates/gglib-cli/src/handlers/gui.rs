@@ -14,7 +14,8 @@ use std::process::Command;
 
 use anyhow::Result;
 
-use crate::handlers::config::copies::{bundle_version, mac_app_roots};
+use crate::handlers::config::copies::{bundle_build, mac_app_roots};
+use crate::handlers::config::copy_version::{Build, VERSION_WAIT, read_build};
 
 /// Where a Linux build leaves its `AppImage`, under the checkout.
 const APPIMAGE_DIR: &str = "target/release/bundle/appimage";
@@ -89,14 +90,15 @@ fn enclosing_bundle(exe_dir: &Path) -> Option<PathBuf> {
     is_app.then(|| bundle.to_path_buf())
 }
 
-/// What is said before opening a macOS app whose version differs from this
-/// command's, as an old copy left in `/Applications` can: the launch goes
-/// ahead either way.
-fn version_note(app: &Path, app_version: Option<&str>, own: &str) -> Option<String> {
-    let app_version = app_version?;
-    (app_version != own).then(|| {
+/// What is said before opening a macOS app that is another build than this
+/// command, as an old copy left in `/Applications` is, or an installed
+/// release opened by a build of the same version from a checkout: the launch
+/// goes ahead either way.
+fn version_note(app: &Path, app_build: Option<&Build>, own: &Build) -> Option<String> {
+    let app_build = app_build?;
+    app_build.differs_from(own).then(|| {
         format!(
-            "Opening gglib {app_version} at {}; this command is {own}.",
+            "Opening gglib {app_build} at {}; this command is {own}.",
             app.display()
         )
     })
@@ -212,8 +214,8 @@ fn launch_prebuilt() -> Result<()> {
             && enclosing_bundle(&exe_dir).as_ref() != Some(&artifact)
             && let Some(note) = version_note(
                 &artifact,
-                bundle_version(&artifact).as_deref(),
-                gglib_build_info::SEMVER,
+                bundle_build(&artifact, &|cli| read_build(cli, VERSION_WAIT)).as_ref(),
+                &Build::running(),
             )
         {
             println!("{note}");

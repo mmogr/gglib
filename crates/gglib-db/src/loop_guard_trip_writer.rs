@@ -41,7 +41,7 @@ use tokio::time::{Instant, interval_at};
 use tracing::warn;
 
 use gglib_core::domain::loop_guard_log::{
-    GGLIB_VERSION, LOOP_GUARD_LOG_RETENTION_DAYS, LoopGuardTripEvent, bounded_model_name, epoch_day,
+    LOOP_GUARD_LOG_RETENTION_DAYS, LoopGuardTripEvent, bounded_model_name, epoch_day,
 };
 use gglib_core::ports::LoopGuardTripSink;
 
@@ -287,7 +287,11 @@ async fn write(
     limits: TripWriterLimits,
 ) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
-    write_batch(&mut tx, GGLIB_VERSION, trips, scans).await?;
+    // The writer's own build, version and commit: a build of `main` and the
+    // release of the same version are then two rows, not one. The schema
+    // generation is not raised for the longer text: every gglib reads this
+    // column as text to show and to group by, so none misreads another's.
+    write_batch(&mut tx, gglib_build_info::LONG_VERSION, trips, scans).await?;
     prune(&mut tx, now_secs(), limits.retention_days, limits.row_cap).await?;
     tx.commit().await
 }

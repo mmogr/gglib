@@ -3,6 +3,7 @@ import { Download } from 'lucide-react';
 import { Button } from '../../../../components/ui/Button';
 import { Icon } from '../../../../components/ui/Icon';
 import { cn } from '../../../../utils/cn';
+import { agenticExport } from '../agenticExport';
 import { formatMs, formatTps } from '../format';
 import { AgenticProxyPair } from './AgenticProxyPair';
 import { AgenticReportVerdicts } from './AgenticReportVerdicts';
@@ -45,8 +46,9 @@ export const AgenticReport: FC<{ report: AgenticEvalReport }> = ({ report }) => 
         if (!cancelled) setVersion(v);
       })
       .catch(() => {
-        // A failed lookup leaves `gglib_version` null, which is the shape the
-        // export already had — no worse than before, and not worth a banner.
+        // A failed lookup leaves `gglib_version` and `gglib_commit` null, which
+        // is the shape the export already had — no worse than before, and not
+        // worth a banner.
       });
     return () => {
       cancelled = true;
@@ -59,12 +61,8 @@ export const AgenticReport: FC<{ report: AgenticEvalReport }> = ({ report }) => 
       : null;
 
   const download = () => {
-    // The CLI's export shape (--output). `gglib_version` was a null here until
-    // the daemon gained `/api/version`: the browser had no provenance to
-    // offer, while the CLI wrote its own. Both now write the same bare
-    // `SemVer` from the same constant, so the two files are comparable.
-    // `hardware` stays null — nothing fetches a snapshot on this surface yet.
-    const payload = { gglib_version: version?.semver ?? null, hardware: null, report };
+    // The CLI's export shape (--output): see `agenticExport`.
+    const payload = agenticExport(version, report);
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

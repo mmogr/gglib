@@ -1,6 +1,6 @@
 //! Copies found on a `PATH` made of temporary directories, and app folders
 //! made the same way, so nothing here depends on this machine's own `PATH`
-//! or `/Applications`. Only the `read_version` tests run anything, and what
+//! or `/Applications`. Only the `read_build` tests run anything, and what
 //! they run is the stand-in program (`gglib-test-proc`).
 
 use std::ffi::OsString;
@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::super::copy_version::read_version;
+use super::super::copy_version::{Build, build_in, read_build};
 use super::{Apps, Search, exe, lines};
 
 /// A temporary directory to build a machine in.
@@ -39,7 +39,18 @@ impl Root {
     fn gglib(&self, rel: &str) -> PathBuf {
         let named = self.at(rel);
         let name = named.file_name().expect("a name").to_string_lossy();
-        let path = named.with_file_name(exe(&name));
+        Self::program(&named.with_file_name(exe(&name)))
+    }
+
+    /// A file at `rel` under exactly that name, that this user could run: the
+    /// program inside a macOS bundle, which has no suffix on any platform.
+    fn in_bundle(&self, rel: &str) -> PathBuf {
+        Self::program(&self.at(rel))
+    }
+
+    /// `path`, written as a file this user could run.
+    fn program(path: &Path) -> PathBuf {
+        let path = path.to_path_buf();
         std::fs::write(&path, b"never run").expect("a file");
         #[cfg(unix)]
         {
@@ -51,7 +62,7 @@ impl Root {
     }
 
     /// A `gglib` in the new directory `rel` that follows `instructions`: a
-    /// copy the `read_version` tests start.
+    /// copy the `read_build` tests start.
     fn stand_in(&self, rel: &str, instructions: &str) -> PathBuf {
         gglib_test_proc::install(&self.dir(rel), "gglib", instructions)
     }
@@ -67,16 +78,22 @@ fn search(path: OsString, running: Option<PathBuf>) -> Search {
     Search {
         path,
         running,
-        running_version: "9.9.9".to_owned(),
+        running_build: build("9.9.9 (0123456789ab)"),
         apps: Apps::Bundles(Vec::new()),
     }
 }
 
-/// A version reader that answers from `answers` by path, and the record of
-/// whom it asked.
+/// The build `said` names, as a copy prints it after its own name:
+/// `0.34.0 (a1b2c3d4e5f6)`, or a version alone.
+fn build(said: &str) -> Build {
+    build_in(said).expect("a build")
+}
+
+/// A build reader that answers from `answers` by path, each answer what that
+/// copy prints after its name, and the record of whom it asked.
 type Asked = Arc<Mutex<Vec<PathBuf>>>;
 
-fn reader(answers: &[(&Path, &str)]) -> (impl Fn(&Path) -> Option<String> + use<>, Asked) {
+fn reader(answers: &[(&Path, &str)]) -> (impl Fn(&Path) -> Option<Build> + use<>, Asked) {
     let asked = Asked::default();
     let record = Arc::clone(&asked);
     let answers: Vec<(PathBuf, String)> = answers
@@ -88,11 +105,13 @@ fn reader(answers: &[(&Path, &str)]) -> (impl Fn(&Path) -> Option<String> + use<
         answers
             .iter()
             .find(|(p, _)| p == bin)
-            .map(|(_, v)| v.clone())
+            .map(|(_, said)| build(said))
     };
     (read, asked)
 }
 
+/// The two copies are one version from two commits, as an installed release
+/// and a build of `main` are between releases: the commit tells them apart.
 #[test]
 fn copies_are_listed_in_path_order_and_the_first_is_the_one_gglib_runs() {
     let root = Root::new();
@@ -100,7 +119,10 @@ fn copies_are_listed_in_path_order_and_the_first_is_the_one_gglib_runs() {
     let first = root.gglib("a/gglib");
     let second = root.gglib("c/gglib");
     let running = root.gglib("build/gglib");
-    let (read, _) = reader(&[(&first, "0.34.0"), (&second, "0.33.0")]);
+    let (read, _) = reader(&[
+        (&first, "0.34.0 (a1b2c3d4e5f6)"),
+        (&second, "0.34.0 (0f9e8d7c6b5a)"),
+    ]);
 
     let got = lines(
         &search(path_of(&[&a, &b, &c]), Some(running.clone())),
@@ -111,10 +133,13 @@ fn copies_are_listed_in_path_order_and_the_first_is_the_one_gglib_runs() {
         got,
         vec![
             format!(
-                "gglib_on_path_1 = {} (0.34.0, runs as `gglib`)",
+                "gglib_on_path_1 = {} (0.34.0, a1b2c3d4e5f6, runs as `gglib`)",
                 first.display()
             ),
-            format!("gglib_on_path_2 = {} (0.33.0, shadowed)", second.display()),
+            format!(
+                "gglib_on_path_2 = {} (0.34.0, 0f9e8d7c6b5a, shadowed)",
+                second.display()
+            ),
             format!("running_from = {}, not on PATH", running.display()),
             "desktop_app = none found".to_owned(),
         ]
@@ -139,7 +164,7 @@ fn the_running_copy_is_this_one_and_is_not_asked() {
                 first.display()
             ),
             format!(
-                "gglib_on_path_2 = {} (9.9.9, shadowed, this one)",
+                "gglib_on_path_2 = {} (9.9.9, 0123456789ab, shadowed, this one)",
                 mine.display()
             ),
         ]
@@ -168,7 +193,7 @@ fn a_running_copy_reached_through_a_link_is_this_one() {
     assert_eq!(
         got[0],
         format!(
-            "gglib_on_path_1 = {} (9.9.9, runs as `gglib`, this one)",
+            "gglib_on_path_1 = {} (9.9.9, 0123456789ab, runs as `gglib`, this one)",
             bin.join("gglib").display()
         )
     );
@@ -295,26 +320,48 @@ fn an_empty_path_finds_nothing_and_says_where_this_one_runs_from() {
     assert!(asked.lock().expect("the record").is_empty());
 }
 
-#[test]
-fn a_mac_app_reports_the_version_its_info_plist_carries() {
-    let root = Root::new();
-    let plist = root.at("Applications/gglib.app/Contents/Info.plist");
+/// An `Info.plist` for a bundle whose own program is the file `program`.
+fn plist(root: &Root, bundle: &str, program: &str) {
     std::fs::write(
-        &plist,
-        "<?xml version=\"1.0\"?>\n<plist version=\"1.0\"><dict>\n\
-         <key>CFBundleName</key>\n<string>gglib</string>\n\
-         <key>CFBundleShortVersionString</key>\n  <string>0.35.0</string>\n\
-         </dict></plist>\n",
+        root.at(&format!("{bundle}/Contents/Info.plist")),
+        format!(
+            "<?xml version=\"1.0\"?>\n<plist version=\"1.0\"><dict>\n\
+             <key>CFBundleExecutable</key>\n<string>{program}</string>\n\
+             <key>CFBundleName</key>\n<string>gglib</string>\n\
+             <key>CFBundleShortVersionString</key>\n  <string>0.35.0</string>\n\
+             </dict></plist>\n"
+        ),
     )
     .expect("an Info.plist");
-    // An older bundle whose plist has no version, and a name not installed.
+}
+
+/// Five bundles: one that carries a `gglib` CLI beside its app, one whose app
+/// is itself the file named `gglib`, one with no CLI, one whose CLI does not
+/// answer, and an older one whose plist is missing. A sixth name is not
+/// installed.
+#[test]
+fn a_mac_app_reports_the_build_of_the_gglib_inside_and_is_never_run() {
+    let root = Root::new();
+    plist(&root, "Applications/gglib.app", "gglib-gui");
+    let cli = root.in_bundle("Applications/gglib.app/Contents/MacOS/gglib");
+    plist(&root, "home/Applications/gglib.app", "gglib");
+    let app_itself = root.in_bundle("home/Applications/gglib.app/Contents/MacOS/gglib");
+    plist(&root, "opt/gglib.app", "gglib-gui");
+    plist(&root, "srv/gglib.app", "gglib-gui");
+    let silent = root.in_bundle("srv/gglib.app/Contents/MacOS/gglib");
     root.dir("home/Applications/GGLib GUI.app/Contents");
     let bundles = vec![
         root.0.path().join("Applications/gglib.app"),
         root.0.path().join("Applications/GGLib GUI.app"),
+        root.0.path().join("home/Applications/gglib.app"),
+        root.0.path().join("opt/gglib.app"),
+        root.0.path().join("srv/gglib.app"),
         root.0.path().join("home/Applications/GGLib GUI.app"),
     ];
-    let (read, asked) = reader(&[]);
+    let (read, asked) = reader(&[
+        (&cli, "0.35.0 (a1b2c3d4e5f6)"),
+        (&app_itself, "0.35.0 (ffffffffffff)"),
+    ]);
     let mut machine = search(OsString::new(), None);
     machine.apps = Apps::Bundles(bundles.clone());
 
@@ -324,14 +371,57 @@ fn a_mac_app_reports_the_version_its_info_plist_carries() {
         got,
         vec![
             "gglib_on_path = none found".to_owned(),
-            format!("desktop_app_1 = {} (0.35.0)", bundles[0].display()),
-            format!("desktop_app_2 = {} (version unknown)", bundles[2].display()),
+            format!(
+                "desktop_app_1 = {} (0.35.0, a1b2c3d4e5f6)",
+                bundles[0].display()
+            ),
+            format!("desktop_app_2 = {} (0.35.0)", bundles[2].display()),
+            format!("desktop_app_3 = {} (0.35.0)", bundles[3].display()),
+            // Its CLI was asked and gave nothing, so the plist's version stands.
+            format!("desktop_app_4 = {} (0.35.0)", bundles[4].display()),
+            format!("desktop_app_5 = {} (version unknown)", bundles[5].display()),
         ]
     );
-    assert!(
-        asked.lock().expect("the record").is_empty(),
-        "an app is never run"
+    assert_eq!(
+        *asked.lock().expect("the record"),
+        vec![cli, silent],
+        "only the CLI a bundle carries is run, never its app"
     );
+}
+
+/// The `gglib` inside a bundle that is also on `PATH`, as Homebrew links it,
+/// is asked once for both of its lines.
+#[test]
+fn a_bundled_gglib_that_is_also_on_path_is_asked_once() {
+    let root = Root::new();
+    plist(&root, "Applications/gglib.app", "gglib-gui");
+    let cli = root.in_bundle("Applications/gglib.app/Contents/MacOS/gglib");
+    let bundle = root.0.path().join("Applications/gglib.app");
+    let (read, asked) = reader(&[(&cli, "0.35.0 (a1b2c3d4e5f6)")]);
+    let mut machine = search(path_of(&[cli.parent().expect("its folder")]), None);
+    machine.apps = Apps::Bundles(vec![bundle.clone()]);
+
+    let got = lines(&machine, &read);
+
+    assert_eq!(
+        got.last(),
+        Some(&format!(
+            "desktop_app_1 = {} (0.35.0, a1b2c3d4e5f6)",
+            bundle.display()
+        ))
+    );
+    // On Windows a copy on `PATH` is `gglib.exe`, which the file in a bundle
+    // is not, so there the bundle's line is the only one that asks.
+    if cfg!(unix) {
+        assert_eq!(
+            got[0],
+            format!(
+                "gglib_on_path_1 = {} (0.35.0, a1b2c3d4e5f6, runs as `gglib`)",
+                cli.display()
+            )
+        );
+    }
+    assert_eq!(*asked.lock().expect("the record"), vec![cli]);
 }
 
 #[test]
@@ -341,7 +431,7 @@ fn a_linux_app_is_never_run_and_takes_the_version_of_the_gglib_beside_it() {
     let cli = root.gglib("usr/bin/gglib");
     let app = root.gglib("usr/bin/gglib-gui");
     let old_app = root.gglib("opt/bin/gglib-app");
-    let (read, asked) = reader(&[(&cli, "0.35.0")]);
+    let (read, asked) = reader(&[(&cli, "0.35.0 (a1b2c3d4e5f6)")]);
     let mut machine = search(path_of(&[&usr, &old]), None);
     machine.apps = Apps::OnPath(super::LINUX_APP_NAMES);
 
@@ -351,10 +441,10 @@ fn a_linux_app_is_never_run_and_takes_the_version_of_the_gglib_beside_it() {
         got,
         vec![
             format!(
-                "gglib_on_path_1 = {} (0.35.0, runs as `gglib`)",
+                "gglib_on_path_1 = {} (0.35.0, a1b2c3d4e5f6, runs as `gglib`)",
                 cli.display()
             ),
-            format!("desktop_app_1 = {} (0.35.0)", app.display()),
+            format!("desktop_app_1 = {} (0.35.0, a1b2c3d4e5f6)", app.display()),
             format!("desktop_app_2 = {} (version unknown)", old_app.display()),
         ]
     );
@@ -400,7 +490,7 @@ fn a_windows_install_folder_takes_the_version_of_the_gglib_inside() {
 }
 
 #[test]
-fn a_copy_answers_its_version_and_anything_else_reads_as_unknown() {
+fn a_copy_answers_its_build_and_anything_else_reads_as_unknown() {
     let root = Root::new();
     let answers = root.stand_in("ok", "print gglib 0.34.0 (a1b2c3d4e5f6)");
     let fails = root.stand_in("fails", "print gglib 0.34.0\nexit 1");
@@ -408,13 +498,21 @@ fn a_copy_answers_its_version_and_anything_else_reads_as_unknown() {
     let reads = root.stand_in("reads", "read\nprint gglib 0.1.0");
     let wait = Duration::from_secs(5);
 
-    assert_eq!(read_version(&answers, wait).as_deref(), Some("0.34.0"));
-    assert_eq!(read_version(&fails, wait), None);
-    assert_eq!(read_version(&noise, wait), None);
+    assert_eq!(
+        read_build(&answers, wait),
+        Some(build("0.34.0 (a1b2c3d4e5f6)"))
+    );
+    assert_eq!(read_build(&fails, wait), None);
+    assert_eq!(read_build(&noise, wait), None);
     // Nothing on stdin: `read` meets the end of input at once. With a stdin
-    // left open it would read until the wait was up, and have no version.
-    assert_eq!(read_version(&reads, wait).as_deref(), Some("0.1.0"));
-    assert_eq!(read_version(&root.0.path().join("missing"), wait), None);
+    // left open it would read until the wait was up, and have no build. It
+    // prints no commit, as every gglib before 0.2 did, so it has a version
+    // alone.
+    assert_eq!(
+        read_build(&reads, wait),
+        Some(Build::of_version("0.1.0".to_owned()))
+    );
+    assert_eq!(read_build(&root.0.path().join("missing"), wait), None);
 }
 
 /// The copy is a wrapper that starts a program and waits for it, as a
@@ -427,7 +525,7 @@ fn a_copy_that_hangs_is_killed_and_reads_as_unknown() {
     let hangs = gglib_test_proc::wrap(&root.dir("hangs"), "gglib", &sleeps);
 
     let started = Instant::now();
-    let got = read_version(&hangs, Duration::from_millis(300));
+    let got = read_build(&hangs, Duration::from_millis(300));
 
     assert_eq!(got, None);
     assert!(

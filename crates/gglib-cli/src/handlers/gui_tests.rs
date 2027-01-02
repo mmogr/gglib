@@ -126,18 +126,36 @@ fn a_mac_install_opens_the_app_beside_it_then_the_one_in_applications() {
     assert_eq!(installed_app(Os::Mac, &bin, &roots), Some(beside));
 }
 
-/// An app whose version differs from the command's is named before it
-/// opens; the same version, or none to read, says nothing.
+/// An app that is another build than the command is named before it opens:
+/// another version, or the command's version from another commit. The same
+/// build, an app that names no commit at the command's version, and an app
+/// with nothing to read, say nothing.
 #[test]
-fn a_mac_app_of_another_version_is_named_before_it_opens() {
+fn a_mac_app_of_another_build_is_named_before_it_opens() {
     let app = Path::new("/Applications/gglib.app");
+    let build = |version: &str, commit: Option<&str>| Build {
+        version: version.to_owned(),
+        commit: commit.map(str::to_owned),
+    };
+    let own = build("0.37.0", Some("a1b2c3d4e5f6"));
 
     assert_eq!(
-        version_note(app, Some("0.21.0"), "0.37.0").as_deref(),
-        Some("Opening gglib 0.21.0 at /Applications/gglib.app; this command is 0.37.0.")
+        version_note(app, Some(&build("0.21.0", None)), &own).as_deref(),
+        Some(
+            "Opening gglib 0.21.0 at /Applications/gglib.app; \
+             this command is 0.37.0 (a1b2c3d4e5f6)."
+        )
     );
-    assert_eq!(version_note(app, Some("0.37.0"), "0.37.0"), None);
-    assert_eq!(version_note(app, None, "0.37.0"), None);
+    assert_eq!(
+        version_note(app, Some(&build("0.37.0", Some("0f9e8d7c6b5a"))), &own).as_deref(),
+        Some(
+            "Opening gglib 0.37.0 (0f9e8d7c6b5a) at /Applications/gglib.app; \
+             this command is 0.37.0 (a1b2c3d4e5f6)."
+        )
+    );
+    assert_eq!(version_note(app, Some(&own), &own), None);
+    assert_eq!(version_note(app, Some(&build("0.37.0", None)), &own), None);
+    assert_eq!(version_note(app, None, &own), None);
 }
 
 #[test]

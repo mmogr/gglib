@@ -82,6 +82,7 @@ This crate is used by:
 - **`gglib-cli`** — `--version` and `--help` output, and the daemon build-skew warning
 - **`gglib-app`** (`src-tauri/`) — macOS About metadata
 - **`gglib-axum`** — the `/health` body and the `/api/version` endpoint
+- **`gglib-db`** — the build each row of the loop guard's log is stamped with
 - **`gglib-mcp`** and **`gglib-proxy`** — the version in MCP `clientInfo` / `serverInfo`
 
 ## Build Process

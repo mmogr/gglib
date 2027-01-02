@@ -976,7 +976,8 @@ sets `loop_guard_ended`.
 Every decision is also written to the loop guard's log in gglib's database,
 which outlives the daemon: a row per request the guard noted or ended (an
 ended request's row reads as a noted one: the log has no column that tells
-them apart), and, per UTC day, model and gglib version, a count of the
+them apart), and, per UTC day, model and gglib build (its version and the
+commit it was built from), a count of the
 requests it scanned (nothing is scanned with the guard off). Read it with `gglib proxy trips`,
 `GET /api/proxy/loop-guard-trips`, or the panel under the setting. A row is the
 guard's decision, not a delivery — a noted request can still reach the model

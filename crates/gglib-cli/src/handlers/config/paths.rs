@@ -30,7 +30,7 @@ pub(crate) fn execute() -> Result<()> {
     let paths = ResolvedPaths::resolve()?;
     println!("{paths}");
     println!("schema_generation = {}", gglib_db::SCHEMA_GENERATION);
-    let read = |bin: &std::path::Path| copy_version::read_version(bin, copy_version::VERSION_WAIT);
+    let read = |bin: &std::path::Path| copy_version::read_build(bin, copy_version::VERSION_WAIT);
     for line in copies::lines(&copies::Search::here(), &read) {
         println!("{line}");
     }

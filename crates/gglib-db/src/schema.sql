@@ -315,8 +315,9 @@ CREATE TABLE loop_guard_trips (
 
 CREATE INDEX idx_loop_guard_trips_recorded_at ON loop_guard_trips(recorded_at);
 
--- A row per UTC day, model and gglib version, counting the requests the
--- guard scanned.
+-- A row per UTC day, model and gglib build, counting the requests the
+-- guard scanned. `gglib_version` holds the build as `gglib --version` prints
+-- it, version and commit.
 CREATE TABLE loop_guard_scans (
     day           INTEGER NOT NULL,
     model_name    TEXT    NOT NULL,
