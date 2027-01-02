@@ -199,12 +199,12 @@ jobs:
             || { echo "::error::no numbered candidate found (got '$candidate')"; exit 1; }
           candidate_n=${BASH_REMATCH[1]}
 
-          branch="chore(deps)/$ENGINE-$candidate"
+          branch="fix(deps)/$ENGINE-$candidate"
           # An assignment, so a failed lookup stops the step rather than
           # reading as a pull request that exists.
           proposed=$(gh pr list -R "$GITHUB_REPOSITORY" --state all --head "$branch" --json number -q length)
           waiting=$(gh pr list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json headRefName \
-            -q "[.[] | select(.headRefName | startswith(\"chore(deps)/$ENGINE-\"))] | .[0].headRefName // empty")
+            -q "[.[] | select(.headRefName | startswith(\"fix(deps)/$ENGINE-\"))] | .[0].headRefName // empty")
           if [[ $proposed == 0 ]] && git ls-remote --exit-code --heads origin "refs/heads/$branch" > /dev/null; then
             echo "::error::$branch exists with no pull request, from a run that stopped before opening one. Delete the branch, or open its pull request by hand."
             exit 1
@@ -652,7 +652,7 @@ jobs:
           {
             echo "current=$current"
             echo "candidate=$candidate"
-            echo "branch=chore(deps)/$ENGINE-$candidate"
+            echo "branch=fix(deps)/$ENGINE-$candidate"
             echo "asked=$asked"
           } >> "$GITHUB_OUTPUT"
           printf '%s\n' "$recorder" > "$RUNNER_TEMP/recorder.txt"
@@ -700,7 +700,10 @@ jobs:
           BRANCH: ${{ steps.take.outputs.branch }}
           BASE: ${{ github.event.repository.default_branch || github.ref_name }}
         run: |
-          subject="chore(deps): move $PRODUCT's pin from $CURRENT to $CANDIDATE"
+          # A fix, not a chore: the engine is what a user runs, so a moved
+          # pin is listed in CHANGELOG.md and opens the release pull request
+          # (release-please-config.json hides chore).
+          subject="fix(deps): move $PRODUCT's pin from $CURRENT to $CANDIDATE"
           git switch -c "$BRANCH"
           git -c user.name=mmogr -c user.email=172192206+mmogr@users.noreply.github.com \
             commit -m "$subject"

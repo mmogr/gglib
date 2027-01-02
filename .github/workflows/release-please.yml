@@ -1,8 +1,12 @@
-# Keeps main's standing release pull request, "chore(main): release X.Y.Z",
-# up to date with main. release-please reads the commit types since the last
-# release and works out the next version (release-please-config.json says
-# how): a feat or a breaking change starts the next minor, from 1.0.0 a
-# breaking change the next major, and anything else the next patch. It
+# Opens main's release pull request, "chore(main): release X.Y.Z", and keeps
+# it up to date with main. release-please reads the commit types since the
+# last release and works out the next version (release-please-config.json
+# says how): a feat or a breaking change starts the next minor, from 1.0.0 a
+# breaking change the next major, and anything else the next patch. It opens
+# the pull request only once a feat, a fix, a perf, a revert, a breaking
+# change of any type or a commit with a Release-As line has merged since the
+# last release: the other types are hidden in the config, so without one of
+# those they open none, and they ship with the next release. It
 # writes the version into Cargo.toml, package.json and the manifest, and
 # adds the changes to CHANGELOG.md. Merging the pull request changes main's
 # version, and CI's release job (release-tag.yml) tags and releases it.

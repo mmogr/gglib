@@ -187,9 +187,10 @@ updates:
   # The release-please CLI that release-please.yml runs, pinned with a
   # lockfile of its own so a new version arrives as a pull request. Nothing in
   # PR CI runs it: release-please.yml runs only after CI passes on a branch
-  # that releases, so a version is first used by the next update of the
-  # release PR, which shows what it did before anything ships. A major is
-  # bumped by hand, as the actions only a release runs are below.
+  # that releases, so a version is first used by the next run of
+  # release-please.yml, and the next release PR shows what it did before
+  # anything ships. A major is bumped by hand, as the actions only a release
+  # runs are below.
   #
   # The package is under scripts/, not .github/: GitHub refuses a Dependabot
   # pull request that changes a file under .github/ unless the ecosystem is
