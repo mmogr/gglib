@@ -12,7 +12,7 @@
 //! answer text or a tool call is logged in the step that forgets the run's
 //! thinking line, and once a payload is logged its reasoning feeds that
 //! line. A payload with no choice (a usage total, an error) says nothing of
-//! the thinking and is not read. A payload's completion id, when it carries
+//! the thinking. A payload's completion id, when it carries
 //! one, is kept as the newest ([`completion_id`]) before it is logged. While
 //! the reply is read, a press a person asks for goes to the same proxy,
 //! naming that id and the body's model ([`RunLog::pressing`]).
@@ -158,7 +158,7 @@ async fn read_reply(
                 log.completion(id);
             }
             let failure = parsed.as_ref().and_then(in_stream_error);
-            let events = parsed.as_ref().map(reply_events).unwrap_or_default();
+            let events = parsed.as_ref().map(events_of).unwrap_or_default();
             let ends = events.iter().any(LlmStreamEvent::ends_thinking);
             let logged = if ends {
                 log.append_ending_thinking(data)
@@ -192,20 +192,6 @@ async fn read_reply(
         "upstream_error",
         "The reply ended before it was finished.",
     ))
-}
-
-/// What a payload carries of the reply, read only when it has a choice: a
-/// role, a piece of thinking, of text or of a tool call, a finish.
-fn reply_events(payload: &Value) -> Vec<LlmStreamEvent> {
-    let has_choice = payload
-        .get("choices")
-        .and_then(Value::as_array)
-        .is_some_and(|choices| !choices.is_empty());
-    if has_choice {
-        events_of(payload)
-    } else {
-        Vec::new()
-    }
 }
 
 /// The run error an error frame carries, when `value` is one.
