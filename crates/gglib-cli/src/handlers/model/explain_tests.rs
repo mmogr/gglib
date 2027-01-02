@@ -375,7 +375,7 @@ async fn the_launch_is_the_runtimes_plan_through_the_one_shot_runtime() {
         "{text}"
     );
     let file = model.file_path.display().to_string();
-    let first: Vec<(&str, Option<&str>)> = explanation.plan.args[..5]
+    let first: Vec<(&str, Option<&str>)> = explanation.plan.args[..4]
         .iter()
         .map(|a| (a.flag.as_str(), a.value.as_deref()))
         .collect();
@@ -385,7 +385,6 @@ async fn the_launch_is_the_runtimes_plan_through_the_one_shot_runtime() {
             ("-m", Some(file.as_str())),
             ("--host", Some("127.0.0.1")),
             ("--port", Some("0")),
-            ("--metrics", None),
             ("--parallel", Some("1")),
         ]
     );

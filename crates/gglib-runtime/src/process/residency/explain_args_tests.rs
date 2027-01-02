@@ -101,7 +101,6 @@ fn every_llama_flag_has_a_reason() {
         ("-m", ModelAuthor),
         ("--host", Gglib),
         ("--port", Gglib),
-        ("--metrics", Gglib),
         ("--parallel", Gglib),
         ("-c", You),
         ("--jinja", Gglib),
@@ -125,7 +124,6 @@ fn every_llama_flag_has_a_reason() {
         "-m",
         "--host",
         "--port",
-        "--metrics",
         "--parallel",
         "-c",
         "--jinja",
@@ -159,12 +157,11 @@ fn the_port_is_any_free_one_and_the_line_is_the_tokens_in_order() {
     assert!(port.reason.starts_with("any free port"), "{}", port.reason);
     let line = plan.command_line(Shell::Posix);
     assert_eq!(
-        line.args[..5],
+        line.args[..4],
         [
             "-m /nonexistent/qwen.gguf",
             "--host 127.0.0.1",
             "--port 0",
-            "--metrics",
             "--parallel 1"
         ]
     );

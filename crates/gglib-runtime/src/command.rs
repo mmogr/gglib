@@ -222,7 +222,6 @@ pub(crate) fn launch_tokens(config: &ServerConfig, port: &str) -> Vec<Token> {
     with(&mut tokens, "-m", config.model_path.clone());
     with(&mut tokens, "--host", "127.0.0.1");
     with(&mut tokens, "--port", port);
-    bare(&mut tokens, "--metrics");
 
     // Serialize concurrent requests onto a single slot.
     //
