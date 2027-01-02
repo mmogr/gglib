@@ -110,8 +110,7 @@ pub fn relayed_error(err: &serde_json::Value) -> (String, String, String) {
 
 /// One `data:` payload, other than `[DONE]`, parsed as JSON.
 pub(super) fn frame_json(data: &str) -> Result<serde_json::Value> {
-    serde_json::from_str(data)
-        .map_err(|e| anyhow!("SSE frame JSON parse error: {e} — data: {data}"))
+    serde_json::from_str(data).map_err(|e| anyhow!("SSE frame JSON parse error: {e}"))
 }
 
 /// The completion id a parsed `data:` frame carries: its top-level `id`,
@@ -189,7 +188,7 @@ pub fn events_of(parsed: &serde_json::Value) -> Vec<LlmStreamEvent> {
         if let Some(usage_event) = usage_event {
             return vec![usage_event];
         }
-        tracing::debug!(frame = %parsed, "SSE frame has no 'choices' entries — skipping");
+        tracing::debug!("SSE frame has no 'choices' entries — skipping");
         return vec![];
     }
     let choice = &choices[0];
@@ -425,6 +424,28 @@ mod tests {
             frame_json("{ broken json }").is_err(),
             "malformed JSON should return Err"
         );
+    }
+
+    /// The error of a frame that is not JSON does not hold the frame: its
+    /// text is the engine's, and an error is logged and shown.
+    #[test]
+    fn a_malformed_frames_error_does_not_hold_the_frame() {
+        let error = frame_json("{ broken FRAME-SECRET }").unwrap_err();
+        let text = format!("{error:#}");
+        assert!(!text.contains("FRAME-SECRET"), "{text}");
+    }
+
+    /// A frame with no choice is skipped, and the log says that one was,
+    /// with nothing of what it held.
+    #[test]
+    fn a_frame_with_no_choices_is_skipped_without_its_content_in_the_log() {
+        let frame = serde_json::json!({ "timings": { "note": "NOCHOICE-SECRET" } });
+        let (events, log) = crate::log_capture::logged(|| events_of(&frame));
+        assert!(events.is_empty());
+        // The line was reached and read: without this, a capture that caught
+        // nothing would pass the check below.
+        assert!(log.contains("skipping"), "the skip was not logged: {log}");
+        assert!(!log.contains("NOCHOICE-SECRET"), "{log}");
     }
 
     #[test]
