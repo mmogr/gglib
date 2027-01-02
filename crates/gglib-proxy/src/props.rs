@@ -206,7 +206,10 @@ fn parse_props(status: reqwest::StatusCode, body: &str) -> PropsReading {
             p.default_generation_settings.and_then(|d| d.params),
             p.chat_template_caps,
         ),
-        Err(e) => PropsReading::unreadable(format!("failed to parse /props response: {e}")),
+        Err(e) => PropsReading::unreadable(format!(
+            "failed to parse /props response: {}",
+            gglib_core::parse_fault::ParseFault::from(&e)
+        )),
     }
 }
 

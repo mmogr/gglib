@@ -131,7 +131,7 @@ fn read_client_layer(
         // recorded rather than swallowed, and one unreadable field does not
         // discard the rest of the client's sampling layer.
         debug!(
-            issues = %issues.iter().map(ToString::to_string).collect::<Vec<_>>().join(", "),
+            issues = %issues.iter().map(FieldIssue::logged).collect::<Vec<_>>().join(", "),
             "client sampling: some fields were not usable as sent"
         );
     }

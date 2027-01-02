@@ -108,7 +108,7 @@ fn coalesce_for_capabilities(body: &mut Value, capabilities: ModelCapabilities) 
             Ok(m) => m,
             Err(e) => {
                 warn!(
-                    error = %e,
+                    fault = %crate::parse_fault::ParseFault::from(&e),
                     before = before_count,
                     "coalesce: failed to deserialise messages as Vec<ChatMessage>; \
                      leaving the message array unchanged. \
@@ -384,5 +384,20 @@ mod tests {
         shape_messages(&mut body, &ctx(ModelCapabilities::REQUIRES_STRICT_TURNS));
         assert_eq!(body["model"], "m");
         assert_eq!(body["anything_at_all"], json!({"deep": [1, 2]}));
+    }
+
+    /// A message sent as a bare string cannot be read as a message, and the
+    /// warning for it says so without the string.
+    #[test]
+    fn a_message_that_cannot_be_read_is_not_quoted_in_the_log() {
+        let mut body = json!({ "messages": ["PROMPT-SECRET"] });
+        let ((), log) = crate::log_capture::logged(|| {
+            shape_messages(&mut body, &ctx(ModelCapabilities::REQUIRES_STRICT_TURNS));
+        });
+        assert!(
+            log.contains("coalesce: failed"),
+            "the warning was not logged: {log}"
+        );
+        assert!(!log.contains("PROMPT-SECRET"), "{log}");
     }
 }

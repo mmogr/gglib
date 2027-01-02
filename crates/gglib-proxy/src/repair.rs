@@ -26,7 +26,7 @@
 
 use bytes::Bytes;
 use gglib_core::LlmStreamEvent;
-use gglib_core::request_pipeline::{Verdict, validate_tool_calls};
+use gglib_core::request_pipeline::{Verdict, Violation, validate_tool_calls};
 use serde_json::{Value, json};
 use tracing::{debug, warn};
 
@@ -85,7 +85,8 @@ pub enum Decision {
         /// The body to re-issue: the original with `tool_choice` forced to
         /// `"required"`.
         body: Bytes,
-        /// Rendered violations, for logging and the record.
+        /// The violations as a log line says them: each one's tool and
+        /// kind ([`Violation::logged`]).
         violations: Vec<String>,
     },
 }
@@ -133,7 +134,7 @@ pub fn decide(request_body: &[u8], response_body: &[u8], enabled: bool) -> Decis
             Decision::Forward(Skipped::Unvalidatable)
         }
         Verdict::Invalid(violations) => {
-            let rendered: Vec<String> = violations.iter().map(ToString::to_string).collect();
+            let rendered: Vec<String> = violations.iter().map(Violation::logged).collect();
             repair_body(&request).map_or_else(
                 || Decision::Forward(Skipped::Unreadable),
                 |body| Decision::Reissue {

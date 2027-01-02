@@ -34,6 +34,9 @@ use futures_util::stream;
 use serde_json::Value;
 use tracing::{debug, error, warn};
 
+use gglib_core::parse_fault::ParseFault;
+use gglib_core::ports::McpServiceError;
+
 use crate::server::AppState;
 
 use super::types::{
@@ -65,7 +68,11 @@ pub(crate) async fn post_mcp(
     let request: JsonRpcRequest = match serde_json::from_slice(&body) {
         Ok(r) => r,
         Err(e) => {
-            warn!("MCP: invalid JSON-RPC body: {e}");
+            warn!(
+                fault = %ParseFault::from(&e),
+                bytes = body.len(),
+                "MCP: a JSON-RPC body could not be read"
+            );
             return json_rpc_error_response(
                 StatusCode::BAD_REQUEST,
                 Value::Null,
@@ -79,7 +86,10 @@ pub(crate) async fn post_mcp(
     // half — a body that carries the wrong version. Checked before the
     // notification branch so it applies to those too.
     if request.jsonrpc != "2.0" {
-        warn!(jsonrpc = %request.jsonrpc, "MCP: unsupported JSON-RPC version");
+        warn!(
+            bytes = request.jsonrpc.len(),
+            "MCP: unsupported JSON-RPC version"
+        );
         return json_rpc_error_response(
             StatusCode::BAD_REQUEST,
             Value::Null,
@@ -87,7 +97,11 @@ pub(crate) async fn post_mcp(
         );
     }
 
-    debug!(method = %request.method, id = ?request.id, "MCP request");
+    debug!(
+        method = known_method(&request.method),
+        id = id_kind(request.id.as_ref()),
+        "MCP request"
+    );
 
     // Notification (no id) — return 202 Accepted
     if request.id.is_none() {
@@ -338,7 +352,22 @@ async fn handle_meta_tools_call(state: &AppState, id: Value, params: Option<Valu
                     sse_tool_result(id, super::call_result::from_upstream(tool_result))
                 }
                 Err(e) => {
-                    error!("MCP invoke_tool error for '{tool_id}': {e}");
+                    // The caller is sent the error. The log names the server,
+                    // which is one of this machine's own; the tool's name is
+                    // the caller's word, which nothing checked against what
+                    // the server lists, so it is not said. A server that could
+                    // not be started is said with its own words, as it is
+                    // wherever one fails to start.
+                    if let McpServiceError::StartFailed(why) = &e {
+                        error!(server = %server_id, reason = %why, "MCP: a tool's server could not be started");
+                    } else {
+                        error!(
+                            server = %server_id,
+                            kind = e.kind(),
+                            bytes = e.to_string().len(),
+                            "MCP: a tool call failed"
+                        );
+                    }
                     sse_tool_result(id, CallToolResult::error(e.to_string()))
                 }
             }
@@ -371,8 +400,11 @@ async fn handle_notification(
             .get(MCP_SESSION_HEADER)
             .and_then(|v| v.to_str().ok())
     {
-        sessions.mark_initialized(sid).await;
-        debug!(session_id = sid, "MCP session marked initialized");
+        // Only an id this gateway issued is said: any other is whatever a
+        // caller put in the header.
+        if sessions.mark_initialized(sid).await {
+            debug!(session_id = sid, "MCP session marked initialized");
+        }
     }
     StatusCode::ACCEPTED.into_response()
 }
@@ -394,6 +426,31 @@ fn validate_origin(headers: &HeaderMap) -> Result<(), Response> {
     }
     warn!(origin, "MCP: rejected request with disallowed Origin");
     Err(StatusCode::FORBIDDEN.into_response())
+}
+
+/// `method` as a log line says it: its name when it is one this gateway
+/// answers, and `other` for anything else a caller wrote there.
+fn known_method(method: &str) -> &'static str {
+    match method {
+        "initialize" => "initialize",
+        "ping" => "ping",
+        "tools/list" => "tools/list",
+        "tools/call" => "tools/call",
+        "notifications/initialized" => "notifications/initialized",
+        "notifications/cancelled" => "notifications/cancelled",
+        _ => "other",
+    }
+}
+
+/// The kind of a request's `id`, which may be any JSON a caller wrote.
+fn id_kind(id: Option<&Value>) -> &'static str {
+    match id {
+        None => "none",
+        Some(Value::Null) => "null",
+        Some(Value::Number(_)) => "number",
+        Some(Value::String(_)) => "string",
+        Some(_) => "other",
+    }
 }
 
 /// Verify the request carries a valid `Mcp-Session-Id`.

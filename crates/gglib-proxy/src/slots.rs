@@ -40,6 +40,8 @@ use serde::{Deserialize, Serialize};
 use tokio::time as tokio_time;
 use tracing::{debug, info, warn};
 
+use gglib_core::parse_fault::ParseFault;
+
 /// Tolerant `u64` deserializer: decodes a JSON number as usual, but treats
 /// any other JSON type (object, array, string, bool, `null`) as simply
 /// absent (`None`) rather than a hard parse error.
@@ -325,7 +327,10 @@ fn parse_slots_response(status: StatusCode, body: &str) -> SlotsPollResult {
                 .map(SlotSnapshot::with_tokens_in_use)
                 .collect(),
         ),
-        Err(e) => SlotsPollResult::Unreachable(format!("failed to parse /slots response: {e}")),
+        Err(e) => SlotsPollResult::Unreachable(format!(
+            "failed to parse /slots response: {}",
+            ParseFault::from(&e)
+        )),
     }
 }
 
@@ -844,6 +849,9 @@ pub fn slot_bin_path(slot_dir: &Path, model_id: u32, session_id: &str) -> PathBu
 ///
 /// The response `body` is included in the message either way — llama-server
 /// puts the actual reason there, otherwise invisible behind a bare status.
+/// That message is logged, as the one engine body that is (`CONTRIBUTING.md`,
+/// "What a log line may hold"): the request it answers holds a file name and
+/// nothing of a conversation.
 fn classify_slot_status(status: StatusCode, body: &str) -> SlotIoResult {
     if status.is_success() {
         return SlotIoResult::Ok;

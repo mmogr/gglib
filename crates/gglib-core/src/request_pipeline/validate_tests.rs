@@ -293,5 +293,60 @@ fn an_unknown_type_passes() {
     );
 }
 
+/// What a log line says of a violation holds no word the model chose: not
+/// the name of a tool nobody offered, nor a property nobody declared.
+#[test]
+fn a_violation_is_logged_without_the_models_own_words() {
+    let said = |kind: ViolationKind, function: &str, pointer: &str| {
+        Violation {
+            call_index: 0,
+            function: function.to_owned(),
+            pointer: pointer.to_owned(),
+            kind,
+        }
+        .logged()
+    };
+    assert_eq!(
+        said(ViolationKind::UnknownFunction, "NAME-SECRET", ""),
+        "unknown_function (its name is not said)"
+    );
+    assert_eq!(
+        said(
+            ViolationKind::UnexpectedProperty,
+            "read_file",
+            "/KEY-SECRET"
+        ),
+        "read_file: a property that was not declared"
+    );
+    assert_eq!(
+        said(ViolationKind::MissingRequired, "read_file", "/path"),
+        "read_file: /path: missing_required"
+    );
+    assert_eq!(
+        said(ViolationKind::MalformedArguments, "read_file", ""),
+        "read_file: arguments: malformed_arguments"
+    );
+}
+
+/// A kind's name is the tag it is serialized under.
+#[test]
+fn a_kinds_name_is_its_serialized_tag() {
+    for kind in [
+        ViolationKind::MalformedArguments,
+        ViolationKind::ArgumentsNotObject,
+        ViolationKind::UnknownFunction,
+        ViolationKind::MissingRequired,
+        ViolationKind::WrongType {
+            expected: "integer".to_owned(),
+            actual: "string".to_owned(),
+        },
+        ViolationKind::NotInEnum,
+        ViolationKind::UnexpectedProperty,
+    ] {
+        let tag = serde_json::to_value(&kind).unwrap()["kind"].clone();
+        assert_eq!(tag, kind.name());
+    }
+}
+
 #[path = "validate_unjudged_tests.rs"]
 mod validate_unjudged_tests;

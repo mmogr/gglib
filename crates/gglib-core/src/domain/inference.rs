@@ -687,6 +687,20 @@ impl FieldIssue {
     }
 }
 
+impl FieldIssue {
+    /// What a log line says of this issue: the field and what became of it,
+    /// without the value the client sent.
+    #[must_use]
+    pub fn logged(&self) -> String {
+        match self {
+            Self::Normalised { field, .. } => format!("{field} read in another form"),
+            Self::Rejected {
+                field, expected, ..
+            } => format!("{field} dropped (expected {expected})"),
+        }
+    }
+}
+
 impl fmt::Display for FieldIssue {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
