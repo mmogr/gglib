@@ -97,7 +97,6 @@ fn llama_why(flag: &str, resolved: &LlamaResolutions, request: &LaunchRequest) -
             Gglib,
             "any free port; a load takes the next free one above the base, and the endpoint's port does not move",
         ),
-        "--metrics" => why("metrics", Gglib, "the dashboard reads them"),
         "--parallel" => why(
             "parallel",
             Gglib,

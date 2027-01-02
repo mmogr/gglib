@@ -54,7 +54,7 @@ fn a_model_asked_nothing_launches_on_the_floor_context_with_no_gpu_layer_count()
     assert_eq!(
         args,
         arguments(
-            "-m /models/a-model.gguf --host 127.0.0.1 --port 5500 --metrics --parallel 1 \
+            "-m /models/a-model.gguf --host 127.0.0.1 --port 5500 --parallel 1 \
              -c 4096 --cache-ram 4096 --cache-type-k q8_0 --cache-type-v q8_0"
         )
     );
@@ -69,7 +69,7 @@ fn a_tagged_model_launches_with_what_its_tags_turn_on() {
     assert_eq!(
         launched(&["mtp"], &ServerConfigOptions::default(), None),
         arguments(
-            "-m /models/a-model.gguf --host 127.0.0.1 --port 5500 --metrics --parallel 1 \
+            "-m /models/a-model.gguf --host 127.0.0.1 --port 5500 --parallel 1 \
              -c 4096 --cache-ram 4096 --cache-type-k q8_0 --cache-type-v q8_0 \
              --spec-type draft-mtp --spec-draft-n-max 2 --spec-draft-p-min 0.75"
         )
@@ -81,7 +81,7 @@ fn a_tagged_model_launches_with_what_its_tags_turn_on() {
             Some("/models/a-model.mmproj.gguf"),
         ),
         arguments(
-            "-m /models/a-model.gguf --host 127.0.0.1 --port 5500 --metrics --parallel 1 \
+            "-m /models/a-model.gguf --host 127.0.0.1 --port 5500 --parallel 1 \
              -c 4096 --jinja --mmproj /models/a-model.mmproj.gguf --reasoning-format deepseek \
              --cache-ram 4096 --cache-type-k q8_0 --cache-type-v q8_0 \
              --spec-type draft-mtp --spec-draft-n-max 2 --spec-draft-p-min 0.75"
@@ -123,7 +123,7 @@ fn a_pinned_launch_passes_the_cascades_options_and_no_sampling() {
     assert_eq!(
         launched(&["mtp", "reasoning"], &pin.resolved_options(), None),
         arguments(
-            "-m /models/a-model.gguf --host 127.0.0.1 --port 5500 --metrics --parallel 1 \
+            "-m /models/a-model.gguf --host 127.0.0.1 --port 5500 --parallel 1 \
              -c 8192 --no-jinja --slot-save-path /slots --cache-ram 4096 --cache-reuse 256 \
              --cache-type-k q8_0 --cache-type-v q8_0 \
              --spec-type draft-mtp --spec-draft-n-max 4 --spec-draft-p-min 0.6 \
@@ -139,7 +139,7 @@ fn an_embedding_model_launches_restricted_to_embeddings() {
     assert_eq!(
         launched(&["embedding"], &ServerConfigOptions::default(), None),
         arguments(
-            "-m /models/a-model.gguf --host 127.0.0.1 --port 5500 --metrics --parallel 1 \
+            "-m /models/a-model.gguf --host 127.0.0.1 --port 5500 --parallel 1 \
              -c 4096 --embeddings --cache-ram 4096 --cache-type-k q8_0 --cache-type-v q8_0"
         )
     );
