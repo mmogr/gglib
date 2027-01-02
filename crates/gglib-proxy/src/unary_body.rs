@@ -99,7 +99,7 @@ async fn relayed(status: reqwest::StatusCode, response: reqwest::Response) -> Re
     let error_bytes = response.bytes().await.unwrap_or_default();
     warn!(
         status = status.as_u16(),
-        body = %String::from_utf8_lossy(&error_bytes),
+        bytes = error_bytes.len(),
         "upstream llama-server returned error"
     );
     let status = StatusCode::from_u16(status.as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);

@@ -36,8 +36,8 @@
 //! counts the rest in [`ClientFieldNames::untracked`] rather than silently
 //! dropping them: a bound nobody can see is indistinguishable from a bound
 //! nobody hit. **Names only, never values** — a client's `temperature` is its
-//! business, and a rejected value is already rendered into the `debug!` line by
-//! [`FieldIssue`]'s `Display`.
+//! business, and the `debug!` line for a rejected value names the field and
+//! no more ([`FieldIssue::logged`]).
 //!
 //! [ADR 0001]: https://github.com/mmogr/gglib/blob/main/docs/adr/0001-runtime-capability-tiers.md
 //! [ADR 0007]: https://github.com/mmogr/gglib/blob/main/docs/adr/0007-ask-the-server-for-template-capabilities.md

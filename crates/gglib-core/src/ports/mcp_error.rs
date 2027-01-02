@@ -57,3 +57,23 @@ pub enum McpServiceError {
     #[error("'{0}' is gglib's own tools and is never opened to devices")]
     NeverOpened(String),
 }
+
+impl McpServiceError {
+    /// Which failure this is, in a word a log line can hold: the error's own
+    /// text can carry what a server or a caller wrote.
+    #[must_use]
+    pub const fn kind(&self) -> &'static str {
+        match self {
+            Self::Repository(_) => "repository",
+            Self::StartFailed(_) => "start_failed",
+            Self::StopFailed(_) => "stop_failed",
+            Self::NotRunning(_) => "not_running",
+            Self::ToolError(_) => "tool_error",
+            Self::InvalidConfig(_) => "invalid_config",
+            Self::NameTaken(_) => "name_taken",
+            Self::NameReserved(_) => "name_reserved",
+            Self::BlankEnvValue(_) => "blank_env_value",
+            Self::NeverOpened(_) => "never_opened",
+        }
+    }
+}

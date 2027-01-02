@@ -128,6 +128,48 @@ pub enum ViolationKind {
     UnexpectedProperty,
 }
 
+impl ViolationKind {
+    /// The kind's name, as it is serialized.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::MalformedArguments => "malformed_arguments",
+            Self::ArgumentsNotObject => "arguments_not_object",
+            Self::UnknownFunction => "unknown_function",
+            Self::MissingRequired => "missing_required",
+            Self::WrongType { .. } => "wrong_type",
+            Self::NotInEnum => "not_in_enum",
+            Self::UnexpectedProperty => "unexpected_property",
+        }
+    }
+}
+
+impl Violation {
+    /// What a log line says of this violation: the tool, where in its
+    /// arguments, and the kind.
+    ///
+    /// Every step of a pointer is a name the tool's schema declares, except
+    /// the last step to a property nobody declared: that key is the model's
+    /// own words. So may be the name of a call no schema was found for, which
+    /// is a tool that was not offered, or one offered with no `parameters`.
+    /// Neither is said.
+    #[must_use]
+    pub fn logged(&self) -> String {
+        let at = if self.pointer.is_empty() {
+            "arguments"
+        } else {
+            &self.pointer
+        };
+        match self.kind {
+            ViolationKind::UnknownFunction => "unknown_function (its name is not said)".to_owned(),
+            ViolationKind::UnexpectedProperty => {
+                format!("{}: a property that was not declared", self.function)
+            }
+            _ => format!("{}: {at}: {}", self.function, self.kind.name()),
+        }
+    }
+}
+
 impl fmt::Display for Violation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let where_ = if self.pointer.is_empty() {
@@ -472,7 +514,7 @@ fn type_matches(value: &Value, expected: &str) -> bool {
         // found.
         unknown => {
             debug!(
-                r#type = unknown,
+                bytes = unknown.len(),
                 "tool schema names a type this validator does not know; not checked"
             );
             true

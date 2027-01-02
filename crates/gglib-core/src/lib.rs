@@ -16,6 +16,7 @@ pub mod is_local_origin;
 #[cfg(any(test, feature = "test-utils"))]
 pub mod log_capture;
 pub mod normalize;
+pub mod parse_fault;
 pub mod paths;
 pub mod ports;
 pub mod request_pipeline;

@@ -45,6 +45,35 @@ fn response(arguments: &str) -> Vec<u8> {
     .unwrap()
 }
 
+/// What a re-issue says of its violations is what the log prints, so it
+/// does not hold the name of a tool nobody offered, which is the model's own
+/// word. (A property nobody declared is held out by `Violation::logged`, and
+/// tested with it.)
+#[test]
+fn a_reissues_violations_hold_no_word_the_model_chose() {
+    let called = serde_json::to_vec(&json!({
+        "choices": [{
+            "message": {
+                "role": "assistant",
+                "tool_calls": [{
+                    "type": "function",
+                    "function": {"name": "NAME-SECRET", "arguments": "{}"}
+                }]
+            }
+        }]
+    }))
+    .unwrap();
+
+    let d = decide(&request(&json!("auto")), &called, true);
+
+    let Decision::Reissue { violations, .. } = d else {
+        panic!("expected a re-issue, got {d:?}");
+    };
+    assert!(!violations.is_empty());
+    let said = violations.join("; ");
+    assert!(!said.contains("SECRET"), "{said}");
+}
+
 /// The measured Llama 3.2 failure: an integer field carrying a string.
 #[test]
 fn a_schema_violation_on_the_auto_path_is_reissued() {

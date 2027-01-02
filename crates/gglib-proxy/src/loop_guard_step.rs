@@ -143,7 +143,7 @@ pub(crate) fn run(
     if tripped_before {
         warn!(
             model = %model_name,
-            verdict = ?tripped,
+            detector = ?trip,
             "loop guard ending a run that kept repeating after its note"
         );
         record_ended(metrics, model_name, body.len(), trip, now);
@@ -154,7 +154,7 @@ pub(crate) fn run(
     // detector.
     warn!(
         model = %model_name,
-        verdict = ?tripped,
+        detector = ?trip,
         "loop guard forwarding request with a note"
     );
     let Some(note) = LoopGuardNote::for_verdict(&tripped) else {

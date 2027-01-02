@@ -44,6 +44,7 @@ use crate::models::{EmbeddingsRoutingEnvelope, ErrorResponse};
 use crate::server::{AppState, handle_runtime_error, refuse_unresolved};
 use crate::unary_body::{Exchange, answer_with, exchange};
 use gglib_core::domain::capability_tags;
+use gglib_core::parse_fault::ParseFault;
 
 /// Handle an embeddings request — ensure the model is running, then proxy.
 #[expect(
@@ -70,7 +71,11 @@ pub(crate) async fn embeddings(
     let envelope: EmbeddingsRoutingEnvelope = match serde_json::from_slice(&body) {
         Ok(env) => env,
         Err(e) => {
-            error!("Failed to parse embeddings request: {e}");
+            error!(
+                fault = %ParseFault::from(&e),
+                bytes = body.len(),
+                "an embeddings request could not be read"
+            );
             return (
                 StatusCode::BAD_REQUEST,
                 Json(ErrorResponse::invalid_request(&format!(

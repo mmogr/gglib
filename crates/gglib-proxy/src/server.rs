@@ -23,6 +23,7 @@ use gglib_core::Settings;
 use gglib_core::cache_metrics::CacheMetricsStore;
 use gglib_core::domain::InferenceConfig;
 use gglib_core::domain::defects::LoopGuardTrip;
+use gglib_core::parse_fault::ParseFault;
 use gglib_core::ports::{Admission, ModelCatalogPort, ModelRuntimeError, ModelRuntimePort};
 use gglib_core::ports::{
     AgentRunStarter, HubChatsPort, ImageGenerationPort, RemoteGatewayPort, RunsPort,
@@ -451,7 +452,7 @@ pub(crate) async fn complete_chat(
         match crate::slots::sanitize_session_id(sid) {
             Ok(s) => Some(s),
             Err(e) => {
-                tracing::warn!("Invalid session ID in header: {}", e);
+                tracing::warn!(bytes = sid.len(), "a session id header was refused");
                 return crate::refusal::invalid(format!(
                     "{e}: a session id is up to 64 letters, digits, - or _"
                 ));
@@ -495,7 +496,11 @@ pub(crate) async fn complete_chat(
     let envelope: ChatRoutingEnvelope = match serde_json::from_slice(&body) {
         Ok(env) => env,
         Err(e) => {
-            error!("Failed to parse request: {e}");
+            error!(
+                fault = %ParseFault::from(&e),
+                bytes = body.len(),
+                "a chat request could not be read"
+            );
             return (
                 StatusCode::BAD_REQUEST,
                 Json(ErrorResponse::invalid_request(&format!(

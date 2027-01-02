@@ -14,14 +14,15 @@ This document is the definitive engineering guide to how the project's own chang
 6. [Model Architecture Registry](#model-architecture-registry)
 7. [Concurrency Model](#concurrency-model)
 8. [Subprocess Invocation](#subprocess-invocation)
-9. [Crate Boundaries](#crate-boundaries)
-10. [Documentation Standards](#documentation-standards)
-11. [Architecture Decision Records](#architecture-decision-records)
-12. [Badges Pipeline](#badges-pipeline)
-13. [Development Workflow](#development-workflow)
-14. [CI Pipeline](#ci-pipeline)
-15. [Issue & PR Labeling](#issue--pr-labeling)
-16. [Pull Request Checklist](#pull-request-checklist)
+9. [What a log line may hold](#what-a-log-line-may-hold)
+10. [Crate Boundaries](#crate-boundaries)
+11. [Documentation Standards](#documentation-standards)
+12. [Architecture Decision Records](#architecture-decision-records)
+13. [Badges Pipeline](#badges-pipeline)
+14. [Development Workflow](#development-workflow)
+15. [CI Pipeline](#ci-pipeline)
+16. [Issue & PR Labeling](#issue--pr-labeling)
+17. [Pull Request Checklist](#pull-request-checklist)
 
 ---
 
@@ -275,6 +276,23 @@ let mut child = Command::new("cmake")
     .stderr(Stdio::piped())
     .spawn()?;
 ```
+
+---
+
+## What a log line may hold
+
+A log line, a `tracing` field and an error a log line prints hold **ids, statuses, counts and sizes**. They do not hold text that a client, a model, an engine or a tool server wrote: a request body or a part of one, a reply's text or reasoning, a tool call's arguments or result, a stream frame, an engine's error body. That text goes to the person's screen and to the chat database. A log file stays on disk, and it is what a person attaches to a bug report.
+
+- **Say the size.** `bytes = body.len()`, where the body would have gone.
+- **A parse error is not printed as it is.** serde's error quotes what it found: `invalid type: string "…"` holds the whole string. Print `gglib_core::parse_fault::ParseFault::from(&e)`, the kind of fault and its position.
+- **A name is logged when gglib or the request offered it.** A tool or property name a model made up is the model's own words.
+- **The one who sent it may be told.** An error answered to the client that sent the request, or shown to the person at the machine, may quote it.
+- **A test reads the log back.** A path that carries a conversation has a test that sends marked text through it, causes its failures, and finds none of the text in the log (`gglib_core::log_capture`; `crates/gglib-proxy/tests/integration_log_privacy.rs` is one). It also asserts a line it expects, so a capture that caught nothing fails it.
+
+Two exceptions, each an answer to a request that holds nothing of a conversation:
+
+- An MCP server's own error output, when the server cannot be started or its tools cannot be listed (`crates/gglib-mcp/src/opened.rs`, and the gateway's tool call in `crates/gglib-proxy/src/mcp/handlers.rs`). It is how a tool server is debugged.
+- llama-server's answer to a slot save or restore that failed (`classify_slot_status` in `crates/gglib-proxy/src/slots.rs`). The request holds a file name.
 
 ---
 
