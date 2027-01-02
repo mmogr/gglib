@@ -4,7 +4,9 @@
 # workflows, and configuration such as the issue forms.
 # Also checks that the workflow that moves the version, release-please.yml,
 # re-locks the lockfiles rather than re-resolves them, through the
-# lock-the-version action, and runs actionlint over the workflows.
+# lock-the-version action; that a workflow whose runs can skip every job
+# sends those runs to a concurrency group of their own; and runs actionlint
+# over the workflows.
 #
 # GitHub rejects a workflow file containing a duplicate key outright: the run is
 # marked "failed because of a workflow file issue" and NO jobs start. That makes
@@ -130,6 +132,82 @@ if ! grep -qE '^[[:space:]]*uses:[[:space:]]*\./\.github/actions/lock-the-versio
     exit 1
 fi
 echo -e "\033[0;32m✓\033[0m $workflow re-locks through lock-the-version"
+
+# ---------------------------------------------------------------------------
+# A run with nothing to do has a concurrency group of its own
+# ---------------------------------------------------------------------------
+#
+# GitHub applies a workflow's `concurrency:` to a run whatever its jobs go on
+# to do. A workflow whose entry job carries an `if:` has runs that skip every
+# job, and in a group shared with the runs that do the work such a run cancels
+# the one in progress, or takes the place of the one waiting, and then does
+# nothing (#2480). So the group is written on the job's own condition:
+#
+#   group: ${{ (<the job's if>) && '<name>' || '<name>-nothing-to-do' }}
+#
+# Nothing else catches a plain group here, or a condition edited in one of
+# the two places: each parses and lints, and the run it costs shows only as
+# one more cancelled run. A job-level `concurrency:` is not read: a job that
+# is skipped takes no part in its group.
+
+echo ""
+echo "Checking that a run with nothing to do has a concurrency group of its own..."
+ruby -ryaml -e '
+bad = 0
+held = 0
+# An expression as written, without the ${{ }} an `if:` may leave off.
+bare = lambda { |text| text.to_s.strip.sub(/\A\$\{\{/, "").sub(/\}\}\z/, "").strip }
+Dir.glob(".github/workflows/*.{yml,yaml}").sort.each do |file|
+  parsed = YAML.parse(File.read(file))
+  doc = parsed ? parsed.to_ruby : nil
+  # An empty file, or one that is not a mapping, has no jobs to read here;
+  # actionlint below says what is wrong with it.
+  next unless doc.is_a?(Hash)
+  jobs = doc["jobs"]
+  block = doc["concurrency"]
+  next unless jobs.is_a?(Hash) && block
+  entry = jobs.select { |_, job| job.is_a?(Hash) && Array(job["needs"]).empty? }
+  # A run can skip every job only when every job that waits for no other has
+  # a condition of its own.
+  next if entry.empty? || !entry.all? { |_, job| job.key?("if") }
+
+  if entry.size > 1
+    puts "  \e[31m✗\e[0m #{file}: #{entry.size} jobs (#{entry.keys.join(", ")}) each start on a condition, under one workflow-level concurrency group."
+    puts "    This check reads one such job. Put the concurrency on the jobs, or teach the check the new shape."
+    bad += 1
+    next
+  end
+
+  name, job = entry.first
+  condition = bare.call(job["if"])
+  group = (block.is_a?(Hash) ? block["group"] : block).to_s.strip
+  keyed = group.match(/\A\$\{\{\s*\((.*)\)\s*&&\s*\x27([^\x27]+)\x27\s*\|\|\s*\x27([^\x27]+)\x27\s*\}\}\z/m)
+  if keyed.nil?
+    puts "  \e[31m✗\e[0m #{file}: every run shares the concurrency group #{group}, and the #{name} job starts on a condition,"
+    puts "    so a run that skips it cancels or displaces a run that does the work. Write the group as"
+    puts "    ${{ (#{condition}) && \x27<name>\x27 || \x27<name>-nothing-to-do\x27 }}"
+    bad += 1
+  elsif keyed[3] != "#{keyed[2]}-nothing-to-do"
+    puts "  \e[31m✗\e[0m #{file}: runs with nothing to do go to the concurrency group #{keyed[3]}."
+    puts "    Name it #{keyed[2]}-nothing-to-do, so that it is no other workflow\x27s working group."
+    bad += 1
+  elsif keyed[1].strip != condition
+    puts "  \e[31m✗\e[0m #{file}: the concurrency group and the #{name} job decide on different conditions:"
+    puts "    group: #{keyed[1].strip}"
+    puts "    job:   #{condition}"
+    puts "    A run the job skips must be the run the group sends to #{keyed[3]}, and no other."
+    bad += 1
+  else
+    held += 1
+  end
+end
+
+if bad.zero?
+  puts "\e[32m✓\e[0m #{held} workflow(s) whose runs can skip every job send those runs to a group of their own"
+else
+  exit 1
+end
+'
 
 # ---------------------------------------------------------------------------
 # actionlint, with shellcheck over every run: script
