@@ -110,8 +110,7 @@ pub fn relayed_error(err: &serde_json::Value) -> (String, String, String) {
 
 /// One `data:` payload, other than `[DONE]`, parsed as JSON.
 pub(super) fn frame_json(data: &str) -> Result<serde_json::Value> {
-    serde_json::from_str(data)
-        .map_err(|e| anyhow!("SSE frame JSON parse error: {e} — data: {data}"))
+    serde_json::from_str(data).map_err(|e| anyhow!("SSE frame JSON parse error: {e}"))
 }
 
 /// The completion id a parsed `data:` frame carries: its top-level `id`,
@@ -425,6 +424,15 @@ mod tests {
             frame_json("{ broken json }").is_err(),
             "malformed JSON should return Err"
         );
+    }
+
+    /// The error of a frame that is not JSON does not hold the frame: its
+    /// text is the engine's, and an error is logged and shown.
+    #[test]
+    fn a_malformed_frames_error_does_not_hold_the_frame() {
+        let error = frame_json("{ broken FRAME-SECRET }").unwrap_err();
+        let text = format!("{error:#}");
+        assert!(!text.contains("FRAME-SECRET"), "{text}");
     }
 
     #[test]
