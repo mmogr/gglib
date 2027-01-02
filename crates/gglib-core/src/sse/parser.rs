@@ -188,7 +188,7 @@ pub fn events_of(parsed: &serde_json::Value) -> Vec<LlmStreamEvent> {
         if let Some(usage_event) = usage_event {
             return vec![usage_event];
         }
-        tracing::debug!(frame = %parsed, "SSE frame has no 'choices' entries — skipping");
+        tracing::debug!("SSE frame has no 'choices' entries — skipping");
         return vec![];
     }
     let choice = &choices[0];
@@ -433,6 +433,19 @@ mod tests {
         let error = frame_json("{ broken FRAME-SECRET }").unwrap_err();
         let text = format!("{error:#}");
         assert!(!text.contains("FRAME-SECRET"), "{text}");
+    }
+
+    /// A frame with no choice is skipped, and the log says that one was,
+    /// with nothing of what it held.
+    #[test]
+    fn a_frame_with_no_choices_is_skipped_without_its_content_in_the_log() {
+        let frame = serde_json::json!({ "timings": { "note": "NOCHOICE-SECRET" } });
+        let (events, log) = crate::log_capture::logged(|| events_of(&frame));
+        assert!(events.is_empty());
+        // The line was reached and read: without this, a capture that caught
+        // nothing would pass the check below.
+        assert!(log.contains("skipping"), "the skip was not logged: {log}");
+        assert!(!log.contains("NOCHOICE-SECRET"), "{log}");
     }
 
     #[test]
