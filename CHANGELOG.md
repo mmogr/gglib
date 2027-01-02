@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.44.1](https://github.com/mmogr/gglib/compare/v0.44.0...v0.44.1) (2027-01-02)
+
+
+### What it stopped getting wrong
+
+* **cli:** a copy's label, the trips log and the benchmark export say which build they are about ([#2473](https://github.com/mmogr/gglib/issues/2473)) ([27c6730](https://github.com/mmogr/gglib/commit/27c673091a341ccc23222eae03f946750fe1cc57))
+
 ## [0.44.0](https://github.com/mmogr/gglib/compare/v0.43.1-rc.3...v0.44.0) (2027-01-01)
 
 
