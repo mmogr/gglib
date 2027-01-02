@@ -78,8 +78,8 @@ saying nothing, so with no door the classifier's rendering stands. Being
 remote alone is not enough either: a far machine whose model server is down
 fails terminally too, and its key is fine. The rendered
 sentence carries no status and none of the upstream's own wording, so the
-rendered reason is written to the log at that point rather than left to the
-caller.
+status is written to the log at that point. What the upstream said is not:
+an upstream may write the request back into its error.
 
 Any other terminal failure, and one retried until the policy gave up, is the
 rendered reason, after the paired machine's name on its door (`studio answered 400 Bad Request …`), so advice such as

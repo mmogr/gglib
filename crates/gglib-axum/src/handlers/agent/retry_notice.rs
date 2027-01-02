@@ -44,21 +44,22 @@ impl RetryNotice {
 }
 
 impl RetryObserver for RetryNotice {
-    fn on_retry(&self, attempt: u32, delay: Duration, reason: &str) {
-        // The full upstream reason is already on the tracing span from the
-        // adapter. What reaches the UI stays short enough to read at a glance.
-        tracing::debug!(attempt, reason, "agent: surfacing retry notice");
+    fn on_retry(&self, attempt: u32, delay: Duration, _reason: &str) {
+        // What reaches the UI stays short enough to read at a glance, and
+        // the upstream's own words for the failure reach neither it nor the
+        // log: an upstream may write the request back into its error.
+        tracing::debug!(attempt, "agent: surfacing retry notice");
         self.emit(format!(
             "Model unavailable — retrying in {:.1}s (attempt {attempt})",
             delay.as_secs_f64()
         ));
     }
 
-    fn on_exhausted(&self, attempts: u32, elapsed: Duration, reason: &str) {
+    fn on_exhausted(&self, attempts: u32, elapsed: Duration, _reason: &str) {
         // A terminal error follows this immediately. The notice still earns its
         // place: it says how long was spent trying, which the error alone does
         // not make obvious to someone who has been watching a blank panel.
-        tracing::debug!(attempts, reason, "agent: surfacing retry exhaustion");
+        tracing::debug!(attempts, "agent: surfacing retry exhaustion");
         self.emit(format!(
             "Model still unavailable after {attempts} attempts over {:.0}s — giving up",
             elapsed.as_secs_f64()
